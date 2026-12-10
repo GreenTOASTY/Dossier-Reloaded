@@ -1,0 +1,196 @@
+local _,ns=...
+-- P5.24 - Further client data found available by diag.api (10.12.2026): loot roll results from the
+-- loot history, the game's own calendar holidays, explored areas, lifetime PvP statistics and
+-- equipment sets. Read-only: the calendar is not opened or requested, no roll or set is used.
+-- Player-created calendar entries (titles written by players) are excluded.
+local E,J=ns.Economy,ns.ReloadedJournal
+local int,text,read,bool=E.int,E.text,E.read,E.bool
+local H={DELAY=1,MAX=512}
+ns.ChronicleJournal=H
+
+local function define(kind,fields) assert(J:RegisterType(kind.."@1","dossier.chronicle",fields)) end
+local function emit(kind,f)
+    if J.active and J.inWorld and not J.loggingOut then return J:Emit(kind.."@1",f,int(read(time))) end
+end
+define("loot.rollresult",{"source:text","key:text","item:text?","itemID:int?","winner:text?","players:texts",
+    "kinds:texts","rolls:ints","done:bool?"})
+define("world.holiday",{"title:text","kind:text?","event:int?","starts:text?","ends:text?"})
+define("world.explored",{"map:int","areas:ints","overlays:int?"})
+define("pvp.stats",{"trigger:text","hk:int?","dk:int?","rank:int?","sessionHK:int?","sessionHonor:int?",
+    "yesterdayHK:int?","yesterdayHonor:int?"})
+define("character.equipset",{"set:int","name:text?","equipped:bool?","slots:ints","items:ints"})
+
+local function num(v)
+    if E.restricted(v) or type(v)~="number" or v~=v then return end
+    return math.floor(v+0.5)
+end
+local function itemID(link)
+    link=text(link)
+    return link and tonumber(link:match("|H%a+:(%d+)")) or nil
+end
+local last={}
+local function changed(kind,parts)
+    local key=table.concat(parts,"\31")
+    if last[kind]==key then return false end
+    last[kind]=key
+    return true
+end
+local pending={}
+local function later(kind,fn,delay)
+    if pending[kind] then return end
+    pending[kind]=true
+    local run=function() pending[kind]=nil; fn("change") end
+    if C_Timer and C_Timer.After then C_Timer.After(delay or H.DELAY,run) else run() end
+end
+
+-- Loot history: classic shape (GetItem/GetPlayerInfo) and the encounter shape of newer clients.
+H.ROLL={[0]="pass","need","greed","disenchant","transmog"}
+local function rollKind(v)
+    if type(v)=="string" then return text(v) end
+    return H.ROLL[num(v)] or tostring(num(v) or "")
+end
+local function result(source,key,link,winner,players,kinds,rolls,done)
+    local parts={tostring(winner),tostring(done)}
+    for i,p in ipairs(players) do parts[#parts+1]=p..kinds[i]..rolls[i] end
+    if #players>0 and changed("roll"..key,parts) then
+        emit("loot.rollresult",{source=source,key=key,item=link,itemID=itemID(link),winner=winner,players=players,
+            kinds=kinds,rolls=rolls,done=done})
+    end
+end
+function H.lootHistory()
+    local L=C_LootHistory
+    if not L then return end
+    if L.GetNumItems and L.GetItem and L.GetPlayerInfo then
+        for i=1,math.min(num(read(L.GetNumItems)) or 0,64) do
+            local rollID,link,count,done,winnerIndex=read(L.GetItem,i)
+            local players,kinds,rolls,winner={}, {}, {}, nil
+            for p=1,math.min(num(count) or 0,40) do
+                local name,_,kind,roll,isWinner=read(L.GetPlayerInfo,i,p)
+                name=text(name)
+                if name then
+                    players[#players+1]=name; kinds[#kinds+1]=rollKind(kind); rolls[#rolls+1]=num(roll) or 0
+                    if isWinner==true or p==num(winnerIndex) then winner=name end
+                end
+            end
+            result("classic",tostring(num(rollID) or i),text(link),winner,players,kinds,rolls,bool(done))
+        end
+    elseif L.GetAllEncounterInfos and L.GetSortedDropsForEncounter then
+        for _,enc in ipairs(E.table(read(L.GetAllEncounterInfos)) or {}) do
+            local encounter=num(type(enc)=="table" and enc.encounterID)
+            for _,drop in ipairs(encounter and E.table(read(L.GetSortedDropsForEncounter,encounter)) or {}) do
+                if type(drop)=="table" then
+                    local players,kinds,rolls={}, {}, {}
+                    for _,r in ipairs(E.table(drop.rollInfos) or {}) do
+                        local name=type(r)=="table" and text(r.playerName)
+                        if name and #players<40 then
+                            players[#players+1]=name; kinds[#kinds+1]=rollKind(r.state); rolls[#rolls+1]=num(r.roll) or 0
+                        end
+                    end
+                    local winner=type(drop.winner)=="table" and text(drop.winner.playerName) or nil
+                    result("encounter",encounter..":"..tostring(num(drop.lootListID)),text(drop.itemHyperlink),winner,
+                        players,kinds,rolls,bool(drop.isComplete or winner~=nil))
+                end
+            end
+        end
+    end
+end
+
+-- Calendar holidays of today from the client's cached calendar (never opened here).
+H.HOLIDAY_TYPES={HOLIDAY=true,RAID_LOCKOUT=true,RAID_RESET=true,SYSTEM=true}
+local function stamp(t)
+    if type(t)~="table" then return end
+    local y,m,d,h,mi=num(t.year),num(t.month),num(t.monthDay),num(t.hour),num(t.minute)
+    if y and m and d then return string.format("%04d-%02d-%02d %02d:%02d",y,m,d,h or 0,mi or 0) end
+end
+function H.holidays()
+    local C=C_Calendar
+    if not (C and C.GetNumDayEvents and C.GetDayEvent) then return end
+    local now=C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime and E.table(read(C_DateAndTime.GetCurrentCalendarTime))
+    local day=now and num(now.monthDay)
+    if not day then return end
+    for i=1,math.min(num(read(C.GetNumDayEvents,0,day)) or 0,32) do
+        local e=E.table(read(C.GetDayEvent,0,day,i))
+        local kind=e and text(e.calendarType)
+        if kind and H.HOLIDAY_TYPES[kind] and text(e.title) then
+            local f={title=text(e.title),kind=kind,event=num(e.eventID),starts=stamp(e.startTime),ends=stamp(e.endTime)}
+            if changed("holiday"..f.title..tostring(f.starts),{tostring(f.ends)}) then emit("world.holiday",f) end
+        end
+    end
+end
+
+-- Explored areas at the player's position, per map, recorded when they change.
+function H.explored()
+    local X,M=C_MapExplorationInfo,C_Map
+    if not (X and X.GetExploredAreaIDsAtPosition and M and M.GetBestMapForUnit and M.GetPlayerMapPosition) then return end
+    local map=num(read(M.GetBestMapForUnit,"player"))
+    local pos=map and read(M.GetPlayerMapPosition,map,"player")
+    if not pos then return end
+    local areas={}
+    for _,a in ipairs(E.table(read(X.GetExploredAreaIDsAtPosition,map,pos)) or {}) do
+        if num(a) and #areas<H.MAX then areas[#areas+1]=num(a) end
+    end
+    local overlays=X.GetExploredMapTextures and E.table(read(X.GetExploredMapTextures,map))
+    table.sort(areas)
+    local f={map=map,areas=areas,overlays=overlays and #overlays or nil}
+    if changed("explored"..map,{table.concat(areas,","),tostring(f.overlays)}) then emit("world.explored",f) end
+end
+
+function H.pvp(trigger)
+    local hk,dk,rank=read(GetPVPLifetimeStats)
+    local shk,shonor=read(GetPVPSessionStats)
+    local yhk,yhonor=read(GetPVPYesterdayStats)
+    local f={trigger=trigger,hk=num(hk),dk=num(dk),rank=num(rank),sessionHK=num(shk),sessionHonor=num(shonor),
+        yesterdayHK=num(yhk),yesterdayHonor=num(yhonor)}
+    if (f.hk or f.sessionHK) and changed("pvp",{tostring(f.hk),tostring(f.dk),tostring(f.rank),tostring(f.sessionHK),
+            tostring(f.sessionHonor)}) then
+        emit("pvp.stats",f)
+    end
+end
+
+function H.equipsets()
+    local S=C_EquipmentSet
+    if not (S and S.GetEquipmentSetIDs and S.GetEquipmentSetInfo) then return end
+    for _,id in ipairs(E.table(read(S.GetEquipmentSetIDs)) or {}) do
+        id=num(id)
+        if id then
+            local name,_,_,equipped=read(S.GetEquipmentSetInfo,id)
+            local slots,items={},{}
+            for slot,item in pairs(S.GetItemIDs and E.table(read(S.GetItemIDs,id)) or {}) do
+                if num(slot) and num(item) and num(item)>0 then slots[#slots+1]=num(slot); items[#items+1]=num(item) end
+            end
+            local parts={tostring(text(name)),tostring(equipped)}
+            for i,s in ipairs(slots) do parts[#parts+1]=s..":"..items[i] end
+            table.sort(parts)
+            if changed("set"..id,parts) then
+                emit("character.equipset",{set=id,name=text(name),equipped=bool(equipped),slots=slots,items=items})
+            end
+        end
+    end
+end
+
+for _,event in ipairs({"LOOT_HISTORY_ROLL_COMPLETE","LOOT_HISTORY_ROLL_CHANGED","LOOT_HISTORY_FULL_UPDATE",
+        "LOOT_HISTORY_UPDATE_DROP","LOOT_HISTORY_UPDATE_ENCOUNTER","LOOT_ROLLS_COMPLETE"}) do
+    E.on(event,function() later("loot",H.lootHistory) end)
+end
+for _,event in ipairs({"CALENDAR_UPDATE_EVENT_LIST","CALENDAR_UPDATE_EVENT"}) do
+    E.on(event,function() later("holidays",H.holidays,2) end)
+end
+for _,event in ipairs({"ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","MAP_EXPLORATION_UPDATED",
+        "UI_INFO_MESSAGE"}) do
+    E.on(event,function() later("explored",H.explored) end)
+end
+for _,event in ipairs({"PLAYER_PVP_KILLS_CHANGED","HONOR_CURRENCY_UPDATE","PLAYER_PVP_RANK_CHANGED"}) do
+    E.on(event,function() later("pvp",H.pvp) end)
+end
+for _,event in ipairs({"EQUIPMENT_SETS_CHANGED","EQUIPMENT_SWAP_FINISHED","PLAYER_EQUIPMENT_CHANGED"}) do
+    E.on(event,function() later("sets",H.equipsets,2) end)
+end
+local function initial(trigger)
+    if not (J.active and J.inWorld) then return end
+    later("pvp",H.pvp); later("sets",H.equipsets,2); later("holidays",H.holidays,3); later("explored",H.explored)
+end
+E.on("DOSSIER_SESSION_STARTED",function()
+    for k in pairs(last) do last[k]=nil end
+    initial("session-start")
+end)
+E.on("PLAYER_ENTERING_WORLD",function() initial("enter-world") end)

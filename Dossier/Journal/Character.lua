@@ -276,6 +276,10 @@ local function collected(kind)
             local id=num(read(C_ToyBox.GetToyFromIndex,i))
             if id and id>0 and PlayerHasToy and read(PlayerHasToy,id)==true then ids[#ids+1]=id end
         end
+    elseif kind=="heirloom" and C_Heirloom and C_Heirloom.GetHeirloomItemIDs and C_Heirloom.PlayerHasHeirloom then
+        for _,id in ipairs(read(C_Heirloom.GetHeirloomItemIDs) or {}) do
+            if num(id) and read(C_Heirloom.PlayerHasHeirloom,id)==true then ids[#ids+1]=num(id) end
+        end
     elseif kind=="title" and GetNumTitles and IsTitleKnown then
         for i=1,math.min(num(read(GetNumTitles)) or 0,5000) do
             if read(IsTitleKnown,i)==true then ids[#ids+1]=i end
@@ -286,7 +290,7 @@ local function collected(kind)
     table.sort(ids)
     return ids,total
 end
-C.COLLECTIONS={"mount","pet","toy","title"}
+C.COLLECTIONS={"mount","pet","toy","title","heirloom"}
 function C.collections(trigger)
     for _,kind in ipairs(C.COLLECTIONS) do
         local ids,total=collected(kind)
@@ -338,6 +342,6 @@ E.on("PLAYER_LEVEL_UP",function() later("stats",C.stats,1); later("talents",C.ta
 E.on("ACTIONBAR_SLOT_CHANGED",function() later("actions",C.actions,1) end)
 E.on("BAG_UPDATE_DELAYED",function() later("prices",C.prices,C.PRICE_DELAY) end)
 for _,event in ipairs({"NEW_MOUNT_ADDED","NEW_PET_ADDED","NEW_TOY_ADDED","TOYS_UPDATED","KNOWN_TITLES_UPDATE",
-        "COMPANION_LEARNED","PET_JOURNAL_LIST_UPDATE"}) do
+        "COMPANION_LEARNED","PET_JOURNAL_LIST_UPDATE","HEIRLOOMS_UPDATED"}) do
     E.on(event,function() later("collections",C.collections,C.PRICE_DELAY) end)
 end
