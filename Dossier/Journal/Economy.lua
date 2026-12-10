@@ -115,5 +115,10 @@ E.on("PLAYER_LOGOUT", function()
     end
     if journal.errors > 0 then
         E.emit("diagnostic", {source="runtime",reason=journal.lastError or "error",count=journal.errors})
+        for _,key in ipairs(journal.errorKeys or {}) do
+            local event,producer,message=key:match("^([^|]*)|([^|]*)|(.*)$")
+            E.emit("diagnostic",{source=(event or "?").." / "..(producer or "?"),reason="adapter-error: "..(message or ""),
+                count=journal.errorDetails[key]})
+        end
     end
 end)

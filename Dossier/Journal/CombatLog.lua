@@ -56,9 +56,9 @@ function L.set(on,action)
         say("Kampfprotokoll nicht verfügbar. Bitte selbst /combatlog eingeben.")
         return false
     end
-    local ok=pcall(LoggingCombat,on and true or false)
+    local ok,err=pcall(LoggingCombat,on and true or false)
     local now=L.active()
-    record(action,{active=now,detail=ok and nil or "call-failed"})
+    record(action,{active=now,detail=not ok and ("call-error: "..string.sub(tostring(err),1,160)) or nil})
     if now==on then
         say(on and "Kampfprotokoll läuft (Logs\\WoWCombatLog.txt). Beenden: /dossier combatlog off"
             or "Kampfprotokoll beendet.")

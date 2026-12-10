@@ -1,8 +1,9 @@
 local _,ns=...
 -- P5.1 - Kills and the units they concern, recorded only from signals the client reports to
--- add-ons: kill and death events, the combat log where the client permits it, the player's
--- own combat system messages and unit information of visible units. Nothing is inferred from
--- missing data, and other players are never identified: their GUIDs and names are not stored.
+-- add-ons: kill and death events, the player's own combat system messages and unit information
+-- of visible units. Nothing is inferred from missing data. Other players' public character data
+-- (GUID, name, realm, class, race, level, guild) is kept locally by decision of the owner
+-- (10.12.2026, PRIVACY.md); it is never published. Chat content is never recorded.
 local E,J=ns.Economy,ns.ReloadedJournal
 local int,text,read,bool=E.int,E.text,E.read,E.bool
 local K={units={},kills={},names={}}
@@ -19,6 +20,9 @@ define("kill",{"signal:text","guid:text?","unit:ref?","npc:int?","killer:text","
     "map:int?","x:number?","y:number?"})
 define("state",{"state:text","map:int?"})
 define("target",{"kind:text","guid:text?","unit:ref?","npc:int?"})
+define("player",{"guid:text","token:text","name:text?","realm:text?","level:int?","class:int?","race:text?",
+    "guild:text?","faction:text?","reaction:int?","map:int?","x:number?","y:number?"})
+define("killer",{"kill:ref","guid:text","name:text?","realm:text?"})
 define("message",{"kind:text","message:text?","name:text?","amount:int?"})
 
 -- Only units that are no player and no foreign player-controlled unit.
@@ -40,10 +44,30 @@ local function position()
 end
 
 local seen,seenCount=K.units,0
+local players={}
+local function playerSnapshot(token,guid)
+    if players[guid] then return players[guid] end
+    local map,x,y=position()
+    local name,realm=read(UnitName,token)
+    local _,_,class=read(UnitClass,token)
+    local _,race=read(UnitRace,token)
+    local f={guid=guid,token=token:gsub("%d+$",""),name=text(name),realm=text(realm),level=int(read(UnitLevel,token)),
+        class=int(class),race=text(race),guild=text((read(GetGuildInfo,token))),faction=text((read(UnitFactionGroup,token))),
+        reaction=int(read(UnitReaction,token,"player")),map=map,x=x,y=y}
+    local seq=emit("player",f)
+    if seq then players[guid]=seq end
+    return seq
+end
+K.playerSnapshot=playerSnapshot
 local function snapshot(token,force)
     token=text(token)
     if not token then return end
-    local guid,npc=npcGUID(read(UnitGUID,token))
+    local raw=text(read(UnitGUID,token))
+    if raw and raw:find("^Player%-") then
+        if raw~=text(read(UnitGUID,"player")) then return playerSnapshot(token,raw) end
+        return
+    end
+    local guid,npc=npcGUID(raw)
     if not guid then return end
     local dead=bool(read(UnitIsDead,token))
     if seen[guid] and not force and not (dead and not seen[guid].dead) then return seen[guid].seq end
@@ -89,9 +113,17 @@ local function killerOf(guid,flags)
     return guid and "other" or "unknown"
 end
 
-local function kill(signal,guid,killer)
+local function kill(signal,guid,killer,attacker)
     local target,npc=npcGUID(guid)
     if not target then return end
+    if target==text(read(UnitGUID,"pet")) then
+        -- The own pet died; it is not a kill.
+        if not K.kills["pet\0"..target..signal] then
+            K.kills["pet\0"..target..signal]=true
+            emit("state",{state="pet-died",map=(position())})
+        end
+        return
+    end
     local key=signal.."\0"..target
     if K.kills[key] then return end
     local token=tokenFor(target)
@@ -101,22 +133,32 @@ local function kill(signal,guid,killer)
     if token then tapDenied=bool(read(UnitIsTapDenied,token)) end
     local seq=emit("kill",{signal=signal,guid=target,npc=npc,unit=unit,killer=killer,
         tapDenied=tapDenied,map=map,x=x,y=y})
-    if seq then K.kills[key]=seq; K.last={guid=target,seq=seq,time=int(read(time))} end
+    if seq then
+        K.kills[key]=seq; K.last={guid=target,seq=seq,time=int(read(time))}
+        attacker=text(attacker)
+        if attacker and killer~="player" and killer~="pet" then
+            local tok=text(read(UnitTokenFromGUID,attacker))
+            local name,realm
+            if tok then name,realm=read(UnitName,tok) end
+            emit("killer",{kill=seq,guid=attacker,name=text(name),realm=text(realm)})
+        end
+    end
     return seq
 end
 
-E.on("PARTY_KILL",function(attacker,target) kill("party-kill",target,killerOf(attacker)) end)
+E.on("PARTY_KILL",function(attacker,target) kill("party-kill",target,killerOf(attacker),attacker) end)
 E.on("UNIT_DIED",function(guid) kill("unit-died",guid,"unknown") end)
 -- COMBAT_LOG_EVENT_UNFILTERED is reserved for the Blizzard UI in Forever 1.60.1.71346: even the
 -- registration attempt raises the "AddOn blocked" notice (real session 10.12.2026). It is never
 -- registered; kills come from PARTY_KILL and UNIT_DIED only.
 
--- The own target as a sequence of changes; players are recorded only as the kind "player".
+-- The own target as a sequence of changes.
 E.on("PLAYER_TARGET_CHANGED",function()
     local raw=text(read(UnitGUID,"target"))
     local guid,npc=npcGUID(raw)
-    local kind=guid and (raw:match("^(%a+)%-") or "unit"):lower() or raw and (raw:find("^Player%-") and "player" or "other") or "none"
-    emit("target",{kind=kind,guid=guid,npc=npc,unit=guid and snapshot("target") or nil})
+    local isPlayer=raw and raw:find("^Player%-")~=nil
+    local kind=guid and (raw:match("^(%a+)%-") or "unit"):lower() or isPlayer and "player" or raw and "other" or "none"
+    emit("target",{kind=kind,guid=guid or (isPlayer and raw) or nil,npc=npc,unit=(guid or isPlayer) and snapshot("target") or nil})
 end)
 for event,token in pairs({UPDATE_MOUSEOVER_UNIT="mouseover",PLAYER_SOFT_ENEMY_CHANGED="softenemy"}) do
     E.on(event,function() snapshot(token) end)
@@ -126,9 +168,7 @@ E.on("UNIT_TARGET",function(unit) if text(unit)=="pet" then snapshot("pettarget"
 E.on("PLAYER_REGEN_DISABLED",function() emit("state",{state="combat-start",map=(position())}) end)
 E.on("PLAYER_REGEN_ENABLED",function() emit("state",{state="combat-end",map=(position())}) end)
 
--- Own combat system messages. A counterpart name is kept only when it is the name of a non-player
--- unit seen in this session, so messages about other players never store a player name. Death
--- lines of unknown units keep neither text nor name; their count stays observable.
+-- Own combat system messages (the client's notices to the player, no chat).
 local formats
 local function patterns()
     if formats then return formats end
@@ -153,10 +193,6 @@ local function message(event,msg)
         if a then
             local name,amount=a,b
             if p.kind=="xp" then name,amount=nil,a end
-            if name and not K.names[name] then
-                emit("message",{kind=p.kind.."-unknown-unit",amount=int(tonumber(amount))})
-                return
-            end
             emit("message",{kind=p.kind,message=msg,name=name,amount=int(tonumber(amount))})
             if p.kind=="slain" then
                 local map,x,y=position()
@@ -174,5 +210,6 @@ E.on("DOSSIER_SESSION_STARTED",function()
     for k in pairs(seen) do seen[k]=nil end
     for k in pairs(K.kills) do K.kills[k]=nil end
     for k in pairs(K.names) do K.names[k]=nil end
+    for k in pairs(players) do players[k]=nil end
     seenCount=0
 end)

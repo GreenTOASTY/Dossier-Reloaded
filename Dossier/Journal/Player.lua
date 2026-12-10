@@ -1,7 +1,7 @@
 local _,ns=...
 -- P5.3 - The player's own casts, error and info lines, experience and runtime diagnostics.
--- Only events about the player unit are kept. A cast target is not stored, because the client
--- reports it as a name that may belong to another player.
+-- Only events about the player unit are kept. The cast target name the client reports at
+-- UNIT_SPELLCAST_SENT is kept separately (player.casttarget).
 local E,J=ns.Economy,ns.ReloadedJournal
 local int,text,read=E.int,E.text,E.read
 local P={DIAG_SECONDS=60,MEMORY_SECONDS=300}
@@ -14,6 +14,9 @@ end
 define("player.cast",{"state:text","spell:int?","cast:text?","ms:int?","anchor:ref?"})
 define("player.message",{"kind:text","code:int?","message:text?","ms:int?"})
 define("player.xp",{"trigger:text","level:int?","xp:int?","max:int?","rested:int?"})
+define("player.casttarget",{"cast:text?","spell:int?","target:text"})
+define("group.member",{"state:text","unit:text","guid:text?","name:text?","realm:text?","class:int?","level:int?",
+    "role:text?","online:bool?"})
 define("group.roster",{"size:int","raid:bool","leader:bool?","classes:ints","levels:ints","roles:texts","online:int?"})
 define("pet.state",{"trigger:text","present:bool","family:text?","level:int?","name:text?","happiness:int?"})
 define("diag.frame",{"fps:int?","home:int?","world:int?","inKBs:int?","outKBs:int?","luaKB:int?","addonKB:int?",
@@ -35,10 +38,12 @@ for event,state in pairs(CASTS) do
         emit("player.cast",{state=state,spell=int(spell),cast=text(cast),ms=ms,anchor=anchor})
     end)
 end
-E.on("UNIT_SPELLCAST_SENT",function(unit,_,cast,spell)
+E.on("UNIT_SPELLCAST_SENT",function(unit,target,cast,spell)
     if text(unit)~="player" then return end
     local ms,anchor=stamp()
     emit("player.cast",{state="sent",spell=int(spell),cast=text(cast),ms=ms,anchor=anchor})
+    target=text(target)
+    if target and target~="" then emit("player.casttarget",{cast=text(cast),spell=int(spell),target=target}) end
 end)
 
 -- Error and info lines are the client's own short notices to the player (no chat).
@@ -89,8 +94,10 @@ E.on("DOSSIER_SESSION_STARTED",function()
     end
 end)
 
--- Group composition without identity: class IDs, levels and assigned roles only, never names or GUIDs.
+-- Group composition (group.roster) plus one group.member row per member change with the
+-- member's public character data (owner's decision 10.12.2026, PRIVACY.md).
 local rosterKey
+local members={}
 local function roster(trigger)
     local n=int(read(GetNumGroupMembers)) or 0
     local raid=read(IsInRaid)==true
@@ -105,6 +112,29 @@ local function roster(trigger)
             roles[#roles+1]=text(read(UnitGroupRolesAssigned,unit)) or ""
             if read(UnitIsConnected,unit)==true then online=online+1 end
         end
+    end
+    local present={}
+    if n>0 and n<=40 then
+        local prefix,count=raid and "raid" or "party",raid and n or n-1
+        for i=1,count do
+            local unit=prefix..i
+            local guid=text(read(UnitGUID,unit))
+            if guid and guid~=text(read(UnitGUID,"player")) then
+                present[guid]=true
+                local name,realm=read(UnitName,unit)
+                local _,_,class=read(UnitClass,unit)
+                local m={unit=unit,guid=guid,name=text(name),realm=text(realm),class=int(class),level=int(read(UnitLevel,unit)),
+                    role=text(read(UnitGroupRolesAssigned,unit)),online=E.bool(read(UnitIsConnected,unit))}
+                local key=E.key(m,{"unit","name","realm","class","level","role","online"})
+                if members[guid]~=key then
+                    m.state=members[guid] and "changed" or "joined"
+                    if emit("group.member",m) then members[guid]=key end
+                end
+            end
+        end
+    end
+    for guid in pairs(members) do
+        if not present[guid] then emit("group.member",{state="left",unit="",guid=guid}); members[guid]=nil end
     end
     local f={size=n,raid=raid,leader=E.bool(read(UnitIsGroupLeader,"player")),classes=classes,levels=levels,roles=roles,online=online}
     local key=E.key(f,{"size","raid","leader","online"})..table.concat(classes,",")..";"..table.concat(levels,",")..";"..table.concat(roles,",")
@@ -128,4 +158,8 @@ E.on("UNIT_PET",function(unit) if text(unit)=="player" then pet("unit-pet") end 
 E.on("UNIT_LEVEL",function(unit) if text(unit)=="pet" then pet("level") end end)
 E.on("UNIT_HAPPINESS",function(unit) if text(unit)=="pet" then pet("happiness") end end)
 E.on("PLAYER_ENTERING_WORLD",function() roster("enter-world"); pet("enter-world") end)
-E.on("DOSSIER_SESSION_STARTED",function() rosterKey,petKey=nil,nil; roster("session-start"); pet("session-start") end)
+E.on("DOSSIER_SESSION_STARTED",function()
+    rosterKey,petKey=nil,nil
+    for k in pairs(members) do members[k]=nil end
+    roster("session-start"); pet("session-start")
+end)

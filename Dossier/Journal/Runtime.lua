@@ -226,8 +226,17 @@ function Runtime:Dispatch(event, ...)
     if group then
         for _, sub in ipairs(group) do
             if sub.name == "dossier.core" or self.status == "ready" then
-                local ok = pcall(sub.fn,self,...)
-                if not ok then fail(self,"adapter-error") end
+                local ok, err = pcall(sub.fn,self,...)
+                if not ok then
+                    fail(self,"adapter-error")
+                    -- Keep where it failed: event, producer and the first line of the message.
+                    local key = event.."|"..sub.name.."|"..string.sub(tostring(err):match("[^\n]*") or "",1,160)
+                    self.errorDetails, self.errorKeys = self.errorDetails or {}, self.errorKeys or {}
+                    if not self.errorDetails[key] and #self.errorKeys < 20 then
+                        table.insert(self.errorKeys,key); self.errorDetails[key] = 0
+                    end
+                    if self.errorDetails[key] then self.errorDetails[key] = self.errorDetails[key] + 1 end
+                end
             end
         end
     end
