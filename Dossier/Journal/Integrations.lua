@@ -46,7 +46,8 @@ adapter("DBM",function() return type(DBM)=="table" and type(DBM.RegisterCallback
     local function on(event,state)
         DBM:RegisterCallback(event,function(_,mod,...)
             if type(mod)~="table" then return end
-            encounter("dbm",state,text(mod.id) or num(mod.id),text(mod.displayName) or text(mod.localization
+            local info=type(mod.combatInfo)=="table" and mod.combatInfo or {}
+            encounter("dbm",state,text(mod.id) or num(mod.id),text(info.name) or text(mod.localization
                 and mod.localization.general and mod.localization.general.name),nil,nil,state=="kill" or nil)
         end)
     end
@@ -106,24 +107,37 @@ E.on("PLAYER_REGEN_ENABLED",function()
     if C_Timer and C_Timer.After then C_Timer.After(1,I.details) else I.details() end
 end)
 
--- Questie: static quest data for accepted quests.
+-- Questie: static quest data for accepted quests. Primary: the documented provider contract
+-- (QuestieDB docs/api.md): GetLibQuestieDB(6, addonName) -> LibQuestieDB.Quest.<field>(id) with
+-- fields questLevel, requiredLevel, zoneOrSort, startedBy = {npcIds, objectIds, itemIds}.
+-- Fallback for older Questie releases: QuestieLoader:ImportModule("QuestieDB").GetQuest(id).
 function I.questie(quest)
-    if type(QuestieLoader)~="table" or type(QuestieLoader.ImportModule)~="function" then return end
-    -- Questie's provider module is LibQuestieDB (QuestieDB contract 6); older releases used QuestieDB.
-    local db
-    for _,module in ipairs({"QuestieDB","LibQuestieDB"}) do
-        local m=read(QuestieLoader.ImportModule,QuestieLoader,module)
-        if type(m)=="table" and type(m.GetQuest)=="function" then db=m; break end
+    local meta
+    if type(GetLibQuestieDB)=="function" then
+        local db=read(GetLibQuestieDB,6,"Dossier")
+        local Q=type(db)=="table" and db.Quest
+        if type(Q)=="table" then
+            local function field(name) if type(Q[name])=="function" then return read(Q[name],quest) end end
+            local started=field("startedBy")
+            meta={level=field("questLevel"),requiredLevel=field("requiredLevel"),zone=field("zoneOrSort"),
+                npcs=type(started)=="table" and started[1] or nil}
+        end
     end
-    if not db then return end
-    local q=read(db.GetQuest,quest)
-    if type(q)~="table" then return end
+    if not meta and type(QuestieLoader)=="table" and type(QuestieLoader.ImportModule)=="function" then
+        local m=read(QuestieLoader.ImportModule,QuestieLoader,"QuestieDB")
+        local q=type(m)=="table" and type(m.GetQuest)=="function" and read(m.GetQuest,quest)
+        if type(q)=="table" then
+            meta={level=q.level or q.questLevel,requiredLevel=q.requiredLevel,zone=q.zoneOrSort,
+                npcs=type(q.Starts)=="table" and q.Starts.NPC or nil}
+        end
+    end
+    if not meta then return end
     local starts={}
-    if type(q.Starts)=="table" and type(q.Starts.NPC)=="table" then
-        for _,id in ipairs(q.Starts.NPC) do if #starts<32 and int(id) then starts[#starts+1]=id end end
+    if type(meta.npcs)=="table" then
+        for _,id in ipairs(meta.npcs) do if #starts<32 and int(id) then starts[#starts+1]=id end end
     end
-    emit("quest.meta",{source="questie",quest=quest,level=int(q.level),requiredLevel=int(q.requiredLevel),
-        zone=int(num(q.zoneOrSort)),starts=starts})
+    emit("quest.meta",{source="questie",quest=quest,level=int(meta.level),requiredLevel=int(meta.requiredLevel),
+        zone=num(meta.zone),starts=starts})
 end
 E.on("QUEST_ACCEPTED",function(a,b)
     local quest=int(b) or int(a)
@@ -146,7 +160,7 @@ local function setup()
         end
     end
     for name,probe in pairs({Details=function() return type(Details)=="table" end,
-            Questie=function() return type(QuestieLoader)=="table" end}) do
+            Questie=function() return type(GetLibQuestieDB)=="function" or type(QuestieLoader)=="table" end}) do
         emit("integration.status",{name=name,state=probe() and "active" or "absent"})
     end
 end
