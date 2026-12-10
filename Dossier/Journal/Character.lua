@@ -19,6 +19,7 @@ define("character.stats",{"trigger:text","keys:texts","values:ints"})
 define("price.external",{"source:text","item:text","itemID:int?","price:int?","age:int?"})
 define("addon.integration",{"name:text","loaded:bool","version:text?"})
 define("character.actions",{"trigger:text","slots:ints","kinds:texts","ids:ints"})
+define("character.collection",{"trigger:text","kind:text","part:int","ids:ints","total:int?"})
 
 -- Number, scaled and rounded; secret or non-numeric values stay nil.
 local function num(v,scale)
@@ -199,6 +200,58 @@ function C.actions(trigger)
     if changed("actions",parts) then emit("character.actions",{trigger=trigger,slots=slots,kinds=kinds,ids=ids}) end
 end
 
+-- Collection state from the client's own journals (replaces depending on ALL THE THINGS): collected
+-- mount IDs, owned pet species, owned toys, known titles. Pet and toy lists follow the journal's
+-- current filter where the client offers no unfiltered list, so they are a lower bound ("total" is
+-- the client's own count when it has one). Chunks of 512 IDs per row.
+local function collected(kind)
+    local ids,total={},nil
+    if kind=="mount" and C_MountJournal and C_MountJournal.GetMountIDs then
+        for _,id in ipairs(read(C_MountJournal.GetMountIDs) or {}) do
+            local collectedFlag=select(11,read(C_MountJournal.GetMountInfoByID,id))
+            if collectedFlag==true and num(id) then ids[#ids+1]=num(id) end
+        end
+    elseif kind=="pet" and C_PetJournal and C_PetJournal.GetNumPets then
+        local n,owned=read(C_PetJournal.GetNumPets)
+        total=num(owned)
+        local seen={}
+        for i=1,math.min(num(n) or 0,5000) do
+            local _,species,isOwned=read(C_PetJournal.GetPetInfoByIndex,i)
+            species=num(species)
+            if isOwned==true and species and not seen[species] then seen[species]=true; ids[#ids+1]=species end
+        end
+    elseif kind=="toy" and C_ToyBox and C_ToyBox.GetNumToys and C_ToyBox.GetToyFromIndex then
+        total=num(read(C_ToyBox.GetNumLearnedDisplayedToys))
+        for i=1,math.min(num(read(C_ToyBox.GetNumToys)) or 0,5000) do
+            local id=num(read(C_ToyBox.GetToyFromIndex,i))
+            if id and id>0 and PlayerHasToy and read(PlayerHasToy,id)==true then ids[#ids+1]=id end
+        end
+    elseif kind=="title" and GetNumTitles and IsTitleKnown then
+        for i=1,math.min(num(read(GetNumTitles)) or 0,5000) do
+            if read(IsTitleKnown,i)==true then ids[#ids+1]=i end
+        end
+    else
+        return
+    end
+    table.sort(ids)
+    return ids,total
+end
+C.COLLECTIONS={"mount","pet","toy","title"}
+function C.collections(trigger)
+    for _,kind in ipairs(C.COLLECTIONS) do
+        local ids,total=collected(kind)
+        if ids and changed("collection-"..kind,{table.concat(ids,","),tostring(total)}) then
+            local part=1
+            repeat
+                local chunk={}
+                for i=(part-1)*512+1,math.min(#ids,part*512) do chunk[#chunk+1]=ids[i] end
+                emit("character.collection",{trigger=trigger,kind=kind,part=part,ids=chunk,total=total})
+                part=part+1
+            until (part-1)*512>=#ids
+        end
+    end
+end
+
 local pending={}
 local function later(kind,fn,delay)
     if pending[kind] then return end
@@ -209,6 +262,7 @@ end
 local function all(trigger)
     if not (J.active and J.inWorld) then return end
     C.talents(trigger); C.equipment(trigger); C.spells(trigger); C.stats(trigger); C.actions(trigger)
+    later("collections",C.collections,C.PRICE_DELAY)
 end
 E.on("DOSSIER_SESSION_STARTED",function()
     for k in pairs(last) do last[k]=nil end
@@ -229,3 +283,7 @@ end
 E.on("PLAYER_LEVEL_UP",function() later("stats",C.stats,1); later("talents",C.talents); later("spells",C.spells) end)
 E.on("ACTIONBAR_SLOT_CHANGED",function() later("actions",C.actions,1) end)
 E.on("BAG_UPDATE_DELAYED",function() later("prices",C.prices,C.PRICE_DELAY) end)
+for _,event in ipairs({"NEW_MOUNT_ADDED","NEW_PET_ADDED","NEW_TOY_ADDED","TOYS_UPDATED","KNOWN_TITLES_UPDATE",
+        "COMPANION_LEARNED","PET_JOURNAL_LIST_UPDATE"}) do
+    E.on(event,function() later("collections",C.collections,C.PRICE_DELAY) end)
+end
