@@ -77,17 +77,17 @@ end)
 function I.details()
     if type(Details)~="table" or type(Details.GetCurrentCombat)~="function" then return end
     local combat=read(Details.GetCurrentCombat,Details)
-    if type(combat)~="table" or type(combat.GetContainer)~="function" then return end
-    local rows={}
+    if type(combat)~="table" or type(combat.GetActorList)~="function" then return end
+    local rows,names_seen={},{}
     for attribute,field in pairs({[1]="damage",[2]="healing"}) do
-        local container=read(combat.GetContainer,combat,attribute)
-        -- Details keeps a container's actors in _ActorTable (what container:ListActors() iterates).
-        local list=type(container)=="table" and container._ActorTable
+        -- Public API (Details API.lua): combat:GetActorList(attribute) is a numeric list of actors;
+        -- actor:name() gives the name, actor.total the amount (damage or healing done).
+        local list=type(combat.GetActorList)=="function" and read(combat.GetActorList,combat,attribute)
         if type(list)=="table" then
             for _,actor in ipairs(list) do
-                local name=type(actor)=="table" and text(actor.nome)
-                if name then
-                    rows[name]=rows[name] or {damage=0,healing=0}
+                local name=type(actor)=="table" and type(actor.name)=="function" and text(read(actor.name,actor))
+                if name and #names_seen<200 then
+                    if not rows[name] then rows[name]={damage=0,healing=0}; names_seen[#names_seen+1]=name end
                     rows[name][field]=num(actor.total) or 0
                 end
             end
@@ -109,8 +109,13 @@ end)
 -- Questie: static quest data for accepted quests.
 function I.questie(quest)
     if type(QuestieLoader)~="table" or type(QuestieLoader.ImportModule)~="function" then return end
-    local db=read(QuestieLoader.ImportModule,QuestieLoader,"QuestieDB")
-    if type(db)~="table" or type(db.GetQuest)~="function" then return end
+    -- Questie's provider module is LibQuestieDB (QuestieDB contract 6); older releases used QuestieDB.
+    local db
+    for _,module in ipairs({"QuestieDB","LibQuestieDB"}) do
+        local m=read(QuestieLoader.ImportModule,QuestieLoader,module)
+        if type(m)=="table" and type(m.GetQuest)=="function" then db=m; break end
+    end
+    if not db then return end
     local q=read(db.GetQuest,quest)
     if type(q)~="table" then return end
     local starts={}
