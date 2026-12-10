@@ -247,9 +247,15 @@ end
 G.scanAuras=scanAuras
 E.on("UNIT_AURA",function(unit) if text(unit)=="player" then scanAuras() end end)
 
-E.on("DOSSIER_SESSION_STARTED",function() G.quests,G.objectives,G.faction,G.skill,G.durability,G.auras={},{},nil,nil,nil,nil end)
--- The first scan needs the world; later entries (loading screens) only report differences.
-E.on("PLAYER_ENTERING_WORLD",function()
-    scanQuests("enter-world"); scanList("faction","enter-world"); scanList("skill","enter-world"); scanList("durability","enter-world"); scanAuras()
+local function initial(trigger)
+    if not J.active or not J.inWorld then return end
+    scanQuests(trigger); scanList("faction",trigger); scanList("skill",trigger); scanList("durability",trigger); scanAuras()
+end
+-- In the client the session starts after PLAYER_ENTERING_WORLD; the first scan runs at whichever
+-- comes last. Later world entries (loading screens) only report differences.
+E.on("DOSSIER_SESSION_STARTED",function()
+    G.quests,G.objectives,G.faction,G.skill,G.durability,G.auras={},{},nil,nil,nil,nil
+    initial("session-start")
 end)
+E.on("PLAYER_ENTERING_WORLD",function() initial("enter-world") end)
 E.on("PLAYER_LEAVING_WORLD",function() pendingScan=nil end)

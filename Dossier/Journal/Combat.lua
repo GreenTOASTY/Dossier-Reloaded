@@ -107,13 +107,9 @@ end
 
 E.on("PARTY_KILL",function(attacker,target) kill("party-kill",target,killerOf(attacker)) end)
 E.on("UNIT_DIED",function(guid) kill("unit-died",guid,"unknown") end)
--- The combat log is read only where the client allows the registration; otherwise a
--- diagnostic records the event as unavailable. Only the two death subevents are kept here.
-E.on("COMBAT_LOG_EVENT_UNFILTERED",function()
-    local _,sub,_,source,_,flags,_,dest=read(CombatLogGetCurrentEventInfo)
-    if sub=="PARTY_KILL" then kill("combat-log-party-kill",dest,killerOf(source,flags))
-    elseif sub=="UNIT_DIED" then kill("combat-log-unit-died",dest,"unknown") end
-end)
+-- COMBAT_LOG_EVENT_UNFILTERED is reserved for the Blizzard UI in Forever 1.60.1.71346: even the
+-- registration attempt raises the "AddOn blocked" notice (real session 10.12.2026). It is never
+-- registered; kills come from PARTY_KILL and UNIT_DIED only.
 
 -- The own target as a sequence of changes; players are recorded only as the kind "player".
 E.on("PLAYER_TARGET_CHANGED",function()
@@ -171,7 +167,7 @@ local function message(event,msg)
     end
     emit("message",{kind=event=="CHAT_MSG_COMBAT_XP_GAIN" and "xp-unparsed" or "death-unparsed"})
 end
-E.on("CHAT_MSG_COMBAT_HOSTILE_DEATH",function(msg) message("CHAT_MSG_COMBAT_HOSTILE_DEATH",msg) end)
+-- CHAT_MSG_COMBAT_HOSTILE_DEATH does not exist in Forever 1.60.1.71346 (unavailable-event); not registered.
 E.on("CHAT_MSG_COMBAT_XP_GAIN",function(msg) message("CHAT_MSG_COMBAT_XP_GAIN",msg) end)
 E.on("PLAYER_LEAVING_WORLD",function() K.last=nil end)
 E.on("DOSSIER_SESSION_STARTED",function()

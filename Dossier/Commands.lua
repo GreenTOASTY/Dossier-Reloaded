@@ -2102,8 +2102,11 @@ SlashCmdList[
 
         local verb, featureName =
             string.match(argument, "^(%S+)%s+(%S+)$")
+        local combatLog = string.match(argument, "^combatlog%s*(%S*)$")
 
-        if verb == "on" or verb == "off" then
+        if combatLog and ns.CombatLogConsent then
+            ns.CombatLogConsent.command(combatLog)
+        elseif verb == "on" or verb == "off" then
             Commands:SetFeature(featureName, verb == "on")
         elseif argument == "journal" and ns.ReloadedJournal then
             PrintLine(ns.ReloadedJournal:Summary())

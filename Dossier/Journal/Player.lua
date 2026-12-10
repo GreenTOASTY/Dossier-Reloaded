@@ -128,3 +128,4 @@ E.on("UNIT_PET",function(unit) if text(unit)=="player" then pet("unit-pet") end 
 E.on("UNIT_LEVEL",function(unit) if text(unit)=="pet" then pet("level") end end)
 E.on("UNIT_HAPPINESS",function(unit) if text(unit)=="pet" then pet("happiness") end end)
 E.on("PLAYER_ENTERING_WORLD",function() roster("enter-world"); pet("enter-world") end)
+E.on("DOSSIER_SESSION_STARTED",function() rosterKey,petKey=nil,nil; roster("session-start"); pet("session-start") end)
