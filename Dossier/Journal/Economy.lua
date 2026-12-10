@@ -53,7 +53,11 @@ function E.on(signal, fn)
         local ok = journal:Subscribe(signal, "dossier.economy", function(_, ...)
             if journal.active then
                 local start = E.read(debugprofilestop)
-                for _, callback in ipairs(listeners[signal]) do callback(...) end
+                local failure
+                for _, callback in ipairs(listeners[signal]) do
+                    local ok, err = pcall(callback, ...)
+                    if not ok and failure == nil then failure = err end
+                end
                 local finish = E.read(debugprofilestop)
                 if not restricted(start) and not restricted(finish) and type(start)=="number" and type(finish)=="number" then
                     local us=E.int(math.floor((finish-start)*1000))
@@ -63,6 +67,8 @@ function E.on(signal, fn)
                         metrics[signal]=m
                     end
                 end
+                -- Re-raise the first failure after all callbacks ran, so the runtime records it.
+                if failure ~= nil then error(failure, 0) end
             end
         end)
         if not ok then E.unavailable[#E.unavailable+1] = signal end

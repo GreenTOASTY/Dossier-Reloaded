@@ -88,21 +88,28 @@ local function toPattern(format)
     return "^"..table.concat(out).."$",literal
 end
 N.toPattern=toPattern
+-- Fixed client messages without placeholders (ERR_GROUP_DISBANDED ...): exact text -> constant name.
+local exact
 local function buildFormats()
-    formats={}
+    formats,exact={},{}
     for name,value in pairs(_G) do
         if type(name)=="string" and type(value)=="string" and name:find("^[%u_][%u%d_]+$") and value:find("%%[%d%.]*%$?[sdf]")
                 and not E.restricted(value) then
             local pattern,literal=toPattern(value)
             if pattern and literal>=N.MIN_LITERAL then formats[#formats+1]={name=name,pattern=pattern,literal=literal} end
+        elseif type(name)=="string" and type(value)=="string" and name:find("^ERR_[%u%d_]+$") and #value>=6
+                and not value:find("%%") and not E.restricted(value) and (exact[value]==nil or name<exact[value]) then
+            exact[value]=name
         end
     end
     table.sort(formats,function(a,b) return a.literal>b.literal or (a.literal==b.literal and a.name<b.name) end)
     return formats
 end
-N.resetFormats=function() formats=nil end
+N.resetFormats=function() formats=nil; exact=nil end
 local function parse(value)
-    for _,f in ipairs(formats or buildFormats()) do
+    if not formats then buildFormats() end
+    if exact[value] then return exact[value],{} end
+    for _,f in ipairs(formats) do
         local caps={value:match(f.pattern)}
         if #caps>0 then
             for i=#caps,17,-1 do caps[i]=nil end

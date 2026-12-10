@@ -48,16 +48,16 @@ local pending={}
 local function later(kind,fn,delay,...)
     if pending[kind] then return end
     pending[kind]=true
-    local args=table.pack(...)
-    local run=function() pending[kind]=nil; fn(table.unpack(args,1,args.n)) end
+    local n,args=select("#",...),{...}
+    local run=function() pending[kind]=nil; fn(unpack(args,1,n)) end
     if C_Timer and C_Timer.After then C_Timer.After(delay or A.DELAY,run) else run() end
 end
--- Raw call for functions with more than the 12 values E.read passes on.
+-- Raw call for functions with more than the 12 values E.read passes on (WoW runs Lua 5.1:
+-- no table.pack/table.unpack).
+local function rest(ok,...) if ok then return {...} end return {} end
 local function raw(fn,...)
-    if type(fn)~="function" then return {n=0} end
-    local r=table.pack(pcall(fn,...))
-    if not r[1] then return {n=0} end
-    return table.pack(table.unpack(r,2,r.n))
+    if type(fn)~="function" then return {} end
+    return rest(pcall(fn,...))
 end
 local function chunks(kind,lists,count)
     local part=1

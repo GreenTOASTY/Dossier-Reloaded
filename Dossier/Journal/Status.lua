@@ -42,8 +42,8 @@ local pending={}
 local function later(kind,fn,delay,...)
     if pending[kind] then return end
     pending[kind]=true
-    local args=table.pack(...)
-    local run=function() pending[kind]=nil; fn(table.unpack(args,1,args.n)) end
+    local n,args=select("#",...),{...}
+    local run=function() pending[kind]=nil; fn(unpack(args,1,n)) end
     if C_Timer and C_Timer.After then C_Timer.After(delay or S.DELAY,run) else run() end
 end
 

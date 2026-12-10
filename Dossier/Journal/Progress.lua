@@ -145,8 +145,8 @@ end
 local function professions()
     if type(GetProfessions)~="function" or type(GetProfessionInfo)~="function" then return end
     local keys,values,maxima={}, {}, {}
-    local list=table.pack(read(GetProfessions))
-    for i=1,math.min(list.n,8) do
+    local list={read(GetProfessions)}
+    for i=1,math.min(select("#",read(GetProfessions)),8) do
         local index=int(list[i])
         if index then
             local name,_,rank,max=read(GetProfessionInfo,index)
