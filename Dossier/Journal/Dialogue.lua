@@ -18,7 +18,7 @@ define("trainer.offer",{"npc:int?","name:text?","services:texts","ranks:texts","
 define("world.poi",{"map:int","ids:ints","names:texts","xs:ints","ys:ints","atlases:texts"})
 
 local function num(v,scale)
-    if E.restricted(v) or type(v)~="number" or v~=v then return end
+    if E.restricted(v) or type(v)~="number" or v~=v then return nil end
     return math.floor(v*(scale or 1)+0.5)
 end
 local function itemID(link)
@@ -101,7 +101,10 @@ for event in pairs(G.STAGES) do E.on(event,function() later("quest"..event,G.que
 E.on("QUEST_FINISHED",function() last.quest=nil end)
 
 function G.trainer()
-    if type(GetNumTrainerServices)~="function" or type(GetTrainerServiceInfo)~="function" then return end
+    if type(GetNumTrainerServices)~="function" or type(GetTrainerServiceInfo)~="function" then
+        if ns.NoticeJournal then ns.NoticeJournal.note("trainer",{{"api","missing"}}) end
+        return
+    end
     local id,name=npc()
     local f={npc=id,name=name,services={},ranks={},states={},costs={},levels={}}
     for i=1,math.min(num(read(GetNumTrainerServices)) or 0,400) do
@@ -111,6 +114,9 @@ function G.trainer()
             f.services[#f.services+1]=service; f.ranks[#f.ranks+1]=text(rank) or ""; f.states[#f.states+1]=text(state) or ""
             f.costs[#f.costs+1]=num(read(GetTrainerServiceCost,i)) or 0; f.levels[#f.levels+1]=num(read(GetTrainerServiceLevelReq,i)) or 0
         end
+    end
+    if #f.services==0 and ns.NoticeJournal then
+        ns.NoticeJournal.note("trainer",{{"count",tostring(num(read(GetNumTrainerServices)))},{"first",tostring(text(read(GetTrainerServiceInfo,1)))}})
     end
     if #f.services>0 and changed("trainer",{tostring(id),table.concat(f.services,"\30"),table.concat(f.states,",")}) then
         emit("trainer.offer",f)
@@ -135,6 +141,7 @@ function G.pois()
             f.ys[#f.ys+1]=num(y,10000) or -1; f.atlases[#f.atlases+1]=text(p.atlasName) or ""
         end
     end
+    if #f.ids==0 and ns.NoticeJournal then ns.NoticeJournal.note("poi",{{"map",map}}) end
     if #f.ids>0 and changed("poi"..map,{table.concat(f.ids,","),table.concat(f.names,"\30")}) then emit("world.poi",f) end
 end
 for _,event in ipairs({"AREA_POIS_UPDATED","ZONE_CHANGED_NEW_AREA"}) do E.on(event,function() later("pois",G.pois,1) end) end

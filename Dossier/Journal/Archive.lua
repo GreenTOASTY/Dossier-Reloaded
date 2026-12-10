@@ -30,7 +30,7 @@ define("auction.seen",{"source:text","items:ints","counts:ints","bids:ints","buy
 define("world.clock",{"trigger:text","hour:int?","minute:int?","server:int?"})
 
 local function num(v,scale)
-    if E.restricted(v) or type(v)~="number" or v~=v then return end
+    if E.restricted(v) or type(v)~="number" or v~=v then return nil end
     return math.floor(v*(scale or 1)+0.5)
 end
 local function itemID(link)
@@ -76,17 +76,32 @@ end
 -- Achievements: every one with points, completion and earned date; criteria of open ones.
 local function categoryAchievements(categories,withState)
     local r={ids={},names={},points={},done={},dates={},categories={}}
+    local seen={}
+    local function add(category,id,name,points,completed,month,day,year)
+        id=num(id)
+        if id and not seen[id] and #r.ids<20000 then
+            seen[id]=true
+            r.ids[#r.ids+1]=id; r.names[#r.names+1]=text(name) or ""; r.categories[#r.categories+1]=category
+            if withState then
+                r.points[#r.points+1]=num(points) or 0; r.done[#r.done+1]=completed==true and 1 or 0
+                local y,m,d=num(year),num(month),num(day)
+                r.dates[#r.dates+1]=(completed==true and y and m and d) and string.format("%04d-%02d-%02d",y<100 and 2000+y or y,m,d) or ""
+            end
+            return id
+        end
+    end
     for _,category in ipairs(categories or {}) do
         category=num(category)
         for i=1,math.min(category and num(read(GetCategoryNumAchievements,category,true)) or 0,2000) do
-            local id,name,points,completed,month,day,year=read(GetAchievementInfo,category,i)
-            id=num(id)
-            if id and #r.ids<20000 then
-                r.ids[#r.ids+1]=id; r.names[#r.names+1]=text(name) or ""; r.categories[#r.categories+1]=category
-                if withState then
-                    r.points[#r.points+1]=num(points) or 0; r.done[#r.done+1]=completed==true and 1 or 0
-                    local y,m,d=num(year),num(month),num(day)
-                    r.dates[#r.dates+1]=(completed==true and y and m and d) and string.format("%04d-%02d-%02d",y<100 and 2000+y or y,m,d) or ""
+            local id=add(category,read(GetAchievementInfo,category,i))
+            -- Achievement chains (Level 10 -> 20 -> ...) list only one step per category entry.
+            for _,step in ipairs({GetPreviousAchievement,GetNextAchievement}) do
+                local nextID,guard=id,0
+                while nextID and type(step)=="function" and guard<50 do
+                    guard=guard+1
+                    nextID=num(read(step,nextID))
+                    if not nextID or seen[nextID] then break end
+                    add(category,read(GetAchievementInfo,nextID))
                 end
             end
         end
@@ -114,8 +129,13 @@ function A.achievements()
     end
 end
 function A.statistics()
-    if type(GetStatisticsCategoryList)~="function" or type(GetStatistic)~="function" then return end
-    local r=categoryAchievements(E.table(read(GetStatisticsCategoryList)),false)
+    if type(GetStatisticsCategoryList)~="function" or type(GetStatistic)~="function" then
+        if ns.NoticeJournal then ns.NoticeJournal.note("statistics",{{"list",type(GetStatisticsCategoryList)},{"value",type(GetStatistic)}}) end
+        return
+    end
+    local cats=E.table(read(GetStatisticsCategoryList))
+    local r=categoryAchievements(cats,false)
+    if #r.ids==0 and ns.NoticeJournal then ns.NoticeJournal.note("statistics",{{"categories",cats and #cats or -1}}) end
     local values={}
     for i,id in ipairs(r.ids) do values[i]=text(read(GetStatistic,id)) or "" end
     if #r.ids>0 and changed("statistics",{table.concat(r.ids,","),table.concat(values,"\30")}) then

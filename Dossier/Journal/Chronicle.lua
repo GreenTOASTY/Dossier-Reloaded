@@ -21,7 +21,7 @@ define("pvp.stats",{"trigger:text","hk:int?","dk:int?","rank:int?","sessionHK:in
 define("character.equipset",{"set:int","name:text?","equipped:bool?","slots:ints","items:ints"})
 
 local function num(v)
-    if E.restricted(v) or type(v)~="number" or v~=v then return end
+    if E.restricted(v) or type(v)~="number" or v~=v then return nil end
     return math.floor(v+0.5)
 end
 local function itemID(link)

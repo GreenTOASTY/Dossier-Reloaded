@@ -4,7 +4,8 @@ local _,ns=...
 -- UNIT_SPELLCAST_SENT is kept separately (player.casttarget).
 local E,J=ns.Economy,ns.ReloadedJournal
 local int,text,read=E.int,E.text,E.read
-local P={DIAG_SECONDS=60,MEMORY_SECONDS=300}
+-- Memory measurement costs ~0.1 s in the client (real session 10.12.2026): every 15 minutes only.
+local P={DIAG_SECONDS=60,MEMORY_SECONDS=900}
 ns.PlayerJournal=P
 
 local function define(kind,fields) assert(J:RegisterType(kind.."@1","dossier.player",fields)) end

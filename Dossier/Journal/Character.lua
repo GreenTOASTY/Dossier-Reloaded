@@ -25,7 +25,7 @@ define("character.collection",{"trigger:text","kind:text","part:int","ids:ints",
 
 -- Number, scaled and rounded; secret or non-numeric values stay nil.
 local function num(v,scale)
-    if E.restricted(v) or type(v)~="number" or v~=v then return end
+    if E.restricted(v) or type(v)~="number" or v~=v then return nil end
     return math.floor(v*(scale or 1)+0.5)
 end
 local last={}

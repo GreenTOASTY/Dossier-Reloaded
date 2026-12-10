@@ -13,14 +13,17 @@ E.restricted = restricted
 function E.int(value)
     if not restricted(value) and type(value) == "number" and value >= 0
         and value <= 9007199254740991 and value == math.floor(value) then return value end
+    return nil
 end
 
 function E.text(value)
     if not restricted(value) and type(value) == "string" and #value <= 8192 then return value end
+    return nil
 end
 
 function E.bool(value)
     if not restricted(value) and type(value) == "boolean" then return value end
+    return nil
 end
 
 function E.read(fn, ...)

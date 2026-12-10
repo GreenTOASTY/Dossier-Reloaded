@@ -21,7 +21,7 @@ define("friend.member",{"state:text","name:text","level:int?","class:text?","are
 define("loot.message",{"kind:text","player:text?","item:text?","itemID:int?","roll:int?","count:int?"})
 
 local function num(v)
-    if E.restricted(v) or type(v)~="number" or v~=v then return end
+    if E.restricted(v) or type(v)~="number" or v~=v then return nil end
     return math.floor(v+0.5)
 end
 

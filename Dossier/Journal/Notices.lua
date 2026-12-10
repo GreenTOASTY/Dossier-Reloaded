@@ -22,6 +22,7 @@ assert(J:RegisterType("game.notice@2","dossier.notice",{"channel:text","message:
     "ms:int?","anchor:ref?","format:text?","values:texts?"}))
 define("craft.seen",{"self:bool","player:text?","item:text","ms:int?","anchor:ref?"})
 define("diag.api",{"names:texts","kinds:texts"})
+define("diag.probe",{"what:text","keys:texts","values:texts"})
 
 -- channel -> keep sender (NPC name) or not
 N.CHANNELS={CHAT_MSG_SYSTEM=false,CHAT_MSG_SKILL=false,CHAT_MSG_COMBAT_FACTION_CHANGE=false,
@@ -154,7 +155,12 @@ N.APIS={"GetNumTalentTabs","GetTalentTabInfo","GetTalentInfo","C_ClassTalents","
     "C_ChatInfo","C_AddOns","C_UnitAuras","C_Timer","LoggingCombat","C_CVar","C_AccountInfo","C_BattleNet",
     "GetProfessions","GetProfessionInfo","C_MerchantFrame","GetMerchantItemInfo","C_ClassTalents.GetActiveConfigID",
     "C_Traits.GetNodeInfo","C_TradeSkillUI.GetAllRecipeIDs","C_TradeSkillUI.GetBaseProfessionInfo","C_CurrencyInfo.GetCurrencyListInfo",
-    "C_LootHistory.GetItem","C_Calendar.GetNumDayEvents","C_MapExplorationInfo.GetExploredAreaIDsAtPosition","GetSpecialization"}
+    "C_LootHistory.GetItem","C_Calendar.GetNumDayEvents","C_MapExplorationInfo.GetExploredAreaIDsAtPosition","GetSpecialization",
+    "GetStatisticsCategoryList","GetCategoryList","GetCategoryNumAchievements","GetNextAchievement","GetPreviousAchievement",
+    "GetNumTradeSkills","GetTradeSkillInfo","C_TradeSkillUI.GetTradeSkillLine","C_TradeSkillUI.GetRecipeInfo",
+    "C_TradeSkillUI.GetFilteredRecipeIDs","GetNumTrainerServices","GetTrainerServiceInfo","C_AuctionHouse","GetNumAuctionItems",
+    "C_AreaPoiInfo.GetAreaPOIForMap","C_VignetteInfo.GetVignettes","C_Transmog.GetSlotVisualInfo","TransmogUtil",
+    "C_TooltipInfo.GetInventoryItem","C_StableInfo","GetStablePetInfo","C_LFGList.GetSearchResults","GetCurrentTitle"}
 local function apiKind(path)
     local v=_G
     for part in path:gmatch("[^%.]+") do
@@ -162,6 +168,16 @@ local function apiKind(path)
         v=rawget(v,part)
     end
     return v==nil and "missing" or type(v)
+end
+-- Records what a reader saw when it produced nothing, so the next real session explains gaps.
+local probed={}
+function N.note(what,pairs_)
+    local keys,values,parts={}, {}, {what}
+    for _,kv in ipairs(pairs_) do keys[#keys+1]=kv[1]; values[#values+1]=tostring(kv[2]); parts[#parts+1]=kv[1].."="..tostring(kv[2]) end
+    local key=table.concat(parts,"\31")
+    if probed[key] or not (J.active and J.inWorld and not J.loggingOut) then return end
+    probed[key]=true
+    J:Emit("diag.probe@1",{what=what,keys=keys,values=values},int(read(time)))
 end
 N.probe=function()
     local names,kinds={},{}
@@ -212,6 +228,7 @@ N.shape=shape
 E.on("DOSSIER_SESSION_STARTED",function()
     for k in pairs(counts) do counts[k]=nil end
     J.eventCounts={}; for k in pairs(shaped) do shaped[k]=nil end
+    for k in pairs(probed) do probed[k]=nil end
     N.probe()
     -- Build the format table during the login phase, not on the first notice in play.
     formats=nil; buildFormats()

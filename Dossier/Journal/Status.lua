@@ -24,7 +24,7 @@ define("raid.marker",{"unit:text","guid:text?","name:text?","marker:int?"})
 define("pet.stable",{"slots:ints","names:texts","levels:ints","families:texts","creatures:ints"})
 
 local function num(v,scale)
-    if E.restricted(v) or type(v)~="number" or v~=v then return end
+    if E.restricted(v) or type(v)~="number" or v~=v then return nil end
     return math.floor(v*(scale or 1)+0.5)
 end
 local function itemID(link)
@@ -49,6 +49,8 @@ end
 
 -- Transmog shown per slot (base appearance and the applied one).
 S.SLOTS={1,3,4,5,6,7,8,9,10,15,16,17,19}
+S.SLOT_NAMES={[1]="HEADSLOT",[3]="SHOULDERSLOT",[4]="SHIRTSLOT",[5]="CHESTSLOT",[6]="WAISTSLOT",[7]="LEGSSLOT",
+    [8]="FEETSLOT",[9]="WRISTSLOT",[10]="HANDSSLOT",[15]="BACKSLOT",[16]="MAINHANDSLOT",[17]="SECONDARYHANDSLOT",[19]="TABARDSLOT"}
 function S.transmog()
     local T,U=C_Transmog,TransmogUtil
     if not (T and T.GetSlotVisualInfo and U and U.GetTransmogLocation) then return end
@@ -58,6 +60,10 @@ function S.transmog()
     for _,slot in ipairs(S.SLOTS) do
         local location=read(U.GetTransmogLocation,slot,appearance,main)
         local info=location and E.table(read(T.GetSlotVisualInfo,location))
+        if not info then
+            location=read(U.GetTransmogLocation,S.SLOT_NAMES[slot],appearance,main) or location
+            info=location and E.table(read(T.GetSlotVisualInfo,location))
+        end
         if info then
             f.slots[#f.slots+1]=slot; f.bases[#f.bases+1]=num(info.baseVisualID) or 0
             f.applied[#f.applied+1]=num(info.appliedVisualID) or 0; f.hidden[#f.hidden+1]=info.isHideVisual==true and 1 or 0
@@ -69,6 +75,7 @@ function S.transmog()
             end
         end
     end
+    if #f.slots<#S.SLOTS and ns.NoticeJournal then ns.NoticeJournal.note("transmog",{{"slots",#f.slots}}) end
     if #f.slots>0 and changed("transmog",{table.concat(f.bases,","),table.concat(f.applied,","),table.concat(f.hidden,"")}) then
         emit("transmog.slots",f)
     end
@@ -120,7 +127,7 @@ function S.listings()
     if #f.results>0 and changed("listings",{table.concat(f.results,","),table.concat(f.members,",")}) then emit("group.listing",f) end
 end
 for _,event in ipairs({"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_RESULT_UPDATED"}) do
-    E.on(event,function() later("listings",S.listings,0.5) end)
+    E.on(event,function() later("listings",S.listings,2) end)
 end
 
 -- Cooldowns: started by the player's own successful casts; trinket and item slots on cooldown updates.

@@ -23,7 +23,7 @@ define("merchant.offer",{"merchant:text?","npc:int?","items:ints","prices:ints",
 define("loot.roll",{"roll:int","item:text?","itemID:int?","count:int?","quality:int?","bop:bool?","need:bool?","greed:bool?","seconds:int?"})
 
 local function num(v,scale)
-    if E.restricted(v) or type(v)~="number" or v~=v then return end
+    if E.restricted(v) or type(v)~="number" or v~=v then return nil end
     return math.floor(v*(scale or 1)+0.5)
 end
 local function itemID(link)
@@ -84,7 +84,17 @@ end
 
 -- Trade skill window and the classic craft window (enchanting, beast training) share one shape.
 local SOURCES={
-    {line=function() return read(GetTradeSkillLine) end,count="GetNumTradeSkills",
+    {line=function()
+        if type(GetTradeSkillLine)=="function" then return read(GetTradeSkillLine) end
+        local T=C_TradeSkillUI
+        if T and T.GetTradeSkillLine then
+            local a,b,c,d=read(T.GetTradeSkillLine)
+            if type(a)=="number" then return b,c,d end
+            return a,b,c
+        end
+        local p=T and E.table(read(T.GetBaseProfessionInfo))
+        if p then return p.professionName,p.skillLevel,p.maxSkillLevel end
+     end,count="GetNumTradeSkills",
      info=function(i) local name,kind=read(GetTradeSkillInfo,i); return name,kind end,
      links={"GetTradeSkillRecipeLink","GetTradeSkillItemLink"}},
     {line=function() return read(GetCraftDisplaySkillLine) end,count="GetNumCrafts",
@@ -95,7 +105,10 @@ local function recipesFrom(src)
     local skill,rank,max=src.line()
     skill=text(skill)
     local n=num(read(_G[src.count]))
-    if not skill or skill=="UNKNOWN" or not n then return end
+    if not skill or skill=="UNKNOWN" or not n then
+        if n and ns.NoticeJournal then ns.NoticeJournal.note("recipes-list",{{"count",n},{"skill",tostring(skill)}}) end
+        return
+    end
     local names,kinds,ids={},{},{}
     for i=1,math.min(n,D.MAX) do
         local name,kind=src.info(i)
@@ -118,17 +131,25 @@ local function recipesModern()
     if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return end
     local p=E.table(read(T.GetChildProfessionInfo)) or E.table(read(T.GetBaseProfessionInfo))
     local skill=p and text(p.professionName)
-    if not skill or skill=="" then return end
+    local all=E.table(read(T.GetAllRecipeIDs)) or E.table(read(T.GetFilteredRecipeIDs)) or {}
+    if not skill or skill=="" then
+        if ns.NoticeJournal then ns.NoticeJournal.note("recipes",{{"profession",p and "table" or "nil"},{"ids",#all}}) end
+        return
+    end
     local names,kinds,ids={},{},{}
-    for _,id in ipairs(E.table(read(T.GetAllRecipeIDs)) or {}) do
+    local infos=0
+    for _,id in ipairs(all) do
         local r=E.table(read(T.GetRecipeInfo,id))
-        if r and r.learned==true and num(id) and #ids<D.MAX then
+        if r then infos=infos+1 end
+        if r and r.learned~=false and num(id) and #ids<D.MAX then
             names[#names+1]=text(r.name) or ""; ids[#ids+1]=num(id)
             kinds[#kinds+1]=D.DIFFICULTY[num(r.relativeDifficulty)] or tostring(num(r.relativeDifficulty) or "")
         end
     end
     if #ids>0 and changed("recipes"..skill,{tostring(num(p.skillLevel)),table.concat(ids,",")}) then
         emit("profession.recipes",{skill=skill,rank=num(p.skillLevel),max=num(p.maxSkillLevel),names=names,kinds=kinds,ids=ids})
+    elseif #ids==0 and ns.NoticeJournal then
+        ns.NoticeJournal.note("recipes",{{"profession",skill},{"ids",#all},{"infos",infos}})
     end
 end
 function D.recipes() recipesModern(); for _,src in ipairs(SOURCES) do recipesFrom(src) end end
