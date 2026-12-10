@@ -224,6 +224,8 @@ function Runtime:Dispatch(event, ...)
     if event == "PLAYER_LEAVING_WORLD" then self.inWorld = false end
     local group = self.subscribers[event]
     if group then
+        self.eventCounts = self.eventCounts or {}
+        self.eventCounts[event] = (self.eventCounts[event] or 0) + 1
         for _, sub in ipairs(group) do
             if sub.name == "dossier.core" or self.status == "ready" then
                 local ok, err = pcall(sub.fn,self,...)

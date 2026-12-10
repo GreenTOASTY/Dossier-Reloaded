@@ -140,6 +140,44 @@ E.on("LOOT_SLOT_CLEARED",function(index)
     end
 end)
 E.on("LOOT_CLOSED",function() E.close("loot") end)
+-- Own money loot from the client's system message. Fast looting takes coins before the loot
+-- window opens, so this line is often the only receipt. Self formats only (own loot, own share).
+local moneyFormats
+local function copperOf(text)
+    local total,found=0,false
+    for _,spec in ipairs({{"GOLD_AMOUNT",10000},{"SILVER_AMOUNT",100},{"COPPER_AMOUNT",1}}) do
+        local f=_G[spec[1]]
+        if type(f)=="string" and not E.restricted(f) then
+            local p=f:gsub("([%(%)%.%+%-%*%?%[%]%^%$])","%%%1"):gsub("%%d","(%%d+)")
+            local n=text:match(p)
+            if n then total,found=total+tonumber(n)*spec[2],true end
+        end
+    end
+    return found and total or nil
+end
+E.on("CHAT_MSG_MONEY",function(message)
+    message=txt(message)
+    if not message then return end
+    if not moneyFormats then
+        moneyFormats={}
+        for _,spec in ipairs({{"YOU_LOOT_MONEY","loot-money-message"},{"LOOT_MONEY_SPLIT","loot-money-share"},
+                {"YOU_LOOT_MONEY_GUILD","loot-money-message"},{"LOOT_MONEY_SPLIT_GUILD","loot-money-share"}}) do
+            local f=_G[spec[1]]
+            if type(f)=="string" and not E.restricted(f) then
+                local p=f:gsub("([%(%)%.%+%-%*%?%[%]%^%$])","%%%1"):gsub("%%s","(.+)"):gsub("%%d","(%%d+)")
+                moneyFormats[#moneyFormats+1]={pattern="^"..p.."$",kind=spec[2]}
+            end
+        end
+    end
+    for _,m in ipairs(moneyFormats) do
+        local money=message:match(m.pattern)
+        if money then
+            local amount=copperOf(money)
+            if amount then E.emit("receipt",{kind=m.kind,amount=int(amount),context=E.contexts.loot}) end
+            return
+        end
+    end
+end)
 E.on("QUEST_TURNED_IN",function(id, _, money)
     E.emit("receipt",{kind="quest-reward",quest=int(id),amount=int(money)})
 end)

@@ -186,8 +186,14 @@ local function patterns()
     return formats
 end
 local function message(event,msg)
+    local raw=msg
     msg=text(msg)
-    if not msg or #msg>512 then return end
+    if not msg then
+        -- Diagnose a message the client delivers but keeps unreadable (secret value).
+        if raw~=nil then emit("message",{kind=(event=="CHAT_MSG_COMBAT_XP_GAIN" and "xp" or "death").."-unreadable"}) end
+        return
+    end
+    if #msg>512 then return end
     for _,p in ipairs(patterns()) do
         local a,b=msg:match(p.pattern)
         if a then
