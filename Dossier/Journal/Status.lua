@@ -22,11 +22,18 @@ define("player.status",{"afk:bool?","dnd:bool?","pvp:bool?","ffa:bool?","ghost:b
     "combat:bool?","mounted:bool?"})
 define("raid.marker",{"unit:text","guid:text?","name:text?","marker:int?"})
 define("pet.stable",{"slots:ints","names:texts","levels:ints","families:texts","creatures:ints"})
+-- P5.29: ready checks, duel course and the breath/fatigue/feign timers (mirror timers).
+define("group.readycheck",{"stage:text","name:text?","unit:text?","ready:bool?","seconds:int?"})
+define("duel.state",{"stage:text","opponent:text?"})
+define("player.timer",{"timer:text","stage:text","value:int?","max:int?","scale:number?","paused:bool?","label:text?"})
 
-local function num(v,scale)
+local function scaled(v,scale)
     if E.restricted(v) or type(v)~="number" or v~=v then return nil end
     return math.floor(v*(scale or 1)+0.5)
 end
+-- One value only: a second return value of read(...) must never become the scale (P5.29:
+-- GetCategoryNumAchievements returned count and completed, the product was used as count).
+local function num(v) return scaled(v) end
 local function itemID(link)
     link=text(link)
     return link and tonumber(link:match("|H%a+:(%d+)")) or nil
@@ -57,6 +64,7 @@ function S.transmog()
     local appearance=Enum and Enum.TransmogType and Enum.TransmogType.Appearance or 0
     local main=Enum and Enum.TransmogModification and Enum.TransmogModification.Main or 0
     local f={slots={},bases={},applied={},hidden={}}
+    local failure,fallback
     for _,slot in ipairs(S.SLOTS) do
         local location=read(U.GetTransmogLocation,slot,appearance,main)
         local info=location and E.table(read(T.GetSlotVisualInfo,location))
@@ -72,10 +80,26 @@ function S.transmog()
             if num(baseVisual) then
                 f.slots[#f.slots+1]=slot; f.bases[#f.bases+1]=num(baseVisual); f.applied[#f.applied+1]=num(appliedVisual) or 0
                 f.hidden[#f.hidden+1]=hide==true and 1 or 0
+            else
+                if not failure and location then
+                    local ok,err=pcall(T.GetSlotVisualInfo,location)
+                    failure=ok and ("result:"..type(err)) or tostring(err):sub(1,120)
+                end
+                -- Without slot data the equipped item's own appearance is the base; applied stays -1
+                -- (unknown), never 0 (= nothing applied).
+                local link=text(read(GetInventoryItemLink,"player",slot))
+                local C=C_TransmogCollection
+                local appearance=link and C and C.GetItemInfo and num((read(C.GetItemInfo,link)))
+                if appearance then
+                    fallback=(fallback or 0)+1
+                    f.slots[#f.slots+1]=slot; f.bases[#f.bases+1]=appearance; f.applied[#f.applied+1]=-1; f.hidden[#f.hidden+1]=0
+                end
             end
         end
     end
-    if #f.slots<#S.SLOTS and ns.NoticeJournal then ns.NoticeJournal.note("transmog",{{"slots",#f.slots}}) end
+    if (failure or fallback) and ns.NoticeJournal then
+        ns.NoticeJournal.note("transmog",{{"slots",#f.slots},{"fallback",fallback or 0},{"error",failure or ""}})
+    end
     if #f.slots>0 and changed("transmog",{table.concat(f.bases,","),table.concat(f.applied,","),table.concat(f.hidden,"")}) then
         emit("transmog.slots",f)
     end
@@ -144,11 +168,11 @@ function S.spellCooldown(id)
     id=num(id)
     if not id or cooldowns>=S.COOLDOWN_LIMIT then return end
     local start,duration=cooldownOf(id)
-    local d=num(duration,1000)
+    local d=scaled(duration,1000)
     if d and d>S.GCD then
         local now=read(GetTime)
-        local remaining=type(now)=="number" and num(start) and num((start+duration-now),1000) or nil
-        if changed("spellcd"..id,{tostring(num(start,1000))}) then
+        local remaining=type(now)=="number" and num(start) and scaled((start+duration-now),1000) or nil
+        if changed("spellcd"..id,{tostring(scaled(start,1000))}) then
             cooldowns=cooldowns+1
             emit("cooldown.start",{kind="spell",id=id,duration=d,remaining=remaining})
         end
@@ -159,12 +183,12 @@ function S.itemCooldowns()
     if type(GetInventoryItemCooldown)~="function" then return end
     for _,slot in ipairs({13,14,1,2,3,5,6,7,8,9,10,11,12,15,16,17}) do
         local start,duration=read(GetInventoryItemCooldown,"player",slot)
-        local d=num(duration,1000)
-        if d and d>S.GCD and cooldowns<S.COOLDOWN_LIMIT and changed("itemcd"..slot,{tostring(num(start,1000))}) then
+        local d=scaled(duration,1000)
+        if d and d>S.GCD and cooldowns<S.COOLDOWN_LIMIT and changed("itemcd"..slot,{tostring(scaled(start,1000))}) then
             local now=read(GetTime)
             cooldowns=cooldowns+1
             emit("cooldown.start",{kind="item",id=itemID(read(GetInventoryItemLink,"player",slot)) or 0,duration=d,slot=slot,
-                remaining=type(now)=="number" and num(start) and num(start+duration-now,1000) or nil})
+                remaining=type(now)=="number" and num(start) and scaled(start+duration-now,1000) or nil})
         end
     end
 end
@@ -204,22 +228,70 @@ for _,event in ipairs({"PLAYER_FLAGS_CHANGED","UNIT_FACTION","PLAYER_UPDATE_REST
     E.on(event,function(unit) if unit==nil or unit=="player" or type(unit)~="string" then later("status",S.status,0.2) end end)
 end
 
-S.MARK_UNITS={"player","target","focus","pet","party1","party2","party3","party4"}
-function S.markers()
-    if type(GetRaidTargetIndex)~="function" then return end
+S.MARK_UNITS={"player","target","focus","pet","mouseover","party1","party2","party3","party4"}
+-- Raid members and visible nameplates carry markers too (a marked mob need not be the target).
+for i=1,40 do S.MARK_UNITS[#S.MARK_UNITS+1]="raid"..i end
+for i=1,40 do S.MARK_UNITS[#S.MARK_UNITS+1]="nameplate"..i end
+function S.markers(probe)
+    if type(GetRaidTargetIndex)~="function" then
+        if probe and ns.NoticeJournal then ns.NoticeJournal.note("markers",{{"api",type(GetRaidTargetIndex)}}) end
+        return
+    end
+    local found=false
     for _,unit in ipairs(S.MARK_UNITS) do
         local guid=text(read(UnitGUID,unit))
         if guid then
             local marker=num(read(GetRaidTargetIndex,unit))
+            if marker then found=true end
             if changed("mark"..guid,{tostring(marker)}) and (marker or last["seenmark"..guid]) then
                 last["seenmark"..guid]=true
                 emit("raid.marker",{unit=unit,guid=guid,name=text(read(UnitName,unit)),marker=marker})
             end
         end
     end
+    -- The real session of 11.12.2026 had 30 RAID_TARGET_UPDATE and no marker: show what the client returns.
+    if probe and not found and ns.NoticeJournal then
+        local raw=read(GetRaidTargetIndex,"target")
+        ns.NoticeJournal.note("markers",{{"target",E.restricted(raw) and "secret" or type(raw)},
+            {"guid",E.restricted(read(UnitGUID,"target")) and "secret" or type(read(UnitGUID,"target"))}})
+    end
 end
-E.on("RAID_TARGET_UPDATE",function() later("markers",S.markers,0.2) end)
+E.on("RAID_TARGET_UPDATE",function() later("markers",S.markers,0.2,true) end)
 E.on("PLAYER_TARGET_CHANGED",function() later("markers",S.markers,0.2) end)
+
+-- Ready checks: who started it, every answer, the end.
+E.on("READY_CHECK",function(initiator,seconds)
+    emit("group.readycheck",{stage="start",name=text(initiator),seconds=num(seconds)})
+end)
+E.on("READY_CHECK_CONFIRM",function(unit,ready)
+    unit=text(unit)
+    emit("group.readycheck",{stage="confirm",unit=unit,name=unit and text(read(UnitName,unit)),ready=bool(ready)})
+end)
+E.on("READY_CHECK_FINISHED",function(preempted)
+    emit("group.readycheck",{stage=preempted==true and "preempted" or "finished"})
+end)
+-- Duel course; the winner is in the client's own line (game.notice DUEL_WINNER_*).
+E.on("DUEL_REQUESTED",function(opponent) emit("duel.state",{stage="requested",opponent=text(opponent)}) end)
+E.on("DUEL_INBOUNDS",function() emit("duel.state",{stage="inbounds"}) end)
+E.on("DUEL_OUTOFBOUNDS",function() emit("duel.state",{stage="outofbounds"}) end)
+E.on("DUEL_FINISHED",function() emit("duel.state",{stage="finished"}) end)
+-- Mirror timers: breath, fatigue, feign death.
+E.on("MIRROR_TIMER_START",function(timer,value,max,scale,paused,label)
+    timer=text(timer)
+    if timer then
+        emit("player.timer",{timer=timer,stage="start",value=num(value),max=num(max),
+            scale=type(scale)=="number" and not E.restricted(scale) and scale or nil,paused=paused==true or (num(paused) or 0)>0,
+            label=text(label)})
+    end
+end)
+E.on("MIRROR_TIMER_PAUSE",function(timer,paused)
+    timer=text(timer)
+    if timer then emit("player.timer",{timer=timer,stage="pause",paused=paused==true or (num(paused) or 0)>0}) end
+end)
+E.on("MIRROR_TIMER_STOP",function(timer)
+    timer=text(timer)
+    if timer then emit("player.timer",{timer=timer,stage="stop"}) end
+end)
 
 -- Hunter stable (current pet and stabled pets).
 function S.stable()

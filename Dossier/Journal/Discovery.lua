@@ -22,10 +22,13 @@ define("profession.recipes",{"skill:text","rank:int?","max:int?","names:texts","
 define("merchant.offer",{"merchant:text?","npc:int?","items:ints","prices:ints","stacks:ints","available:ints","extended:ints"})
 define("loot.roll",{"roll:int","item:text?","itemID:int?","count:int?","quality:int?","bop:bool?","need:bool?","greed:bool?","seconds:int?"})
 
-local function num(v,scale)
+local function scaled(v,scale)
     if E.restricted(v) or type(v)~="number" or v~=v then return nil end
     return math.floor(v*(scale or 1)+0.5)
 end
+-- One value only: a second return value of read(...) must never become the scale (P5.29:
+-- GetCategoryNumAchievements returned count and completed, the product was used as count).
+local function num(v) return scaled(v) end
 local function itemID(link)
     link=text(link)
     return link and tonumber(link:match("|H%a+:(%d+)")) or nil
@@ -46,7 +49,7 @@ function D.taxi()
         names[i]=text(read(TaxiNodeName,i)) or ""
         kinds[i]=text(read(TaxiNodeGetType,i)) or ""
         local x,y=read(TaxiNodePosition,i)
-        xs[i]=num(x,10000) or 0; ys[i]=num(y,10000) or 0
+        xs[i]=scaled(x,10000) or 0; ys[i]=scaled(y,10000) or 0
     end
     local map=C_Map and C_Map.GetBestMapForUnit and num(read(C_Map.GetBestMapForUnit,"player"))
     local f={map=map,names=names,kinds=kinds,xs=xs,ys=ys}
@@ -129,13 +132,35 @@ D.DIFFICULTY={[0]="optimal","medium","easy","trivial"}
 local function recipesModern()
     local T=C_TradeSkillUI
     if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return end
-    local p=E.table(read(T.GetChildProfessionInfo)) or E.table(read(T.GetBaseProfessionInfo))
-    local skill=p and text(p.professionName)
+    -- The real session of 11.12.2026 returned a profession table without professionName: try the other
+    -- source, the parent name and the skill line name before giving up.
+    local child,base=E.table(read(T.GetChildProfessionInfo)),E.table(read(T.GetBaseProfessionInfo))
+    local p=child or base
+    local function nameOf(t)
+        if not t then return nil end
+        for _,k in ipairs({"professionName","parentProfessionName","name"}) do
+            local v=text(t[k])
+            if v and v~="" then return v end
+        end
+    end
+    local skill=nameOf(child) or nameOf(base)
+    if (not skill or skill=="") and T.GetTradeSkillDisplayName then skill=text(read(T.GetTradeSkillDisplayName)) end
+    if (not skill or skill=="") and T.GetTradeSkillLine then
+        local a,b=read(T.GetTradeSkillLine)
+        skill=type(a)=="string" and text(a) or text(b)
+    end
     local all=E.table(read(T.GetAllRecipeIDs)) or E.table(read(T.GetFilteredRecipeIDs)) or {}
+    if (not skill or skill=="") and p and num(p.professionID) then skill="profession:"..num(p.professionID) end
     if not skill or skill=="" then
-        if ns.NoticeJournal then ns.NoticeJournal.note("recipes",{{"profession",p and "table" or "nil"},{"ids",#all}}) end
+        if ns.NoticeJournal then
+            local keys={}
+            for k,v in pairs(p or {}) do if type(k)=="string" and #keys<24 then keys[#keys+1]=k.."="..type(v) end end
+            table.sort(keys)
+            ns.NoticeJournal.note("recipes",{{"profession",p and "table" or "nil"},{"ids",#all},{"fields",table.concat(keys,",")}})
+        end
         return
     end
+    p=p or {}
     local names,kinds,ids={},{},{}
     local infos=0
     for _,id in ipairs(all) do
@@ -211,7 +236,7 @@ E.on("START_LOOT_ROLL",function(roll,ms)
     local _,_,count,quality,bop,need,greed=read(GetLootRollItemInfo,roll)
     local link=text(read(GetLootRollItemLink,roll))
     emit("loot.roll",{roll=roll,item=link,itemID=itemID(link),count=num(count),quality=num(quality),bop=bool(bop),
-        need=bool(need),greed=bool(greed),seconds=num(ms,0.001)})
+        need=bool(need),greed=bool(greed),seconds=scaled(ms,0.001)})
 end)
 -- Forever 1.60 opens NPC windows through the interaction manager; TAXIMAP_OPENED did not fire in the
 -- real session of 10.12.2026 (TAXIMAP_CLOSED did).

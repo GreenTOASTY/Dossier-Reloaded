@@ -8,7 +8,8 @@ local _,ns=...
 -- The client exposes no weather API; the realm clock (day/night) is the nearest available value.
 local E,J=ns.Economy,ns.ReloadedJournal
 local int,text,read,bool=E.int,E.text,E.read,E.bool
-local A={DELAY=1,ACHIEVEMENT_DELAY=8,CHUNK=512,MAX_VIGNETTES=400,MAX_AUCTIONS=500}
+local A={DELAY=1,ACHIEVEMENT_DELAY=8,CHUNK=512,MAX_VIGNETTES=400,MAX_AUCTIONS=500,
+    SCAN_MAX=70000,SCAN_STEP=2000,SCAN_PAUSE=0.05,STATISTIC_FLAG=1}
 ns.ArchiveJournal=A
 
 local function define(kind,fields) assert(J:RegisterType(kind.."@1","dossier.archive",fields)) end
@@ -29,10 +30,13 @@ define("world.vignette",{"key:text","id:int?","name:text?","map:int?","x:int?","
 define("auction.seen",{"source:text","items:ints","counts:ints","bids:ints","buyouts:ints","sellers:texts","total:int?"})
 define("world.clock",{"trigger:text","hour:int?","minute:int?","server:int?"})
 
-local function num(v,scale)
+local function scaled(v,scale)
     if E.restricted(v) or type(v)~="number" or v~=v then return nil end
     return math.floor(v*(scale or 1)+0.5)
 end
+-- One value only: a second return value of read(...) must never become the scale (P5.29:
+-- GetCategoryNumAchievements returned count and completed, the product was used as count).
+local function num(v) return scaled(v) end
 local function itemID(link)
     link=text(link)
     return link and tonumber(link:match("|H%a+:(%d+)")) or nil
@@ -74,7 +78,7 @@ local function chunks(kind,lists,count)
 end
 
 -- Achievements: every one with points, completion and earned date; criteria of open ones.
-local function categoryAchievements(categories,withState)
+local function categoryAchievements(categories,withState,extra)
     local r={ids={},names={},points={},done={},dates={},categories={}}
     local seen={}
     local function add(category,id,name,points,completed,month,day,year)
@@ -106,11 +110,53 @@ local function categoryAchievements(categories,withState)
             end
         end
     end
+    for _,e in ipairs(extra or {}) do add(e[2],read(GetAchievementInfo,e[1])) end
     return r
 end
+
+-- P5.29: in the real session of 11.12.2026 the categories listed 52 of 111 achievements and no single
+-- statistic (26 statistic categories, all empty). Once per UI load the client's achievement table is
+-- read by ID in small steps (A.SCAN_STEP per frame pause): local client data, nothing is requested.
+local found
+local scanning=false
+local function classify(into,id,ok,a1,a2,_,_,_,_,_,_,flags,_,_,_,_,_,isStatistic)
+    if not ok or num(a1)~=id or not text(a2) then return end
+    local statistic=isStatistic==true or (num(flags) or 0)%(A.STATISTIC_FLAG*2)>=A.STATISTIC_FLAG
+    local category=type(GetAchievementCategory)=="function" and num(read(GetAchievementCategory,id)) or 0
+    local list=statistic and into.stat or into.ach
+    list[#list+1]={id,category}
+end
+function A.scan()
+    if found or scanning or type(GetAchievementInfo)~="function" then return end
+    scanning=true
+    local result={ach={},stat={}}
+    local id=0
+    local step
+    step=function()
+        local stop=math.min(id+A.SCAN_STEP,A.SCAN_MAX)
+        for i=id+1,stop do classify(result,i,pcall(GetAchievementInfo,i)) end
+        id=stop
+        if id<A.SCAN_MAX then
+            if C_Timer and C_Timer.After then C_Timer.After(A.SCAN_PAUSE,step) else step() end
+            return
+        end
+        found,scanning=result,false
+        if ns.NoticeJournal then
+            ns.NoticeJournal.note("achievement-scan",{{"achievements",#result.ach},{"statistics",#result.stat}})
+        end
+        A.achievements(); A.statistics()
+    end
+    step()
+end
+A.resetScan=function() found,scanning=nil,false end
 function A.achievements()
     if type(GetCategoryList)~="function" or type(GetAchievementInfo)~="function" then return end
-    local r=categoryAchievements(E.table(read(GetCategoryList)),true)
+    local r=categoryAchievements(E.table(read(GetCategoryList)),true,found and found.ach)
+    local total=num(read(GetNumCompletedAchievements))
+    if not found and (not total or #r.ids<total) then
+        later("scan",A.scan,2)
+        if found then return end -- scanned at once (no timer): the complete list is already written
+    end
     if #r.ids>0 and changed("achievements",{table.concat(r.ids,","),table.concat(r.done,""),table.concat(r.dates,",")}) then
         chunks("achievement.list",r,#r.ids)
     end
@@ -134,8 +180,9 @@ function A.statistics()
         return
     end
     local cats=E.table(read(GetStatisticsCategoryList))
-    local r=categoryAchievements(cats,false)
-    if #r.ids==0 and ns.NoticeJournal then ns.NoticeJournal.note("statistics",{{"categories",cats and #cats or -1}}) end
+    local r=categoryAchievements(cats,false,found and found.stat)
+    if #r.ids==0 and not found then later("scan",A.scan,2) end
+    if #r.ids==0 and found and ns.NoticeJournal then ns.NoticeJournal.note("statistics",{{"categories",cats and #cats or -1}}) end
     local values={}
     for i,id in ipairs(r.ids) do values[i]=text(read(GetStatistic,id)) or "" end
     if #r.ids>0 and changed("statistics",{table.concat(r.ids,","),table.concat(values,"\30")}) then
@@ -273,7 +320,7 @@ function A.vignettes()
                 if type(pos)=="table" then
                     local px,py=pos.x,pos.y
                     if pos.GetXY then px,py=read(pos.GetXY,pos) end
-                    x,y=num(px,10000),num(py,10000)
+                    x,y=scaled(px,10000),scaled(py,10000)
                 end
                 vignettes=vignettes+1
                 emit("world.vignette",{key=key,id=num(v.vignetteID),name=text(v.name),map=map,x=x,y=y,

@@ -11,7 +11,8 @@ ns.SocialJournal=S
 
 local function define(kind,fields) assert(J:RegisterType(kind.."@1","dossier.social",fields)) end
 local function emit(kind,f)
-    if J.active and J.inWorld and not J.loggingOut then return J:Emit(kind.."@1",f,int(read(time))) end
+    if not kind:find("@") then kind=kind.."@1" end
+    if J.active and J.inWorld and not J.loggingOut then return J:Emit(kind,f,int(read(time))) end
 end
 define("guild.self",{"guild:text?","rank:text?","rankIndex:int?","realm:text?"})
 define("guild.member",{"state:text","name:text","rank:text?","rankIndex:int?","level:int?","class:text?",
@@ -19,6 +20,9 @@ define("guild.member",{"state:text","name:text","rank:text?","rankIndex:int?","l
 define("friend.member",{"state:text","name:text","level:int?","class:text?","area:text?","online:bool?",
     "note:text?","guid:text?"})
 define("loot.message",{"kind:text","player:text?","item:text?","itemID:int?","roll:int?","count:int?"})
+-- P5.29: @1 stored the loot history number of "|HlootHistory:%d|h" lines as roll. @2 keeps it as rollID.
+assert(J:RegisterType("loot.message@2","dossier.social",{"kind:text","player:text?","item:text?","itemID:int?",
+    "roll:int?","count:int?","rollID:int?"}))
 
 local function num(v)
     if E.restricted(v) or type(v)~="number" or v~=v then return nil end
@@ -100,7 +104,13 @@ function S.friends()
             end
         end
     else
+        if ns.NoticeJournal then ns.NoticeJournal.note("friends",{{"api","missing"}}) end
         return
+    end
+    if next(rows)==nil and ns.NoticeJournal then
+        local C=C_FriendList
+        ns.NoticeJournal.note("friends",{{"count",tostring(C and C.GetNumFriends and read(C.GetNumFriends))},
+            {"online",tostring(C and C.GetNumOnlineFriends and read(C.GetNumOnlineFriends))}})
     end
     journal("friend.member",friends,rows)
 end
@@ -122,7 +132,7 @@ local function lootPatterns()
             local p=format:gsub("([%(%)%.%+%-%*%?%[%]%^%$])","%%%1")
             p=p:gsub("%%%d%%%$s","(.+)"):gsub("%%%d%%%$d","(%%d+)")
             p=p:gsub("%%s","(.+)"):gsub("%%d","(%%d+)")
-            table.insert(patterns,{kind=name,pattern="^"..p.."$",length=#format})
+            table.insert(patterns,{kind=name,pattern="^"..p.."$",length=#format,history=format:find("|HlootHistory",1,true)~=nil})
         end
     end
     table.sort(patterns,function(a,b) return a.length>b.length end)
@@ -140,11 +150,12 @@ E.on("CHAT_MSG_LOOT",function(message)
             for _,c in ipairs(caps) do
                 if c:find("|H") then f.item=c; f.itemID=tonumber(c:match("|H%a+:(%d+)"))
                 elseif tonumber(c) then
-                    if p.kind:find("MULTIPLE") then f.count=tonumber(c) else f.roll=tonumber(c) end
+                    if p.history and not f.rollID then f.rollID=tonumber(c)
+                    elseif p.kind:find("MULTIPLE") then f.count=tonumber(c) else f.roll=tonumber(c) end
                 elseif not f.player then f.player=c end
             end
             lootCount=lootCount+1
-            emit("loot.message",f)
+            emit("loot.message@2",f)
             return
         end
     end

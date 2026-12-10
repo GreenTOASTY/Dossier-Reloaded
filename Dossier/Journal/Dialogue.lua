@@ -17,10 +17,13 @@ define("quest.text",{"stage:text","quest:int?","npc:int?","title:text?","text:te
 define("trainer.offer",{"npc:int?","name:text?","services:texts","ranks:texts","states:texts","costs:ints","levels:ints"})
 define("world.poi",{"map:int","ids:ints","names:texts","xs:ints","ys:ints","atlases:texts"})
 
-local function num(v,scale)
+local function scaled(v,scale)
     if E.restricted(v) or type(v)~="number" or v~=v then return nil end
     return math.floor(v*(scale or 1)+0.5)
 end
+-- One value only: a second return value of read(...) must never become the scale (P5.29:
+-- GetCategoryNumAchievements returned count and completed, the product was used as count).
+local function num(v) return scaled(v) end
 local function itemID(link)
     link=text(link)
     return link and tonumber(link:match("|H%a+:(%d+)")) or nil
@@ -137,8 +140,8 @@ function G.pois()
             local pos=type(p.position)=="table" and p.position or {}
             local x,y=pos.x,pos.y
             if pos.GetXY then x,y=read(pos.GetXY,pos) end
-            f.ids[#f.ids+1]=num(id); f.names[#f.names+1]=text(p.name) or ""; f.xs[#f.xs+1]=num(x,10000) or -1
-            f.ys[#f.ys+1]=num(y,10000) or -1; f.atlases[#f.atlases+1]=text(p.atlasName) or ""
+            f.ids[#f.ids+1]=num(id); f.names[#f.names+1]=text(p.name) or ""; f.xs[#f.xs+1]=scaled(x,10000) or -1
+            f.ys[#f.ys+1]=scaled(y,10000) or -1; f.atlases[#f.atlases+1]=text(p.atlasName) or ""
         end
     end
     if #f.ids==0 and ns.NoticeJournal then ns.NoticeJournal.note("poi",{{"map",map}}) end

@@ -10,10 +10,15 @@ ns.ChronicleJournal=H
 
 local function define(kind,fields) assert(J:RegisterType(kind.."@1","dossier.chronicle",fields)) end
 local function emit(kind,f)
-    if J.active and J.inWorld and not J.loggingOut then return J:Emit(kind.."@1",f,int(read(time))) end
+    if not kind:find("@") then kind=kind.."@1" end
+    if J.active and J.inWorld and not J.loggingOut then return J:Emit(kind,f,int(read(time))) end
 end
 define("loot.rollresult",{"source:text","key:text","item:text?","itemID:int?","winner:text?","players:texts",
     "kinds:texts","rolls:ints","done:bool?"})
+-- P5.29: @1 read the encounter roll states with the classic numbering (need stored as "pass", greed as
+-- "disenchant", no roll yet as "transmog"). @2 maps each shape with its own enum and keeps the raw states.
+assert(J:RegisterType("loot.rollresult@2","dossier.chronicle",{"source:text","key:text","item:text?","itemID:int?",
+    "winner:text?","players:texts","kinds:texts","rolls:ints","states:ints","done:bool?"}))
 define("world.holiday",{"title:text","kind:text?","event:int?","starts:text?","ends:text?"})
 define("world.explored",{"map:int","areas:ints","overlays:int?"})
 define("pvp.stats",{"trigger:text","hk:int?","dk:int?","rank:int?","sessionHK:int?","sessionHonor:int?",
@@ -45,16 +50,33 @@ end
 
 -- Loot history: classic shape (GetItem/GetPlayerInfo) and the encounter shape of newer clients.
 H.ROLL={[0]="pass","need","greed","disenchant","transmog"}
-local function rollKind(v)
+-- Enum.EncounterLootDropRollState (confirmed in the real session of 10.12.2026 against the loot lines:
+-- need 0, greed 3, not yet rolled 4).
+H.ENCOUNTER_ROLL={[0]="need","offspec","transmog","greed","none","pass"}
+local function encounterRoll(v)
+    local n=num(v)
+    local enum=Enum and Enum.EncounterLootDropRollState
+    if type(enum)=="table" and n then
+        for name,value in pairs(enum) do
+            if value==n and type(name)=="string" then
+                local map={NeedMainSpec="need",NeedOffSpec="offspec",Transmog="transmog",Greed="greed",NoRoll="none",Pass="pass"}
+                return map[name] or name:lower()
+            end
+        end
+    end
+    return H.ENCOUNTER_ROLL[n] or tostring(n or "")
+end
+local function rollKind(v,encounter)
     if type(v)=="string" then return text(v) end
+    if encounter then return encounterRoll(v) end
     return H.ROLL[num(v)] or tostring(num(v) or "")
 end
-local function result(source,key,link,winner,players,kinds,rolls,done)
+local function result(source,key,link,winner,players,kinds,rolls,done,states)
     local parts={tostring(winner),tostring(done)}
     for i,p in ipairs(players) do parts[#parts+1]=p..kinds[i]..rolls[i] end
     if #players>0 and changed("roll"..key,parts) then
-        emit("loot.rollresult",{source=source,key=key,item=link,itemID=itemID(link),winner=winner,players=players,
-            kinds=kinds,rolls=rolls,done=done})
+        emit("loot.rollresult@2",{source=source,key=key,item=link,itemID=itemID(link),winner=winner,players=players,
+            kinds=kinds,rolls=rolls,states=states,done=done})
     end
 end
 function H.lootHistory()
@@ -63,32 +85,39 @@ function H.lootHistory()
     if L.GetNumItems and L.GetItem and L.GetPlayerInfo then
         for i=1,math.min(num(read(L.GetNumItems)) or 0,64) do
             local rollID,link,count,done,winnerIndex=read(L.GetItem,i)
-            local players,kinds,rolls,winner={}, {}, {}, nil
+            local players,kinds,rolls,states,winner={}, {}, {}, {}, nil
             for p=1,math.min(num(count) or 0,40) do
                 local name,_,kind,roll,isWinner=read(L.GetPlayerInfo,i,p)
                 name=text(name)
                 if name then
                     players[#players+1]=name; kinds[#kinds+1]=rollKind(kind); rolls[#rolls+1]=num(roll) or 0
+                    states[#states+1]=num(kind) or -1
                     if isWinner==true or p==num(winnerIndex) then winner=name end
                 end
             end
-            result("classic",tostring(num(rollID) or i),text(link),winner,players,kinds,rolls,bool(done))
+            result("classic",tostring(num(rollID) or i),text(link),winner,players,kinds,rolls,bool(done),states)
         end
     elseif L.GetAllEncounterInfos and L.GetSortedDropsForEncounter then
         for _,enc in ipairs(E.table(read(L.GetAllEncounterInfos)) or {}) do
             local encounter=num(type(enc)=="table" and enc.encounterID)
-            for _,drop in ipairs(encounter and E.table(read(L.GetSortedDropsForEncounter,encounter)) or {}) do
+            for index,drop in ipairs(encounter and E.table(read(L.GetSortedDropsForEncounter,encounter)) or {}) do
                 if type(drop)=="table" then
-                    local players,kinds,rolls={}, {}, {}
+                    local players,kinds,rolls,states={}, {}, {}, {}
                     for _,r in ipairs(E.table(drop.rollInfos) or {}) do
                         local name=type(r)=="table" and text(r.playerName)
                         if name and #players<40 then
-                            players[#players+1]=name; kinds[#kinds+1]=rollKind(r.state); rolls[#rolls+1]=num(r.roll) or 0
+                            players[#players+1]=name; kinds[#kinds+1]=rollKind(r.state,true); rolls[#rolls+1]=num(r.roll) or 0
+                            states[#states+1]=num(r.state) or -1
                         end
                     end
                     local winner=type(drop.winner)=="table" and text(drop.winner.playerName) or nil
-                    result("encounter",encounter..":"..tostring(num(drop.lootListID)),text(drop.itemHyperlink),winner,
-                        players,kinds,rolls,bool(drop.isComplete or winner~=nil))
+                    -- Drops outside a boss encounter share encounter 0 and carry no lootListID: the item
+                    -- link keeps them apart, the list position only as a last resort.
+                    local list=num(drop.lootListID)
+                    local key=encounter..":"..(list and tostring(list) or (itemID(drop.itemHyperlink) and "i"..itemID(drop.itemHyperlink)
+                        or "#"..index))
+                    result("encounter",key,text(drop.itemHyperlink),winner,players,kinds,rolls,
+                        bool(drop.isComplete or winner~=nil),states)
                 end
             end
         end

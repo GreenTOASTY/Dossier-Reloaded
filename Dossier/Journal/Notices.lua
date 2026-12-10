@@ -21,6 +21,10 @@ define("diag.eventshape",{"event:text","types:texts"})
 assert(J:RegisterType("game.notice@2","dossier.notice",{"channel:text","message:text?","sender:text?","secret:bool?",
     "ms:int?","anchor:ref?","format:text?","values:texts?"}))
 define("craft.seen",{"self:bool","player:text?","item:text","ms:int?","anchor:ref?"})
+-- P5.29: 5076 crafting lines in 56 minutes hit the channel limit (11.12.2026). @2 stores the first line
+-- of a player/item pair at once and the repeats of the following N.CRAFT_WINDOW seconds as one count.
+assert(J:RegisterType("craft.seen@2","dossier.notice",{"self:bool","player:text?","item:text","count:int",
+    "ms:int?","anchor:ref?"}))
 define("diag.api",{"names:texts","kinds:texts"})
 define("diag.probe",{"what:text","keys:texts","values:texts"})
 
@@ -50,13 +54,34 @@ local function craftPatterns()
     return crafts
 end
 N.craftPatterns=function() crafts=nil; return craftPatterns() end
+N.CRAFT_WINDOW=30
+local repeats={}
+local function flushCraft(key)
+    local r=repeats[key]
+    repeats[key]=nil
+    if r and r.count>0 and J.active and not J.loggingOut then
+        counts.tradeskills=(counts.tradeskills or 0)+1
+        J:Emit("craft.seen@2",{self=r.self,player=r.player,item=r.item,count=r.count,ms=r.ms,anchor=r.anchor},int(read(time)))
+    end
+end
+N.flushCrafts=function() for key in pairs(repeats) do flushCraft(key) end end
 local function craft(value,ms,anchor)
     for _,p in ipairs(craftPatterns()) do
         local a,b=value:match(p.pattern)
         if a then
-            local f={self=p.self,ms=ms,anchor=anchor}
+            local f={self=p.self,ms=ms,anchor=anchor,count=1}
             if p.self then f.item=a else f.player,f.item=a,b end
-            if f.item then return emit("craft.seen",f) end
+            if f.item then
+                local key=tostring(f.self)..(f.player or "").."\31"..f.item
+                local r=repeats[key]
+                if r then r.count=r.count+1; r.ms,r.anchor=ms,anchor; return true end
+                repeats[key]={self=f.self,player=f.player,item=f.item,count=0}
+                if C_Timer and C_Timer.After then C_Timer.After(N.CRAFT_WINDOW,function() flushCraft(key) end) end
+                if not (J.active and not J.loggingOut) then return true end
+                counts.tradeskills=(counts.tradeskills or 0)+1
+                J:Emit("craft.seen@2",f,int(read(time)))
+                return true
+            end
         end
     end
 end
@@ -89,8 +114,15 @@ local function toPattern(format)
     return "^"..table.concat(out).."$",literal
 end
 N.toPattern=toPattern
--- Fixed client messages without placeholders (ERR_GROUP_DISBANDED ...): exact text -> constant name.
+-- Fixed client messages without placeholders (ERR_GROUP_DISBANDED, READY_CHECK ...): exact text ->
+-- constant name. ERR_* names win over other constants with the same text, then the alphabetical first.
 local exact
+local function better(name,old)
+    if old==nil then return true end
+    local e1,e2=name:find("^ERR_")~=nil,old:find("^ERR_")~=nil
+    if e1~=e2 then return e1 end
+    return name<old
+end
 local function buildFormats()
     formats,exact={},{}
     for name,value in pairs(_G) do
@@ -98,8 +130,8 @@ local function buildFormats()
                 and not E.restricted(value) then
             local pattern,literal=toPattern(value)
             if pattern and literal>=N.MIN_LITERAL then formats[#formats+1]={name=name,pattern=pattern,literal=literal} end
-        elseif type(name)=="string" and type(value)=="string" and name:find("^ERR_[%u%d_]+$") and #value>=6
-                and not value:find("%%") and not E.restricted(value) and (exact[value]==nil or name<exact[value]) then
+        elseif type(name)=="string" and type(value)=="string" and name:find("^[%u_][%u%d_]+$") and #value>=N.MIN_LITERAL
+                and not value:find("%%") and not E.restricted(value) and better(name,exact[value]) then
             exact[value]=name
         end
     end
@@ -127,10 +159,7 @@ for event,withSender in pairs(N.CHANNELS) do
         local M=ns.MovementJournal
         local ms,anchor
         if M then ms,anchor=M.now() end
-        if value and channel=="tradeskills" and craft(value,ms,anchor) then
-            counts[channel]=(counts[channel] or 0)+1
-            return
-        end
+        if value and channel=="tradeskills" and craft(value,ms,anchor) then return end
         local f={channel=channel,ms=ms,anchor=anchor}
         if value then f.message=value:sub(1,1024) elseif message~=nil then f.secret=true end
         if withSender then f.sender=text(sender) end
@@ -227,6 +256,7 @@ N.shape=shape
 
 E.on("DOSSIER_SESSION_STARTED",function()
     for k in pairs(counts) do counts[k]=nil end
+    for k in pairs(repeats) do repeats[k]=nil end
     J.eventCounts={}; for k in pairs(shaped) do shaped[k]=nil end
     for k in pairs(probed) do probed[k]=nil end
     N.probe()

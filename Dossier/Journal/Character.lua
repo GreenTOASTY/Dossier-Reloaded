@@ -24,10 +24,13 @@ define("character.traits",{"trigger:text","config:int?","spec:int?","specName:te
 define("character.collection",{"trigger:text","kind:text","part:int","ids:ints","total:int?"})
 
 -- Number, scaled and rounded; secret or non-numeric values stay nil.
-local function num(v,scale)
+local function scaled(v,scale)
     if E.restricted(v) or type(v)~="number" or v~=v then return nil end
     return math.floor(v*(scale or 1)+0.5)
 end
+-- One value only: a second return value of read(...) must never become the scale (P5.29:
+-- GetCategoryNumAchievements returned count and completed, the product was used as count).
+local function num(v) return scaled(v) end
 local last={}
 local function changed(kind,parts)
     local key=table.concat(parts,"\31")
@@ -120,7 +123,7 @@ end
 function C.stats(trigger)
     local keys,values={},{}
     local function put(key,v,scale)
-        v=num(v,scale)
+        v=scaled(v,scale)
         if v and #keys<512 then keys[#keys+1]=key; values[#values+1]=v end
     end
     for i,name in ipairs({"strength","agility","stamina","intellect","spirit"}) do
