@@ -18,6 +18,7 @@ define("unit",{"guid:text","npc:int?","token:text","name:text?","level:int?","cl
 define("kill",{"signal:text","guid:text?","unit:ref?","npc:int?","killer:text","name:text?","tapDenied:bool?",
     "map:int?","x:number?","y:number?"})
 define("state",{"state:text","map:int?"})
+define("target",{"kind:text","guid:text?","unit:ref?","npc:int?"})
 define("message",{"kind:text","message:text?","name:text?","amount:int?"})
 
 -- Only units that are no player and no foreign player-controlled unit.
@@ -114,8 +115,14 @@ E.on("COMBAT_LOG_EVENT_UNFILTERED",function()
     elseif sub=="UNIT_DIED" then kill("combat-log-unit-died",dest,"unknown") end
 end)
 
-for event,token in pairs({PLAYER_TARGET_CHANGED="target",UPDATE_MOUSEOVER_UNIT="mouseover",
-        PLAYER_SOFT_ENEMY_CHANGED="softenemy"}) do
+-- The own target as a sequence of changes; players are recorded only as the kind "player".
+E.on("PLAYER_TARGET_CHANGED",function()
+    local raw=text(read(UnitGUID,"target"))
+    local guid,npc=npcGUID(raw)
+    local kind=guid and (raw:match("^(%a+)%-") or "unit"):lower() or raw and (raw:find("^Player%-") and "player" or "other") or "none"
+    emit("target",{kind=kind,guid=guid,npc=npc,unit=guid and snapshot("target") or nil})
+end)
+for event,token in pairs({UPDATE_MOUSEOVER_UNIT="mouseover",PLAYER_SOFT_ENEMY_CHANGED="softenemy"}) do
     E.on(event,function() snapshot(token) end)
 end
 E.on("NAME_PLATE_UNIT_ADDED",function(token) snapshot(token) end)

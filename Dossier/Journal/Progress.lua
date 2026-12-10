@@ -155,7 +155,16 @@ local function skills()
     end
     return keys,values,maxima,collapsed
 end
-local LISTS={faction=factions,skill=skills}
+local function durability()
+    if type(GetInventoryItemDurability)~="function" then return end
+    local keys,values,maxima={}, {}, {}
+    for slot=1,19 do
+        local cur,max=read(GetInventoryItemDurability,slot)
+        if int(cur) and int(max) then keys[#keys+1]=tostring(slot); values[#values+1]=int(cur); maxima[#maxima+1]=int(max) end
+    end
+    return keys,values,maxima,0
+end
+local LISTS={faction=factions,skill=skills,durability=durability}
 local function scanList(list,trigger)
     local keys,values,maxima,collapsed=LISTS[list]()
     if not keys then return end
@@ -186,6 +195,7 @@ local function scanList(list,trigger)
 end
 E.on("UPDATE_FACTION",function() scanList("faction","update") end)
 E.on("SKILL_LINES_CHANGED",function() scanList("skill","update") end)
+E.on("UPDATE_INVENTORY_DURABILITY",function() scanList("durability","update") end)
 
 -- Own auras: additions, removals and stack/duration changes by aura instance ------------------
 local function auraSource(unit)
@@ -237,9 +247,9 @@ end
 G.scanAuras=scanAuras
 E.on("UNIT_AURA",function(unit) if text(unit)=="player" then scanAuras() end end)
 
-E.on("DOSSIER_SESSION_STARTED",function() G.quests,G.objectives,G.faction,G.skill,G.auras={},{},nil,nil,nil end)
+E.on("DOSSIER_SESSION_STARTED",function() G.quests,G.objectives,G.faction,G.skill,G.durability,G.auras={},{},nil,nil,nil,nil end)
 -- The first scan needs the world; later entries (loading screens) only report differences.
 E.on("PLAYER_ENTERING_WORLD",function()
-    scanQuests("enter-world"); scanList("faction","enter-world"); scanList("skill","enter-world"); scanAuras()
+    scanQuests("enter-world"); scanList("faction","enter-world"); scanList("skill","enter-world"); scanList("durability","enter-world"); scanAuras()
 end)
 E.on("PLAYER_LEAVING_WORLD",function() pendingScan=nil end)

@@ -14,6 +14,8 @@ end
 define("player.cast",{"state:text","spell:int?","cast:text?","ms:int?","anchor:ref?"})
 define("player.message",{"kind:text","code:int?","message:text?","ms:int?"})
 define("player.xp",{"trigger:text","level:int?","xp:int?","max:int?","rested:int?"})
+define("group.roster",{"size:int","raid:bool","leader:bool?","classes:ints","levels:ints","roles:texts","online:int?"})
+define("pet.state",{"trigger:text","present:bool","family:text?","level:int?","name:text?","happiness:int?"})
 define("diag.frame",{"fps:int?","home:int?","world:int?","inKBs:int?","outKBs:int?","luaKB:int?","addonKB:int?",
     "memoryUs:int?","samplerCalls:int?","samplerUs:int?","samplerMaxUs:int?","ms:int?"})
 
@@ -86,3 +88,43 @@ E.on("DOSSIER_SESSION_STARTED",function()
         end)
     end
 end)
+
+-- Group composition without identity: class IDs, levels and assigned roles only, never names or GUIDs.
+local rosterKey
+local function roster(trigger)
+    local n=int(read(GetNumGroupMembers)) or 0
+    local raid=read(IsInRaid)==true
+    local classes,levels,roles,online={}, {}, {}, 0
+    if n>0 and n<=40 then
+        local prefix,count=raid and "raid" or "party",raid and n or n-1
+        for i=1,count do
+            local unit=prefix..i
+            local _,_,class=read(UnitClass,unit)
+            classes[#classes+1]=int(class) or 0
+            levels[#levels+1]=int(read(UnitLevel,unit)) or 0
+            roles[#roles+1]=text(read(UnitGroupRolesAssigned,unit)) or ""
+            if read(UnitIsConnected,unit)==true then online=online+1 end
+        end
+    end
+    local f={size=n,raid=raid,leader=E.bool(read(UnitIsGroupLeader,"player")),classes=classes,levels=levels,roles=roles,online=online}
+    local key=E.key(f,{"size","raid","leader","online"})..table.concat(classes,",")..";"..table.concat(levels,",")..";"..table.concat(roles,",")
+    if key~=rosterKey and emit("group.roster",f) then rosterKey=key end
+end
+E.on("GROUP_ROSTER_UPDATE",function() roster("roster") end)
+E.on("PARTY_LEADER_CHANGED",function() roster("leader") end)
+
+-- The player's own pet. Its name is chosen by the player and belongs to the own character.
+local petKey
+local function pet(trigger)
+    local present=read(UnitExists,"pet")==true
+    local happiness=present and read(GetPetHappiness) or nil
+    local f={trigger=trigger,present=present,family=present and text(read(UnitCreatureFamily,"pet")) or nil,
+        level=present and int(read(UnitLevel,"pet")) or nil,name=present and text(read(UnitName,"pet")) or nil,
+        happiness=int(happiness)}
+    local key=E.key(f,{"present","family","level","name","happiness"})
+    if key~=petKey and emit("pet.state",f) then petKey=key end
+end
+E.on("UNIT_PET",function(unit) if text(unit)=="player" then pet("unit-pet") end end)
+E.on("UNIT_LEVEL",function(unit) if text(unit)=="pet" then pet("level") end end)
+E.on("UNIT_HAPPINESS",function(unit) if text(unit)=="pet" then pet("happiness") end end)
+E.on("PLAYER_ENTERING_WORLD",function() roster("enter-world"); pet("enter-world") end)
