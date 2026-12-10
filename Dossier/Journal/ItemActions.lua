@@ -6,6 +6,8 @@ I.define("action",{"kind:text","state:text","basis:ref?","context:ref?","variant
     "operation:int?","quality:int?","multicraft:int?","requiredSlots:int?","enchant:bool?"})
 I.define("reagent",{"action:ref","slot:int","required:bool?","quantity:int?","options:ints"})
 I.define("ammo",{"slot:int","variant:ref?","quantity:int?","state:text"})
+-- Loot sources as the client reports them per slot (GetLootSourceInfo): non-player GUIDs only.
+I.define("lootsource",{"slot:int","action:ref?","context:ref?","slotType:int?","guids:texts","counts:ints"})
 local craft, use, loot, ammoKey
 local spells={}
 local function now() return int(read(time)) end
@@ -90,6 +92,18 @@ E.on("CHAT_MSG_LOOT",function(message)
         end
     end
 end)
+local function sources(slot,seq,slotType)
+    local raw={read(GetLootSourceInfo,slot)}
+    local guids,counts={},{}
+    local npcGUID=ns.CombatJournal and ns.CombatJournal.npcGUID
+    for i=1,math.min(#raw,64),2 do
+        local guid=npcGUID and npcGUID(raw[i])
+        if guid then guids[#guids+1]=guid; counts[#counts+1]=int(raw[i+1]) or 0 end
+    end
+    if #guids>0 then
+        I.emit("lootsource",{slot=slot,action=seq,context=E.contexts.loot,slotType=slotType,guids=guids,counts=counts})
+    end
+end
 local function lootWindow()
     if loot then return end
     loot={}
@@ -97,12 +111,14 @@ local function lootWindow()
     if not count or count>128 then return end
     for slot=1,count do
         local ref=I.variant(read(GetLootSlotLink,slot))
+        local seq
         if ref then
             local _,_,qty=read(GetLootSlotInfo,slot)
             local f={variant=ref,quantity=int(qty),context=E.contexts.loot,slot=slot}
-            local seq=action("loot","visible",f)
+            seq=action("loot","visible",f)
             if seq then loot[slot]={basis=seq,context=f.context,slot=slot,variant=ref,quantity=f.quantity} end
         end
+        if J.inWorld then sources(slot,seq,int(read(GetLootSlotType,slot))) end
     end
 end
 -- Fast looting empties the window during LOOT_READY, before LOOT_OPENED; read at the first signal.

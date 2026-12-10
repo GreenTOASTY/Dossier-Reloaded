@@ -116,7 +116,8 @@ E.on("PLAYER_LEAVING_WORLD", function()
     for _, kind in ipairs({"merchant","auction","mail","trade","loot","trainer","taxi"}) do E.close(kind) end
 end)
 local coins={}
-E.on("LOOT_OPENED",function()
+local function lootOpened()
+    if E.contexts.loot then return end
     local ctx=E.open("loot")
     coins={}
     local count=int(read(GetNumLootItems))
@@ -127,7 +128,10 @@ E.on("LOOT_OPENED",function()
             coins[slot]=E.emit("receipt",{kind="loot-coin-visible",slot=slot,context=ctx})
         end
     end
-end)
+end
+-- Fast looting can empty the window before LOOT_OPENED; the context opens at the first signal.
+E.on("LOOT_READY",lootOpened)
+E.on("LOOT_OPENED",lootOpened)
 E.on("LOOT_SLOT_CLEARED",function(index)
     local slot=int(index)
     if slot and coins[slot] and E.contexts.loot then
