@@ -111,7 +111,27 @@ local function recipesFrom(src)
         emit("profession.recipes",{skill=skill,rank=num(rank),max=num(max),names=names,kinds=kinds,ids=ids})
     end
 end
-function D.recipes() for _,src in ipairs(SOURCES) do recipesFrom(src) end end
+-- Modern profession window (Forever 1.60 has C_TradeSkillUI, no GetTradeSkillLine).
+D.DIFFICULTY={[0]="optimal","medium","easy","trivial"}
+local function recipesModern()
+    local T=C_TradeSkillUI
+    if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return end
+    local p=E.table(read(T.GetChildProfessionInfo)) or E.table(read(T.GetBaseProfessionInfo))
+    local skill=p and text(p.professionName)
+    if not skill or skill=="" then return end
+    local names,kinds,ids={},{},{}
+    for _,id in ipairs(E.table(read(T.GetAllRecipeIDs)) or {}) do
+        local r=E.table(read(T.GetRecipeInfo,id))
+        if r and r.learned==true and num(id) and #ids<D.MAX then
+            names[#names+1]=text(r.name) or ""; ids[#ids+1]=num(id)
+            kinds[#kinds+1]=D.DIFFICULTY[num(r.relativeDifficulty)] or tostring(num(r.relativeDifficulty) or "")
+        end
+    end
+    if #ids>0 and changed("recipes"..skill,{tostring(num(p.skillLevel)),table.concat(ids,",")}) then
+        emit("profession.recipes",{skill=skill,rank=num(p.skillLevel),max=num(p.maxSkillLevel),names=names,kinds=kinds,ids=ids})
+    end
+end
+function D.recipes() recipesModern(); for _,src in ipairs(SOURCES) do recipesFrom(src) end end
 
 function D.merchant()
     local n=num(read(GetMerchantNumItems))
@@ -119,6 +139,9 @@ function D.merchant()
     local f={items={},prices={},stacks={},available={},extended={}}
     for i=1,math.min(n,D.MAX) do
         local _,_,price,stack,available=read(GetMerchantItemInfo,i)
+        -- Forever 1.60: GetMerchantItemInfo returns nothing; C_MerchantFrame.GetItemInfo gives a table.
+        local info=not price and C_MerchantFrame and E.table(read(C_MerchantFrame.GetItemInfo,i))
+        if info then price,stack,available=info.price,info.stackCount,info.numAvailable end
         local extended=(num(read(GetMerchantItemCostInfo,i)) or 0)>0
         f.items[i]=itemID(read(GetMerchantItemLink,i)) or 0
         f.prices[i]=num(price) or 0; f.stacks[i]=num(stack) or 0

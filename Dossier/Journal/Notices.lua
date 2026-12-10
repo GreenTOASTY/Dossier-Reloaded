@@ -16,6 +16,10 @@ end
 define("game.notice",{"channel:text","message:text?","sender:text?","secret:bool?","ms:int?","anchor:ref?"})
 define("diag.events",{"names:texts","counts:ints"})
 define("diag.eventshape",{"event:text","types:texts"})
+-- @2 adds the client format the line was built from and its values (atomic: roll results, duels,
+-- group changes, skill-ups ...). @1 stays registered for existing rows.
+assert(J:RegisterType("game.notice@2","dossier.notice",{"channel:text","message:text?","sender:text?","secret:bool?",
+    "ms:int?","anchor:ref?","format:text?","values:texts?"}))
 define("craft.seen",{"self:bool","player:text?","item:text","ms:int?","anchor:ref?"})
 define("diag.api",{"names:texts","kinds:texts"})
 
@@ -55,6 +59,58 @@ local function craft(value,ms,anchor)
         end
     end
 end
+-- System lines are matched against the client's own format strings (global constants such as
+-- RANDOM_ROLL_RESULT "%s rolls %d (%d-%d)"). Built once per session on first use; formats with few
+-- literal characters are skipped as too ambiguous; the match with most literal text wins.
+N.PARSED={system=true,skill=true,combat_faction_change=true,combat_honor_gain=true,combat_misc_info=true,
+    opening=true,pet_info=true,bg_system_neutral=true,bg_system_alliance=true,bg_system_horde=true}
+N.MIN_LITERAL=6
+local formats
+local function toPattern(format)
+    local out,literal,i={},0,1
+    while i<=#format do
+        local c=format:sub(i,i)
+        if c=="%" then
+            local _,e,conv=format:find("^%%%d*%$?[%.%d]*(.)",i)
+            if not e then return end
+            if conv=="%" then out[#out+1]="%%"; literal=literal+1
+            elseif conv=="s" then out[#out+1]="(.-)"
+            elseif conv=="d" then out[#out+1]="(%-?%d+)"
+            elseif conv=="f" then out[#out+1]="([%-%d%.,]+)"
+            else return end
+            i=e+1
+        else
+            out[#out+1]=c:find("[%^%$%(%)%%%.%[%]%*%+%-%?]") and "%"..c or c
+            literal=literal+1
+            i=i+1
+        end
+    end
+    return "^"..table.concat(out).."$",literal
+end
+N.toPattern=toPattern
+local function buildFormats()
+    formats={}
+    for name,value in pairs(_G) do
+        if type(name)=="string" and type(value)=="string" and name:find("^[%u_][%u%d_]+$") and value:find("%%[%d%.]*%$?[sdf]")
+                and not E.restricted(value) then
+            local pattern,literal=toPattern(value)
+            if pattern and literal>=N.MIN_LITERAL then formats[#formats+1]={name=name,pattern=pattern,literal=literal} end
+        end
+    end
+    table.sort(formats,function(a,b) return a.literal>b.literal or (a.literal==b.literal and a.name<b.name) end)
+    return formats
+end
+N.resetFormats=function() formats=nil end
+local function parse(value)
+    for _,f in ipairs(formats or buildFormats()) do
+        local caps={value:match(f.pattern)}
+        if #caps>0 then
+            for i=#caps,17,-1 do caps[i]=nil end
+            return f.name,caps
+        end
+    end
+end
+N.parse=function(v) return parse(v) end
 for event,withSender in pairs(N.CHANNELS) do
     local channel=event:gsub("^CHAT_MSG_",""):lower()
     E.on(event,function(message,sender)
@@ -70,7 +126,10 @@ for event,withSender in pairs(N.CHANNELS) do
         local f={channel=channel,ms=ms,anchor=anchor}
         if value then f.message=value:sub(1,1024) elseif message~=nil then f.secret=true end
         if withSender then f.sender=text(sender) end
-        if emit("game.notice",f) then counts[channel]=(counts[channel] or 0)+1 end
+        if value and N.PARSED[channel] then f.format,f.values=parse(value) end
+        if J.active and not J.loggingOut and J:Emit("game.notice@2",f,int(read(time))) then
+            counts[channel]=(counts[channel] or 0)+1
+        end
     end)
 end
 
@@ -85,7 +144,10 @@ N.APIS={"GetNumTalentTabs","GetTalentTabInfo","GetTalentInfo","C_ClassTalents","
     "C_PlayerInteractionManager","C_EquipmentSet","GetNumEquipmentSets","C_TransmogCollection","C_Heirloom",
     "GetInventoryItemDurability","GetCombatRating","GetSpellBonusDamage","C_Spell","C_SpellBook","GetRestState",
     "C_PvP","GetHonorCurrency","C_Seasons","C_GameRules","C_Engraving","C_LFGList","GetNumBattlefieldScores",
-    "C_ChatInfo","C_AddOns","C_UnitAuras","C_Timer","LoggingCombat","C_CVar","C_AccountInfo","C_BattleNet"}
+    "C_ChatInfo","C_AddOns","C_UnitAuras","C_Timer","LoggingCombat","C_CVar","C_AccountInfo","C_BattleNet",
+    "GetProfessions","GetProfessionInfo","C_MerchantFrame","GetMerchantItemInfo","C_ClassTalents.GetActiveConfigID",
+    "C_Traits.GetNodeInfo","C_TradeSkillUI.GetAllRecipeIDs","C_TradeSkillUI.GetBaseProfessionInfo","C_CurrencyInfo.GetCurrencyListInfo",
+    "C_LootHistory.GetItem","C_Calendar.GetNumDayEvents","C_MapExplorationInfo.GetExploredAreaIDsAtPosition","GetSpecialization"}
 local function apiKind(path)
     local v=_G
     for part in path:gmatch("[^%.]+") do
@@ -144,6 +206,8 @@ E.on("DOSSIER_SESSION_STARTED",function()
     for k in pairs(counts) do counts[k]=nil end
     J.eventCounts={}; for k in pairs(shaped) do shaped[k]=nil end
     N.probe()
+    -- Build the format table during the login phase, not on the first notice in play.
+    formats=nil; buildFormats()
 end)
 E.on("PLAYER_LOGOUT",function()
     local names,counts={},{}

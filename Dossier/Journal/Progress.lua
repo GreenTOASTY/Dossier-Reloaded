@@ -141,10 +141,26 @@ local function factions()
     end
     return keys,values,maxima,collapsed
 end
+-- Forever 1.60 has no GetNumSkillLines (diag.api 10.12.2026): professions via GetProfessions.
+local function professions()
+    if type(GetProfessions)~="function" or type(GetProfessionInfo)~="function" then return end
+    local keys,values,maxima={}, {}, {}
+    local list=table.pack(read(GetProfessions))
+    for i=1,math.min(list.n,8) do
+        local index=int(list[i])
+        if index then
+            local name,_,rank,max=read(GetProfessionInfo,index)
+            name=text(name)
+            if name and int(rank) then keys[#keys+1]=name; values[#values+1]=int(rank); maxima[#maxima+1]=int(max) or 0 end
+        end
+    end
+    return keys,values,maxima,0
+end
 local function skills()
     local keys,values,maxima,collapsed={}, {}, {}, 0
     local n=int(read(GetNumSkillLines))
-    if not n or n>256 then return end
+    if not n then return professions() end
+    if n>256 then return end
     for i=1,n do
         local name,header,expanded,rank,_,_,max=read(GetSkillLineInfo,i)
         name=text(name)
@@ -164,7 +180,27 @@ local function durability()
     end
     return keys,values,maxima,0
 end
-local LISTS={faction=factions,skill=skills,durability=durability}
+local function currencies()
+    local C=C_CurrencyInfo
+    if not (C and C.GetCurrencyListSize and C.GetCurrencyListInfo) then return end
+    local n=int(read(C.GetCurrencyListSize))
+    if not n or n>512 then return end
+    local keys,values,maxima,collapsed={}, {}, {}, 0
+    for i=1,n do
+        local d=E.table(read(C.GetCurrencyListInfo,i))
+        if d then
+            if bool(d.isHeader) and d.isHeaderExpanded==false then collapsed=collapsed+1 end
+            local name=text(d.name)
+            local id=C.GetCurrencyListLink and text(read(C.GetCurrencyListLink,i))
+            id=id and id:match("currency:(%d+)")
+            if name and not bool(d.isHeader) and int(d.quantity) then
+                keys[#keys+1]=id or name; values[#values+1]=int(d.quantity); maxima[#maxima+1]=int(d.maxQuantity) or 0
+            end
+        end
+    end
+    return keys,values,maxima,collapsed
+end
+local LISTS={faction=factions,skill=skills,durability=durability,currency=currencies}
 local function scanList(list,trigger)
     local keys,values,maxima,collapsed=LISTS[list]()
     if not keys then return end
@@ -195,6 +231,7 @@ local function scanList(list,trigger)
 end
 E.on("UPDATE_FACTION",function() scanList("faction","update") end)
 E.on("SKILL_LINES_CHANGED",function() scanList("skill","update") end)
+E.on("CURRENCY_DISPLAY_UPDATE",function() scanList("currency","update") end)
 E.on("UPDATE_INVENTORY_DURABILITY",function() scanList("durability","update") end)
 
 -- Own auras: additions, removals and stack/duration changes by aura instance ------------------
@@ -249,7 +286,7 @@ E.on("UNIT_AURA",function(unit) if text(unit)=="player" then scanAuras() end end
 
 local function initial(trigger)
     if not J.active or not J.inWorld then return end
-    scanQuests(trigger); scanList("faction",trigger); scanList("skill",trigger); scanList("durability",trigger); scanAuras()
+    scanQuests(trigger); scanList("faction",trigger); scanList("skill",trigger); scanList("durability",trigger); scanList("currency",trigger); scanAuras()
 end
 -- In the client the session starts after PLAYER_ENTERING_WORLD; the first scan runs at whichever
 -- comes last. Later world entries (loading screens) only report differences.

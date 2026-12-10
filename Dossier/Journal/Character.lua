@@ -19,6 +19,8 @@ define("character.stats",{"trigger:text","keys:texts","values:ints"})
 define("price.external",{"source:text","item:text","itemID:int?","price:int?","age:int?"})
 define("addon.integration",{"name:text","loaded:bool","version:text?"})
 define("character.actions",{"trigger:text","slots:ints","kinds:texts","ids:ints"})
+define("character.traits",{"trigger:text","config:int?","spec:int?","specName:text?","nodes:ints","entries:ints",
+    "ranks:ints","spells:ints","names:texts"})
 define("character.collection",{"trigger:text","kind:text","part:int","ids:ints","total:int?"})
 
 -- Number, scaled and rounded; secret or non-numeric values stay nil.
@@ -212,6 +214,42 @@ function C.actions(trigger)
     if changed("actions",parts) then emit("character.actions",{trigger=trigger,slots=slots,kinds=kinds,ids=ids}) end
 end
 
+-- Talents of the modern trait system (Forever 1.60: C_ClassTalents/C_Traits, no GetTalentInfo):
+-- active config, specialization and every purchased node with its chosen entry and spell.
+function C.traits(trigger)
+    local CT,T=C_ClassTalents,C_Traits
+    if not (CT and CT.GetActiveConfigID and T and T.GetConfigInfo and T.GetTreeNodes and T.GetNodeInfo) then return end
+    local config=num(read(CT.GetActiveConfigID))
+    local f={trigger=trigger,config=config,nodes={},entries={},ranks={},spells={},names={}}
+    local S=C_SpecializationInfo
+    local index=S and S.GetSpecialization and num(read(S.GetSpecialization)) or num(read(GetSpecialization))
+    if index then
+        local id,name=read(S and S.GetSpecializationInfo or GetSpecializationInfo,index)
+        f.spec=num(id); f.specName=text(name)
+    end
+    local info=config and E.table(read(T.GetConfigInfo,config))
+    for _,tree in ipairs(info and E.table(info.treeIDs) or {}) do
+        for _,node in ipairs(E.table(read(T.GetTreeNodes,tree)) or {}) do
+            local n=E.table(read(T.GetNodeInfo,config,node))
+            local rank=n and num(n.activeRank)
+            local active=n and E.table(n.activeEntry)
+            if rank and rank>0 and active and #f.nodes<512 then
+                local entry=num(active.entryID)
+                local e=entry and T.GetEntryInfo and E.table(read(T.GetEntryInfo,config,entry))
+                local d=e and T.GetDefinitionInfo and E.table(read(T.GetDefinitionInfo,e.definitionID))
+                local spell=d and num(d.spellID)
+                local name=d and text(d.overrideName)
+                if not name and spell and C_Spell and C_Spell.GetSpellName then name=text(read(C_Spell.GetSpellName,spell)) end
+                f.nodes[#f.nodes+1]=num(node) or 0; f.entries[#f.entries+1]=entry or 0; f.ranks[#f.ranks+1]=rank
+                f.spells[#f.spells+1]=spell or 0; f.names[#f.names+1]=name or ""
+            end
+        end
+    end
+    local parts={tostring(config),tostring(f.spec)}
+    for i,n in ipairs(f.nodes) do parts[#parts+1]=n..":"..f.entries[i]..":"..f.ranks[i] end
+    if changed("traits",parts) then emit("character.traits",f) end
+end
+
 -- Collection state from the client's own journals (replaces depending on ALL THE THINGS): collected
 -- mount IDs, owned pet species, owned toys, known titles. Pet and toy lists follow the journal's
 -- current filter where the client offers no unfiltered list, so they are a lower bound ("total" is
@@ -273,7 +311,7 @@ local function later(kind,fn,delay)
 end
 local function all(trigger)
     if not (J.active and J.inWorld) then return end
-    C.talents(trigger); C.equipment(trigger); C.spells(trigger); C.stats(trigger); C.actions(trigger)
+    C.talents(trigger); C.traits(trigger); C.equipment(trigger); C.spells(trigger); C.stats(trigger); C.actions(trigger)
     later("collections",C.collections,C.PRICE_DELAY)
 end
 E.on("DOSSIER_SESSION_STARTED",function()
@@ -285,6 +323,10 @@ end)
 E.on("PLAYER_ENTERING_WORLD",function() all("enter-world"); integrations(); later("prices",C.prices,C.PRICE_DELAY) end)
 for _,event in ipairs({"CHARACTER_POINTS_CHANGED","PLAYER_TALENT_UPDATE"}) do
     E.on(event,function() later("talents",C.talents) end)
+end
+for _,event in ipairs({"TRAIT_CONFIG_UPDATED","TRAIT_CONFIG_LIST_UPDATED","TRAIT_TREE_CHANGED","PLAYER_TALENT_UPDATE",
+        "PLAYER_SPECIALIZATION_CHANGED","ACTIVE_TALENT_GROUP_CHANGED"}) do
+    E.on(event,function() later("traits",C.traits) end)
 end
 E.on("PLAYER_EQUIPMENT_CHANGED",function() later("equipment",C.equipment); later("stats",C.stats) end)
 for _,event in ipairs({"SPELLS_CHANGED","LEARNED_SPELL_IN_TAB"}) do E.on(event,function() later("spells",C.spells) end) end
