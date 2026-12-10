@@ -34,12 +34,24 @@ local function changed(kind,parts)
     return true
 end
 
+-- Forever 1.60 has no GetNumTalentTabs (real session 10.12.2026); without it, tabs and talents are
+-- walked until GetTalentTabInfo / GetTalentInfo return nothing.
 function C.talents(trigger)
+    if type(GetTalentInfo)~="function" then return end
     local tabs=num(read(GetNumTalentTabs))
-    if not tabs then return end
+    if not tabs then
+        tabs=0
+        while tabs<8 and read(GetTalentTabInfo,tabs+1)~=nil do tabs=tabs+1 end
+        if tabs==0 then return end
+    end
     local keys,ranks,names={},{},{}
     for tab=1,math.min(tabs,8) do
-        for i=1,math.min(num(read(GetNumTalents,tab)) or 0,64) do
+        local count=num(read(GetNumTalents,tab))
+        if not count then
+            count=0
+            while count<64 and read(GetTalentInfo,tab,count+1)~=nil do count=count+1 end
+        end
+        for i=1,math.min(count,64) do
             local name,_,tier,column,rank=read(GetTalentInfo,tab,i)
             rank=num(rank)
             if rank and rank>0 and #keys<512 then

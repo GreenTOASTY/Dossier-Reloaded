@@ -160,12 +160,15 @@ end
 E.on("GUILD_ROSTER_UPDATE",function() later("roster",S.guildRoster) end)
 E.on("PLAYER_GUILD_UPDATE",function() later("guild",S.guildSelf) end)
 E.on("FRIENDLIST_UPDATE",function() later("friends",S.friends) end)
+-- PLAYER_ENTERING_WORLD precedes the journal session; the initial state is taken at session start.
+local function initial()
+    if not (J.active and J.inWorld) then return end
+    later("guild",S.guildSelf); later("roster",S.guildRoster); later("friends",S.friends)
+end
 E.on("DOSSIER_SESSION_STARTED",function()
     lastGuild=nil; lootCount=0
     for k in pairs(members) do members[k]=nil end
     for k in pairs(friends) do friends[k]=nil end
+    initial()
 end)
-E.on("PLAYER_ENTERING_WORLD",function()
-    if not (J.active and J.inWorld) then return end
-    later("guild",S.guildSelf); later("roster",S.guildRoster); later("friends",S.friends)
-end)
+E.on("PLAYER_ENTERING_WORLD",initial)

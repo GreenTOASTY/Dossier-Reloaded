@@ -16,6 +16,8 @@ end
 define("game.notice",{"channel:text","message:text?","sender:text?","secret:bool?","ms:int?","anchor:ref?"})
 define("diag.events",{"names:texts","counts:ints"})
 define("diag.eventshape",{"event:text","types:texts"})
+define("craft.seen",{"self:bool","player:text?","item:text","ms:int?","anchor:ref?"})
+define("diag.api",{"names:texts","kinds:texts"})
 
 -- channel -> keep sender (NPC name) or not
 N.CHANNELS={CHAT_MSG_SYSTEM=false,CHAT_MSG_SKILL=false,CHAT_MSG_COMBAT_FACTION_CHANGE=false,
@@ -25,19 +27,77 @@ N.CHANNELS={CHAT_MSG_SYSTEM=false,CHAT_MSG_SKILL=false,CHAT_MSG_COMBAT_FACTION_C
     CHAT_MSG_MONSTER_SAY=true,CHAT_MSG_MONSTER_YELL=true,CHAT_MSG_MONSTER_EMOTE=true,
     CHAT_MSG_MONSTER_WHISPER=true,CHAT_MSG_MONSTER_PARTY=true,CHAT_MSG_RAID_BOSS_EMOTE=true,
     CHAT_MSG_RAID_BOSS_WHISPER=true}
-local count=0
+-- Limits per channel: crafting lines of nearby players reached 924 in ten minutes (10.12.2026) and
+-- must not crowd out system lines. Crafting lines are stored atomically as craft.seen.
+local counts={}
+local crafts
+local function craftPatterns()
+    if crafts then return crafts end
+    crafts={}
+    for name,self in pairs({TRADESKILL_LOG_FIRSTPERSON=true,TRADESKILL_LOG_THIRDPERSON=false}) do
+        local format=_G[name]
+        if type(format)=="string" and not E.restricted(format) then
+            local p=format:gsub("([%(%)%.%+%-%*%?%[%]%^%$])","%%%1")
+            p=p:gsub("%%%d%%%$s","(.+)"):gsub("%%s","(.+)")
+            table.insert(crafts,{self=self,pattern="^"..p.."$"})
+        end
+    end
+    return crafts
+end
+N.craftPatterns=function() crafts=nil; return craftPatterns() end
+local function craft(value,ms,anchor)
+    for _,p in ipairs(craftPatterns()) do
+        local a,b=value:match(p.pattern)
+        if a then
+            local f={self=p.self,ms=ms,anchor=anchor}
+            if p.self then f.item=a else f.player,f.item=a,b end
+            if f.item then return emit("craft.seen",f) end
+        end
+    end
+end
 for event,withSender in pairs(N.CHANNELS) do
+    local channel=event:gsub("^CHAT_MSG_",""):lower()
     E.on(event,function(message,sender)
-        if count>=N.LIMIT then return end
+        if (counts[channel] or 0)>=N.LIMIT then return end
         local value=text(message)
         local M=ns.MovementJournal
         local ms,anchor
         if M then ms,anchor=M.now() end
-        local f={channel=event:gsub("^CHAT_MSG_",""):lower(),ms=ms,anchor=anchor}
+        if value and channel=="tradeskills" and craft(value,ms,anchor) then
+            counts[channel]=(counts[channel] or 0)+1
+            return
+        end
+        local f={channel=channel,ms=ms,anchor=anchor}
         if value then f.message=value:sub(1,1024) elseif message~=nil then f.secret=true end
         if withSender then f.sender=text(sender) end
-        if emit("game.notice",f) then count=count+1 end
+        if emit("game.notice",f) then counts[channel]=(counts[channel] or 0)+1 end
     end)
+end
+
+-- Which client APIs exist in this build: the map of available data, once per session.
+N.APIS={"GetNumTalentTabs","GetTalentTabInfo","GetTalentInfo","C_ClassTalents","C_Traits","C_SpecializationInfo",
+    "GetBindLocation","GetNumSavedInstances","GetSavedInstanceInfo","GetTotalAchievementPoints","GetAchievementInfo",
+    "C_FriendList","GetGuildRosterInfo","C_GuildInfo","C_MountJournal","C_PetJournal","C_ToyBox","GetNumTitles",
+    "GetTradeSkillLine","C_TradeSkillUI","GetCraftDisplaySkillLine","GetMerchantNumItems","NumTaxiNodes","C_TaxiMap",
+    "UnitDetailedThreatSituation","C_LootHistory","GetLootRollItemInfo","C_Calendar","C_MapExplorationInfo",
+    "GetPVPLifetimeStats","GetGameTime","C_DateAndTime","GetCurrencyListSize","C_CurrencyInfo","GetNumSkillLines",
+    "GetNumFactions","C_Reputation","C_QuestLog","GetQuestLogTitle","C_Map","C_Container","C_Item",
+    "C_PlayerInteractionManager","C_EquipmentSet","GetNumEquipmentSets","C_TransmogCollection","C_Heirloom",
+    "GetInventoryItemDurability","GetCombatRating","GetSpellBonusDamage","C_Spell","C_SpellBook","GetRestState",
+    "C_PvP","GetHonorCurrency","C_Seasons","C_GameRules","C_Engraving","C_LFGList","GetNumBattlefieldScores",
+    "C_ChatInfo","C_AddOns","C_UnitAuras","C_Timer","LoggingCombat","C_CVar","C_AccountInfo","C_BattleNet"}
+local function apiKind(path)
+    local v=_G
+    for part in path:gmatch("[^%.]+") do
+        if type(v)~="table" then return "missing" end
+        v=rawget(v,part)
+    end
+    return v==nil and "missing" or type(v)
+end
+N.probe=function()
+    local names,kinds={},{}
+    for i,name in ipairs(N.APIS) do names[i]=name; kinds[i]=apiKind(name) end
+    emit("diag.api",{names=names,kinds=kinds})
 end
 
 -- P5A inventory: further client events, observed only for count and payload shape (argument types,
@@ -80,7 +140,11 @@ for _,event in ipairs(N.INVENTORY) do
 end
 N.shape=shape
 
-E.on("DOSSIER_SESSION_STARTED",function() count=0; J.eventCounts={}; for k in pairs(shaped) do shaped[k]=nil end end)
+E.on("DOSSIER_SESSION_STARTED",function()
+    for k in pairs(counts) do counts[k]=nil end
+    J.eventCounts={}; for k in pairs(shaped) do shaped[k]=nil end
+    N.probe()
+end)
 E.on("PLAYER_LOGOUT",function()
     local names,counts={},{}
     for name in pairs(J.eventCounts or {}) do names[#names+1]=name end

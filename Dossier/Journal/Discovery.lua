@@ -169,10 +169,23 @@ E.on("START_LOOT_ROLL",function(roll,ms)
     emit("loot.roll",{roll=roll,item=link,itemID=itemID(link),count=num(count),quality=num(quality),bop=bool(bop),
         need=bool(need),greed=bool(greed),seconds=num(ms,0.001)})
 end)
+-- Forever 1.60 opens NPC windows through the interaction manager; TAXIMAP_OPENED did not fire in the
+-- real session of 10.12.2026 (TAXIMAP_CLOSED did).
+E.on("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",function(kind)
+    local T=Enum and Enum.PlayerInteractionType
+    kind=num(kind)
+    if not (T and kind) then return end
+    if kind==T.TaxiNode then later("taxi",D.taxi)
+    elseif kind==T.Merchant then later("merchant",D.merchant) end
+end)
+-- The client fires PLAYER_ENTERING_WORLD before the journal session exists, so the initial state is
+-- taken at session start (and again on later world entries).
+local function initial(trigger)
+    if not (J.active and J.inWorld) then return end
+    D.bind(trigger); later("lockouts",D.lockouts); later("achsum",D.achievements,2)
+end
 E.on("DOSSIER_SESSION_STARTED",function()
     for k in pairs(last) do last[k]=nil end
+    initial("session-start")
 end)
-E.on("PLAYER_ENTERING_WORLD",function()
-    if not (J.active and J.inWorld) then return end
-    D.bind("enter-world"); later("lockouts",D.lockouts); later("achsum",D.achievements,2)
-end)
+E.on("PLAYER_ENTERING_WORLD",function() initial("enter-world") end)
