@@ -140,6 +140,8 @@ local function priceOf(link)
     local key=id or link
     if asked[key] then return end
     asked[key]=true
+    local I=ns.IntegrationJournal
+    if I and I.rate then I.rate(link,id) end
     local A=type(Auctionator)=="table" and type(Auctionator.API)=="table" and Auctionator.API.v1
     if type(A)=="table" and A.GetAuctionPriceByItemLink then
         local price=num(read(A.GetAuctionPriceByItemLink,"Dossier",link))
@@ -154,7 +156,7 @@ local function priceOf(link)
     end
 end
 function C.prices()
-    local A=type(Auctionator)=="table" or type(TSM_API)=="table"
+    local A=type(Auctionator)=="table" or type(TSM_API)=="table" or type(PawnGetItemData)=="function"
     if not A or not C_Container then return end
     for bag=0,4 do
         for slot=1,math.min(num(read(C_Container.GetContainerNumSlots,bag)) or 0,64) do

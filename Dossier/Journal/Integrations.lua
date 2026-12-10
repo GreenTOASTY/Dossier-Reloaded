@@ -22,6 +22,7 @@ define("encounter.state",{"source:text","state:text","id:text?","name:text?","di
     "success:bool?","ms:int?","anchor:ref?"})
 define("combat.meter",{"source:text","seconds:int?","names:texts","damage:ints","healing:ints"})
 define("quest.meta",{"source:text","quest:int","level:int?","requiredLevel:int?","zone:int?","starts:ints"})
+define("item.rating",{"source:text","item:text","itemID:int?","scales:texts","values:ints","upgrade:bool?"})
 define("rare.seen",{"source:text","npc:int?","map:int?","x:number?","y:number?","dead:bool?","via:text?"})
 
 local function num(v)
@@ -144,6 +145,41 @@ E.on("QUEST_ACCEPTED",function(a,b)
     if quest then I.questie(quest) end
 end)
 
+-- Pawn (globals in Pawn.lua, read from its source 10.12.2026): PawnGetItemData(link) -> item;
+-- PawnGetSingleValueFromItem(item, scale) -> value, unenchanted; visible scales via
+-- PawnCommon.Scales + PawnIsScaleVisible(name); PawnIsItemDefinitivelyAnUpgrade(link) -> true/false/nil.
+-- Called for each item seen in the bags (once per item and session); values in hundredths.
+local rated={}
+function I.rate(link,id)
+    if type(PawnGetItemData)~="function" or type(PawnGetSingleValueFromItem)~="function" then return end
+    local key=id or link
+    if rated[key] then return end
+    rated[key]=true
+    local item=read(PawnGetItemData,link)
+    if type(item)~="table" then return end
+    local scales,values={},{}
+    local all=type(PawnCommon)=="table" and PawnCommon.Scales
+    if type(all)=="table" then
+        for name in pairs(all) do
+            local visible=type(PawnIsScaleVisible)~="function" or read(PawnIsScaleVisible,name)
+            if visible and type(name)=="string" and #scales<16 then
+                local value=read(PawnGetSingleValueFromItem,item,name)
+                if not E.restricted(value) and type(value)=="number" then
+                    scales[#scales+1]=name; values[#values+1]=math.floor(value*100+0.5)
+                end
+            end
+        end
+    end
+    local upgrade
+    if type(PawnIsItemDefinitivelyAnUpgrade)=="function" then
+        local u=read(PawnIsItemDefinitivelyAnUpgrade,link)
+        if u==true or u==false then upgrade=u end
+    end
+    if #scales>0 or upgrade~=nil then
+        emit("item.rating",{source="pawn",item=link,itemID=id,scales=scales,values=values,upgrade=upgrade})
+    end
+end
+
 local ready={}
 local function setup()
     for _,a in ipairs(I.adapters) do
@@ -160,8 +196,9 @@ local function setup()
         end
     end
     for name,probe in pairs({Details=function() return type(Details)=="table" end,
-            Questie=function() return type(GetLibQuestieDB)=="function" or type(QuestieLoader)=="table" end}) do
+            Questie=function() return type(GetLibQuestieDB)=="function" or type(QuestieLoader)=="table" end,
+            Pawn=function() return type(PawnGetItemData)=="function" end}) do
         emit("integration.status",{name=name,state=probe() and "active" or "absent"})
     end
 end
-E.on("DOSSIER_SESSION_STARTED",setup)
+E.on("DOSSIER_SESSION_STARTED",function() for k in pairs(rated) do rated[k]=nil end; setup() end)
