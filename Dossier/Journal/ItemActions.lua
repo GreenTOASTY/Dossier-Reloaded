@@ -62,7 +62,36 @@ E.on("TRADE_SKILL_CLOSE",function() craft=nil end)
 E.on("QUEST_LOOT_RECEIVED",function(id,link,qty)
     action("quest","received",{quest=int(id),variant=I.variant(link),quantity=int(qty)})
 end)
-E.on("LOOT_OPENED",function()
+-- Own loot receipts from the client's system message. Only the self-receipt formats are
+-- parsed, so messages about other players never produce a row.
+local selfLoot
+local function lootPatterns()
+    if selfLoot then return selfLoot end
+    selfLoot={}
+    for _,name in ipairs({"LOOT_ITEM_SELF_MULTIPLE","LOOT_ITEM_PUSHED_SELF_MULTIPLE","LOOT_ITEM_CREATED_SELF_MULTIPLE",
+                          "LOOT_ITEM_SELF","LOOT_ITEM_PUSHED_SELF","LOOT_ITEM_CREATED_SELF"}) do
+        local format=_G[name]
+        if type(format)=="string" and not I.restricted(format) then
+            local p=format:gsub("([%(%)%.%+%-%*%?%[%]%^%$])","%%%1")
+            p=p:gsub("%%s","(.+)"):gsub("%%d","(%%d+)")
+            table.insert(selfLoot,{pattern="^"..p.."$",kind=name:find("CREATED") and "created" or name:find("PUSHED") and "pushed" or "looted"})
+        end
+    end
+    return selfLoot
+end
+E.on("CHAT_MSG_LOOT",function(message)
+    if type(message)~="string" or I.restricted(message) then return end
+    for _,p in ipairs(lootPatterns()) do
+        local link,qty=message:match(p.pattern)
+        if link then
+            local ref=I.variant(link)
+            if ref then action("loot","message-"..p.kind,{variant=ref,quantity=int(tonumber(qty)) or 1,context=E.contexts.loot}) end
+            return
+        end
+    end
+end)
+local function lootWindow()
+    if loot then return end
     loot={}
     local count=int(read(GetNumLootItems))
     if not count or count>128 then return end
@@ -75,7 +104,10 @@ E.on("LOOT_OPENED",function()
             if seq then loot[slot]={basis=seq,context=f.context,slot=slot,variant=ref,quantity=f.quantity} end
         end
     end
-end)
+end
+-- Fast looting empties the window during LOOT_READY, before LOOT_OPENED; read at the first signal.
+E.on("LOOT_READY",lootWindow)
+E.on("LOOT_OPENED",lootWindow)
 E.on("LOOT_SLOT_CLEARED",function(slot)
     slot=int(slot)
     if slot and loot and loot[slot] then action("loot","cleared",loot[slot]); loot[slot]=nil end
@@ -104,7 +136,14 @@ local function ammo()
     local count=ref and int(read(GetInventoryItemCount,"player",slot))
     local f={slot=slot,variant=ref,quantity=count,state=ref and "selected" or "unselected"}
     local key=E.key(f,{"slot","variant","quantity","state"})
-    if ammoKey~=key and I.emit("ammo",f) then ammoKey=key end
+    if ammoKey~=key and I.emit("ammo",f) then
+        ammoKey=key
+        -- Some clients expose only the item ID of the ammo slot. Keep that observation separately.
+        local id=not ref and int(read(GetInventoryItemID,"player",slot))
+        if id and id>0 then
+            action("ammo","slot-item-id",{slot=slot,itemID=id,quantity=int(read(GetInventoryItemCount,"player",slot))})
+        end
+    end
 end
 for _,event in ipairs({"PLAYER_ENTERING_WORLD","BAG_UPDATE_DELAYED","PLAYER_EQUIPMENT_CHANGED","DOSSIER_SESSION_STARTED"}) do E.on(event,ammo) end
 E.on("UNIT_SPELLCAST_SUCCEEDED",function(unit,_,spell)
@@ -115,8 +154,11 @@ E.on("UNIT_SPELLCAST_SUCCEEDED",function(unit,_,spell)
         action("use","cast-succeeded",{spell=spell,basis=use.seq,variant=use.variant});use=nil
     elseif spell==75 then
         local slot=int(read(GetInventorySlotInfo,"AmmoSlot"))
+        -- Record every observed shot. The ammunition reference is optional because the
+        -- ammo slot may not expose a link; the offline model matches the measured loss.
         local ref=slot and I.variant(read(GetInventoryItemLink,"player",slot))
-        if ref then action("ammo","auto-shot",{spell=spell,variant=ref}) end
+        local id=slot and not ref and int(read(GetInventoryItemID,"player",slot)) or nil
+        action("ammo","auto-shot",{spell=spell,variant=ref,itemID=id and id>0 and id or nil,slot=slot})
     end
 end)
 E.on("DELETE_ITEM_CONFIRM",function(name,quality,bonding,questWarn)
