@@ -185,14 +185,22 @@ function Runtime:Open()
         math.random(0,0xffffff),math.random(0,0xffffff),math.random(0,0xffffff))
     local timer = C_Timer and C_Timer.After
     local measure = type(debugprofilestop) == "function" and debugprofilestop
+    -- Ü1.65: signals before "ready" are lost, so startup must be short. While the loading screen is up
+    -- nothing is drawn and a large slice costs no smoothness; afterwards a few milliseconds per frame.
+    -- Without a clock the old fixed 256-row step stays.
+    local started = measure and measure()
+    self.startSteps = 0
     local worker = coroutine.create(function()
         local slice = measure and measure()
         local function rebuild(seq, kind, journal)
             remember(self,seq,kind,journal)
             if ns.ItemJournal then ns.ItemJournal.index(seq,kind,journal) end
-            if timer and seq % 16 == 0 and (seq % 256 == 0 or (measure and measure()-slice >= 1.0)) then
-                coroutine.yield()
-                slice = measure and measure()
+            if timer and seq % 16 == 0 then
+                local budget = self.inWorld and 4 or 40
+                if (measure and measure()-slice >= budget) or (not measure and seq % 256 == 0) then
+                    coroutine.yield()
+                    slice = measure and measure()
+                end
             end
         end
         local journal, err = Store.Open(DossierDB,stream,rebuild)
@@ -203,7 +211,8 @@ function Runtime:Open()
         end
         for key, def in pairs(self.types) do journal:Register(key,def.source,def.fields) end
         self.store, self.status = journal, "ready"
-        if ns.Diag then ns.Diag.info("journal", "ready size=%s base=%s version=%s", tostring(journal.size), tostring(journal.base), tostring(journal.data and journal.data.version)) end
+        self.startMs = started and math.floor(measure()-started+0.5) or nil
+        if ns.Diag then ns.Diag.info("journal", "ready size=%s base=%s version=%s steps=%d ms=%s dropped=%d", tostring(journal.size), tostring(journal.base), tostring(journal.data and journal.data.version), self.startSteps or 0, tostring(self.startMs), self.droppedEarly or 0) end
         if ns.JournalStats then pcall(ns.JournalStats.attach,journal) end
         if ns.JournalPacking then pcall(ns.JournalPacking.schedule) end
         if self.pending then
@@ -214,6 +223,7 @@ function Runtime:Open()
     end)
     local function step()
         if self.loggingOut then return end
+        self.startSteps = (self.startSteps or 0) + 1
         local resumed = coroutine.resume(worker)
         if not resumed then self.status = "read-only"; fail(self,"initialization"); return end
         if coroutine.status(worker) ~= "dead" then timer(0,step) end
@@ -246,7 +256,10 @@ function Runtime:Dispatch(event, ...)
         self.eventCounts = self.eventCounts or {}
         self.eventCounts[event] = (self.eventCounts[event] or 0) + 1
         for _, sub in ipairs(group) do
-            if sub.name == "dossier.core" or self.status == "ready" then
+            if sub.name ~= "dossier.core" and self.status == "checking" then
+                -- counted so the startup gap is visible in the diagnostic log
+                self.droppedEarly = (self.droppedEarly or 0) + 1
+            elseif sub.name == "dossier.core" or self.status == "ready" then
                 local ok, err = pcall(sub.fn,self,...)
                 if not ok then
                     fail(self,"adapter-error")

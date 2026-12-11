@@ -48,7 +48,7 @@ local TEXT={
         J_NULL="null ist nicht erlaubt",J_UNEXPECTED="Unerwartetes Zeichen",J_BAD_NUMBER="Ungültige Zahl",J_TRAILING_TEXT="Text nach dem Ende",
         J_TOO_LARGE="Zu groß",
         HUD_TITLE="HUD",HUD_TEXT="Hier verwaltest du bald Anzeigen, die du aus einem Workspace auf den Bildschirm ziehst: frei platzierbar, im Kampf sichtbar, ohne das Fenster offen zu halten.",
-        OPT_LOOK="Erscheinungsbild",OPT_MAIN="Hauptfarbe wählen",OPT_ACCENT="Akzentfarbe wählen",OPT_MAIN_RESET="Hauptfarbe des Presets",
+        OPT_LOOK="Erscheinungsbild",OPT_MAIN="Hauptfarbe wählen",OPT_ACCENT="Akzentfarbe wählen",WS_DUP="Duplizieren",WS_COPY="%s · Kopie",WS_DELETE="Workspace löschen?",WS_PACKAGE="Komponenten exportieren",
         OPT_LOOK_HINT="Presets setzen Haupt- und Akzentfarbe. Die Kugeln oben rechts öffnen denselben Farbwähler.",
         OPT_VIEW="Sprache und Ansicht",OPT_CLASSIC_HINT="Die alte Ansicht bleibt erreichbar, bis Nexus alles abdeckt.",
         REP_TITLE="Fehler melden oder Vorschlag machen",REP_HINT="Was ist passiert? (optional, kurz)",
@@ -100,7 +100,7 @@ local TEXT={
         J_NULL="null is not allowed",J_UNEXPECTED="Unexpected character",J_BAD_NUMBER="Invalid number",J_TRAILING_TEXT="Text after the end",
         J_TOO_LARGE="Too large",
         HUD_TITLE="HUD",HUD_TEXT="Soon you manage displays here that you drag from a workspace onto the screen: freely placed, visible in combat, without keeping the window open.",
-        OPT_LOOK="Appearance",OPT_MAIN="Choose main colour",OPT_ACCENT="Choose accent colour",OPT_MAIN_RESET="Preset main colour",
+        OPT_LOOK="Appearance",OPT_MAIN="Choose main colour",OPT_ACCENT="Choose accent colour",WS_DUP="Duplicate",WS_COPY="%s · Copy",WS_DELETE="Delete workspace?",WS_PACKAGE="Export components",
         OPT_LOOK_HINT="Presets set main and accent colour. The orbs at the top right open the same colour picker.",
         OPT_VIEW="Language and view",OPT_CLASSIC_HINT="The classic view stays available until Nexus covers everything.",
         REP_TITLE="Report a problem or suggest something",REP_HINT="What happened? (optional, short)",
@@ -493,9 +493,9 @@ function S.ExportItem(index)
 end
 
 -- The active workspace's components as one package (definitions only, no recorded data).
-function S.ExportWorkspace()
+function S.ExportWorkspace(ws)
     local Spec=ns.NexusSpec
-    local ws=workspaceSettings()
+    ws=ws or workspaceSettings()
     local defs,seen={},{}
     for _,item in ipairs(Spec.items(ws)) do
         local def=Spec.get(item.ref)
@@ -779,8 +779,6 @@ local function optionsBuild(view)
     view.main:SetPoint("TOPLEFT",12,-64)
     view.accent=Theme.CreateButton(look,T("OPT_ACCENT"),160,24,"default",function() S.header.accentOrb:Click() end)
     view.accent:SetPoint("LEFT",view.main,"RIGHT",8,0)
-    view.reset=Theme.CreateButton(look,T("OPT_MAIN_RESET"),160,24,"default",function() N.setMain(nil); S.Rebuild() end)
-    view.reset:SetPoint("LEFT",view.accent,"RIGHT",8,0)
     local hint=Theme.CreateText(look,"GameFontHighlightSmall","muted")
     hint:SetPoint("TOPLEFT",12,-100); hint:SetPoint("RIGHT",-12,0)
     hint:SetText(T("OPT_LOOK_HINT"))
@@ -819,9 +817,11 @@ local function optionsBuild(view)
         if ns.UI.ExportFrame and ns.UI.ExportFrame.ShowText then ns.UI.ExportFrame:ShowText(report,T("REP_WINDOW")) end
     end)
     view.repCopy:SetPoint("BOTTOMLEFT",12,10)
-    view.repQueue=Theme.CreateButton(rep,T("REP_QUEUE"),200,24,"primary",queue)
+    view.repQueue=Theme.CreateButton(rep,T("REP_QUEUE_RELOAD"),200,24,"primary",function()
+        queue()
+        if ns.ReloadButton then ns.ReloadButton.click() end
+    end)
     view.repQueue:SetPoint("LEFT",view.repCopy,"RIGHT",8,0)
-    if ns.ReloadButton then ns.ReloadButton.Overlay(view.repQueue,T("REP_QUEUE_RELOAD"),"primary",queue) end
     view.repState=Theme.CreateText(rep,"GameFontHighlightSmall","text")
     view.repState:SetPoint("LEFT",view.repQueue,"RIGHT",12,0); view.repState:SetPoint("RIGHT",-12,0)
     view.repState:SetWordWrap(false)
@@ -830,7 +830,6 @@ local function optionsRefresh(view)
     local N=ns.NexusTheme
     local t=N.settings()
     for _,b in ipairs(view.presets) do b:SetActive(b.id==t.preset and t.accent==t.preset and t.main==nil) end
-    view.reset:SetEnabled(t.main~=nil)
     view.lang:SetLabel(T("LANGUAGE",T("LANG_"..L.choice())))
     if ns.Diag then
         local c=ns.Diag.counts()

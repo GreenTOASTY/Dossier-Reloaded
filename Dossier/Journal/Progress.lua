@@ -13,6 +13,7 @@ local function emit(kind,f)
 end
 local function stamp() local M=ns.MovementJournal; if M then return M.now() end end
 define("quest.state",{"state:text","quest:int?","title:text?","level:int?","complete:bool?","xp:int?","money:int?","ms:int?"})
+define("quest.removal",{"quest:int","map:int?","x:number?","y:number?","ms:int?","anchor:ref?"})
 define("quest.objective",{"quest:int","index:int","text:text?","kind:text?","done:bool?","have:int?","need:int?"})
 define("player.life",{"state:text","map:int?","x:number?","y:number?","ms:int?"})
 define("progress.list",{"list:text","trigger:text","keys:texts","values:ints","maxima:ints","collapsed:int"})
@@ -110,12 +111,26 @@ E.on("QUEST_TURNED_IN",function(id,xp,money)
 end)
 
 -- Death and revival ---------------------------------------------------------------------------
-local function life(state)
+local function playerPosition()
     local map=int(read(C_Map and C_Map.GetBestMapForUnit,"player"))
     local pos=map and E.table(read(C_Map.GetPlayerMapPosition,map,"player"))
     local x,y=read(pos and pos.GetXY,pos)
     local function c(n) if not E.restricted(n) and type(n)=="number" and n>=0 and n<=1 then return n end end
-    emit("player.life",{state=state,map=map,x=c(x),y=c(y),ms=(stamp())})
+    return map,c(x),c(y)
+end
+
+-- This signal also fires for turn-ins. Keep the observation distinct from an inferred abandonment.
+E.on("QUEST_REMOVED",function(id)
+    id=int(id)
+    if not id or id==0 then return end
+    local map,x,y=playerPosition()
+    local ms,anchor=stamp()
+    emit("quest.removal",{quest=id,map=map,x=x,y=y,ms=ms,anchor=anchor})
+end)
+
+local function life(state)
+    local map,x,y=playerPosition()
+    emit("player.life",{state=state,map=map,x=x,y=y,ms=(stamp())})
 end
 for event,state in pairs({PLAYER_DEAD="dead",PLAYER_ALIVE="alive",PLAYER_UNGHOST="unghost",
         PLAYER_SKINNED="spirit-released-forced",RESURRECT_REQUEST="resurrect-offered"}) do

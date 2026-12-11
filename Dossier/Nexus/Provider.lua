@@ -13,7 +13,7 @@ local function num(v) if type(v)=="number" and v==v and v~=math.huge and v~=-mat
 -- for coverage (recording state) only.
 P.sources={
     kills={types={"combat.kill@1"},label={"Kills","Kills"},unit="count",
-        fields={npc={"int"},name={"text"},map={"int"},x={"number"},y={"number"},killer={"text"},signal={"text"},actor={"int"}}},
+        fields={npc={"int"},name={"text"},map={"int"},x={"number"},y={"number"},killer={"text"},signal={"text"},credit={"text"},actor={"int"}}},
     money={types={"economy.delta@1"},label={"Goldänderungen","Money changes"},unit="count",
         fields={amount={"int","copper"},income={"int","copper"},expense={"int","copper"},trigger={"text"},cause={"text"},actor={"int"},session={"int"}}},
     xp={types={"player.xp@1"},label={"Erfahrung","Experience"},unit="count",
@@ -76,15 +76,33 @@ local function unitName(st,ref)
 end
 
 local readers={}
+-- Ü1.65: a kill counts only with the player's part in it. PARTY_KILL credit (player, pet, own
+-- flags, group) or loot rights on the dead unit (UnitIsTapDenied false). A death nearby without
+-- that (unit-died near a city, a tapped creature) is not the player's kill.
+local function credit(f)
+    local k=f.killer
+    -- same order as tools/kill_history.py: someone else's tap wins over a killing blow
+    if f.tapDenied==true then return "foreign" end
+    if k=="player" or k=="pet" or k=="mine" then return "own" end
+    if k=="group" then return "group" end
+    if f.tapDenied==false then return "tapped" end
+    if k=="other" then return "foreign" end
+    return "unknown"
+end
+P.credit=credit
 readers["combat.kill@1"]=function(seq,f,at,st,session)
     local s=P.state
-    signal(session,at)
+    local c=credit(f)
     local guid=f.guid
     if guid then
+        -- several signals for the same unit within DEDUPE seconds are one death; it counts once
+        -- as soon as one of them shows the player's part
         local prev=s.seen[guid]
-        if prev and at-prev<=P.DEDUPE then return end
-        s.seen[guid]=at
+        if prev and at-prev.at<=P.DEDUPE and (prev.counted or c=="foreign" or c=="unknown") then return end
+        s.seen[guid]={at=prev and at-prev.at<=P.DEDUPE and prev.at or at,counted=c~="foreign" and c~="unknown"}
     end
+    if c=="foreign" or c=="unknown" then return end
+    signal(session,at)
     local name=f.name
     if f.npc then
         name=name or s.npcNames[f.npc]
@@ -93,7 +111,7 @@ readers["combat.kill@1"]=function(seq,f,at,st,session)
             if name then s.npcNames[f.npc]=name end
         end
     end
-    push("kills",{t=at,seq=seq,npc=f.npc,name=name,map=f.map,x=num(f.x),y=num(f.y),killer=f.killer,signal=f.signal})
+    push("kills",{t=at,seq=seq,npc=f.npc,name=name,map=f.map,x=num(f.x),y=num(f.y),killer=f.killer,signal=f.signal,credit=c})
 end
 -- Cause of a money change (rule of the owner, 11.12.2026: no gain may stay unknown). Evidence in
 -- this order, as in tools/history_views.py:
@@ -121,14 +139,14 @@ local function claim(at,amount,cause,session)
     local s=P.state
     if type(amount)~="number" or amount==0 then return end
     for _,rec in ipairs(s.pending) do
-        if rec.cause=="unknown" and rec.amount==amount and math.abs(rec.t-at)<=P.CLAIM then
+        if rec.cause=="unknown" and rec.session==session and rec.amount==amount and math.abs(rec.t-at)<=P.CLAIM then
             rec.cause=cause
             s.version=s.version+1
             return
         end
     end
     local list=s.claims
-    list[#list+1]={t=at,amount=amount,cause=cause}
+    list[#list+1]={t=at,amount=amount,cause=cause,session=session}
     trim(list,64)
 end
 
@@ -136,7 +154,7 @@ readers["economy.interaction@1"]=function(seq,f,at,_,session)
     local s=P.state
     if f.state=="open" and f.kind=="loot" then signal(session,at) end
     if f.state=="open" and type(f.kind)=="string" then
-        s.interactions[seq]={kind=f.kind,open=at}
+        s.interactions[seq]={kind=f.kind,open=at,session=session}
     elseif f.state=="close" and f.parent and s.interactions[f.parent] then
         local w=s.interactions[f.parent]
         w.close=at
@@ -144,7 +162,7 @@ readers["economy.interaction@1"]=function(seq,f,at,_,session)
         trim(s.windows,16)
         -- changes reported shortly before the window closed but after it opened
         for _,rec in ipairs(s.pending) do
-            if rec.cause=="unknown" and rec.t>=w.open-1 and rec.t<=at then rec.cause=w.kind; s.version=s.version+1 end
+            if rec.session==w.session and (w.kind~="loot" or rec.amount>0) and rec.cause=="unknown" and rec.t>=w.open-1 and rec.t<=at then rec.cause=w.kind; s.version=s.version+1 end
         end
     end
 end
@@ -169,8 +187,18 @@ readers["economy.mail@1"]=function(seq,f,at,_,session)
     if type(f.amount)=="number" and f.amount>0 then s.mails[seq]=f.amount end
     if (f.state=="take-money-request" or f.state=="take-all-request") and f.basis and s.mails[f.basis] then
         claim(at,s.mails[f.basis],"mail",session)
-    elseif f.state=="send-request" and type(f.amount)=="number" then
-        claim(at,-(f.amount+(tonumber(f.postage) or 0)),"mail",session)
+    elseif f.state=="draft" and type(f.amount)=="number" and type(f.postage)=="number" and f.postage>=f.amount then
+        P.state.mailDraft={seq=seq,context=f.context,session=session,total=f.postage}
+    elseif f.state=="send-request" then
+        local draft=P.state.mailDraft
+        P.state.mailRequest=draft and draft.seq==f.basis and draft.context==f.context and draft.session==session
+            and {seq=seq,context=f.context,session=session,total=draft.total} or nil
+    elseif f.state=="sent" then
+        local req=P.state.mailRequest
+        if req and req.seq==f.basis and req.context==f.context and req.session==session then
+            claim(at,-req.total,"mail",session)
+        end
+        P.state.mailRequest=nil
     end
 end
 readers["economy.auction@1"]=function(seq,f,at,_,session)
@@ -194,13 +222,13 @@ readers["economy.delta@1"]=function(seq,f,at,_,session)
     end
     if not cause then
         for i,c in ipairs(s.claims) do
-            if c.amount==d and math.abs(c.t-at)<=P.CLAIM then cause=c.cause; table.remove(s.claims,i); break end
+            if c.session==session and c.amount==d and math.abs(c.t-at)<=P.CLAIM then cause=c.cause; table.remove(s.claims,i); break end
         end
     end
     if not cause then
         for i=#s.windows,1,-1 do
             local w=s.windows[i]
-            if w.close and at>=w.close and at-w.close<=P.GRACE and not (w.kind=="loot" and d<0) then cause=w.kind; break end
+            if w.session==session and w.close and at>=w.close and at-w.close<=P.GRACE and not (w.kind=="loot" and d<0) then cause=w.kind; break end
         end
     end
     local rec={t=at,seq=seq,amount=d,income=d>0 and d or 0,expense=d<0 and -d or 0,trigger=f.trigger,

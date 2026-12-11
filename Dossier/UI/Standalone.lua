@@ -151,14 +151,62 @@ local function renamePopup(ws,index)
     if type(StaticPopupDialogs)~="table" or type(StaticPopup_Show)~="function" then return end
     StaticPopupDialogs.DOSSIER_NEXUS_WORKSPACE={
         text=T("WS_RENAME"),button1=OKAY or "OK",button2=CANCEL or T("CANCEL"),
-        button3=#S.nexus().workspaces>1 and T("WS_REMOVE") or nil,
         hasEditBox=true,maxLetters=24,timeout=0,whileDead=true,hideOnEscape=true,preferredIndex=3,
         OnShow=function(self) local box=self.editBox or self.EditBox; if box then box:SetText(S.workspaceName(ws,index)); box:HighlightText() end end,
         OnAccept=function(self) local box=self.editBox or self.EditBox; S.renameWorkspace(ws.id,box and box:GetText()); S.RefreshTabs() end,
         EditBoxOnEnterPressed=function(self) local p=self:GetParent(); S.renameWorkspace(ws.id,self:GetText()); S.RefreshTabs(); p:Hide() end,
-        OnAlt=function() if S.removeWorkspace(ws.id) then S.RefreshTabs(); S.Select(S.active or "workspace") end end,
     }
     StaticPopup_Show("DOSSIER_NEXUS_WORKSPACE")
+end
+
+local function tabMenu(tab,ws,index)
+    local menu=S.header.workspaceMenu
+    if not menu then
+        local Theme=ns.Theme
+        menu=CreateFrame("Frame",nil,S.header,Theme.BACKDROP_TEMPLATE)
+        Theme.ApplyBackdrop(menu,"panel","accent")
+        menu:SetFrameStrata("DIALOG")
+        menu:EnableMouse(true)
+        menu:SetSize(190,138)
+        menu.buttons={}
+        local function option(key,fn)
+            local button=Theme.CreateButton(menu,T(key),174,22,"default",function()
+                menu:Hide()
+                fn(menu.ws,menu.index)
+            end)
+            button:SetPoint("TOPLEFT",8,-6-#menu.buttons*26)
+            menu.buttons[#menu.buttons+1]=button
+            return button
+        end
+        option("WS_RENAME",renamePopup)
+        option("WS_PACKAGE",function(w) S.ExportWorkspace(w) end)
+        menu.duplicate=option("WS_DUP",function(w,i)
+            local copy=ns.NexusSpec.copy(w)
+            local dest=S.addWorkspace(T("WS_COPY",S.workspaceName(w,i)))
+            if dest then
+                copy.id,copy.name=dest.id,dest.name
+                local list=S.nexus().workspaces
+                list[#list]=copy
+                S.selectWorkspace(copy.id)
+            end
+        end)
+        menu.remove=option("WS_REMOVE",function(w)
+            if type(StaticPopup_Show)~="function" then return end
+            StaticPopupDialogs.DOSSIER_NEXUS_DELETE={text=T("WS_DELETE"),button1=T("WS_REMOVE"),
+                button2=CANCEL or T("CANCEL"),timeout=0,whileDead=true,hideOnEscape=true,
+                OnAccept=function() if S.removeWorkspace(w.id) then S.RefreshTabs(); S.Select("workspace") end end}
+            StaticPopup_Show("DOSSIER_NEXUS_DELETE")
+        end)
+        option("CANCEL",function() end)
+        S.header:HookScript("OnHide",function() menu:Hide() end)
+        S.header.workspaceMenu=menu
+    end
+    menu.ws,menu.index=ws,index
+    menu.duplicate:SetEnabled(#S.nexus().workspaces<S.MAX_WORKSPACES)
+    menu.remove:SetEnabled(#S.nexus().workspaces>1)
+    menu:ClearAllPoints()
+    menu:SetPoint("TOPLEFT",tab,"BOTTOMLEFT",0,0)
+    menu:Show()
 end
 
 local function header(frame)
@@ -184,6 +232,7 @@ local function header(frame)
     h.mainOrb=orb(h,T("ORB_MAIN"),function(self) pickColor(self,N.setMain) end)
     h.mainOrb:SetPoint("RIGHT",h.accentOrb,"LEFT",-6,0)
     h.tabs={}
+    h.workspaceMenu=false
     h.add=topTab(h,"+",function() if S.addWorkspace() then S.RefreshTabs(); S.Select("workspace") end end)
     return h
 end
@@ -199,7 +248,11 @@ function S.RefreshTabs()
             tab=topTab(h,"",function(self,button)
                 local current=S.nexus().workspaces[self.index]
                 if not current then return end
-                if button=="RightButton" then renamePopup(current,self.index) else S.selectWorkspace(current.id) end
+                if button=="RightButton" then tabMenu(self,current,self.index)
+                else
+                    if h.workspaceMenu then h.workspaceMenu:Hide() end
+                    S.selectWorkspace(current.id)
+                end
             end)
             h.tabs[i]=tab
         end

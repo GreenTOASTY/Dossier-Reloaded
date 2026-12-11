@@ -156,6 +156,7 @@ T("pet.state","character.pet",2,"","Begleiter","Pet","Eigenes Kampfbegleiter-Tie
 T("pet.stable","character.pet",3,"","Stall","Stable","Tiere im Stall.","Pets in the stable.","stall tiere stable")
 -- quests
 T("quest.state","quests",1,"","Questverlauf","Quest progress","Annehmen, abschließen, abgeben und abbrechen von Quests mit Belohnung.","Accept, complete, turn in and abandon quests with reward.","quest aufgabe belohnung reward")
+T("quest.removal","quests",1,"","Quest aus Log entfernt","Quest removed from log","Quest-ID und Spielerposition beim Entfernen, auch bei Abgabe.","Quest ID and player position when the quest leaves the log, including turn-in.","quest abbruch aufgegeben verlassen ort abandon removed")
 T("quest.objective","quests",2,"","Questziel","Quest objective","Fortschritt der Questziele.","Progress of quest objectives.","quest ziel objective")
 T("quest.text","quests",2,"T","Questtext","Quest text","Questtexte je Stufe (Beschreibung, Fortschritt, Abschluss, Questlog).","Quest texts per stage (description, progress, completion, quest log).","quest text beschreibung description")
 T("quest.meta","quests",3,"","Questdaten aus Add-on","Quest data from add-on","Stufe, Gebiet und Startpunkte einer Quest aus Questie.","Level, zone and start points of a quest from Questie.","quest questie daten")
@@ -235,7 +236,7 @@ Catalog.fields={
     z={"Höhe in Yards × 100 (Forever-Client liefert 0)","height in yards × 100 (Forever client reports 0)"},
     facing={"Blickrichtung im Bogenmaß × 1000","facing in radians × 1000"},
     amount=copper,before=copper,after=copper,delta=copper,money=copper,price=copper,bid=copper,buyout=copper,
-    unitPrice=copper,depositQuote=copper,cod=copper,postage=copper,deposit=copper,commission=copper,
+    unitPrice=copper,depositQuote=copper,cod=copper,postage={"Versandpreis einschließlich beigelegtem Geld in Kupfer","quoted debit including attached money in copper"},deposit=copper,commission=copper,
     outgoing=copper,incoming=copper,sell=copper,prices=copper,costs=copper,
     age={"Alter des Preisscans in Tagen","age of the price scan in days"},
     seconds={"Sekunden","seconds"},epoch={"Unix-Sekunden","Unix seconds"},server={"Serverzeit in Unix-Sekunden","server time in Unix seconds"},

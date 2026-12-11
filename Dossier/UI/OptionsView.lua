@@ -98,15 +98,13 @@ function OptionsView.New(parent, width, extras)
         end
     end)
 
-    -- An ordinary button cannot reload the interface (measurement V2, 11.12.2026); out of combat a
-    -- secure "/reload" button lies over it, in combat it names the chat command.
     set.reloadButton = Theme.CreateButton(general, C.TEXT.BUTTON_RELOAD_UI, 110, 22, "default", function()
+        if ns.ReloadButton and ns.ReloadButton.click() then return end
         if DEFAULT_CHAT_FRAME and type(DEFAULT_CHAT_FRAME.AddMessage) == "function" then
             pcall(DEFAULT_CHAT_FRAME.AddMessage, DEFAULT_CHAT_FRAME, "Dossier: type /reload in the chat to reload the interface.")
         end
     end)
     set.reloadButton:SetPoint("TOPRIGHT", -10, -24)
-    if ns.ReloadButton then ns.ReloadButton.Overlay(set.reloadButton, C.TEXT.BUTTON_RELOAD_UI, "default") end
 
     local featuresTitle = Theme.CreateText(container, "GameFontNormalSmall", "accent")
     featuresTitle:SetPoint("TOPLEFT", 0, -GENERAL_HEIGHT - 10)

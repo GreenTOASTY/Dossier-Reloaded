@@ -9,7 +9,7 @@ local function T(key,...) return L.get(key,...) end
 local TEXT={
     de={EX_PROFILE="Profil",EX_PERIOD="Zeitraum",PROFILE_compact="Kompakt",PROFILE_detailed="Detailliert",
         PROFILE_complete="Vollständig",PROFILE_custom="Benutzerdefiniert",RANGE_today="Heute",RANGE_7="7 Tage",
-        RANGE_30="30 Tage",RANGE_90="90 Tage",RANGE_all="Alles",RANGE_custom="Eigener",EX_OPTIMIZE="Zeitraum optimieren",
+        RANGE_30="30 Tage",RANGE_90="90 Tage",RANGE_all="Alles",RANGE_custom="Eigener",EX_OPTIMIZE="Zeitraum optimieren",EX_FITTING="Passenden Zeitraum berechnen …",EX_FIT_CHANGED="Auswahl geändert. Bitte erneut optimieren.",
         EX_PERIOD_TEXT="%s bis %s",EX_START="Beginn",EX_TODAY="heute",EX_PSEUDO="Namen pseudonymisieren",
         EX_TARGET="Ziel: %s",TARGET_small="kleines Chatfenster (≈ 32.000 Token)",TARGET_medium="großes Kontextfenster (≈ 128.000 Token)",
         TARGET_large="sehr großes Kontextfenster (≈ 200.000 Token)",TARGET_copy="Höchstmenge zum Kopieren im Spiel",
@@ -21,16 +21,16 @@ local TEXT={
         EX_OVER="Größer als das Ziel. „Zeitraum optimieren“ passt den Zeitraum an.",EX_READY="Bereit.",
         EX_DONE="Fertig: %s Ereignisse, %s. Mit Strg+C kopieren und in die KI einfügen.",EX_FAILED="Export fehlgeschlagen: %s",
         EX_LONG="Das Fenster zeigt nur den Anfang; Strg+C kopiert trotzdem den ganzen Text.",
-        EX_WINDOW="Dossier KI-Export",EX_NO_OPTIMUM="Schon der heutige Tag ist größer als das Ziel.",
+        EX_WINDOW="Dossier KI-Export",EX_NO_OPTIMUM="Selbst die jüngste Sekunde dieser Auswahl ist zu groß. Weniger Datentypen oder ein größeres Ziel wählen.",
         DLG_TITLE="Erweiterter Export mit dem Dossier Companion",
         DLG_TEXT="Größere Exporte, archivierte Daten und Dateien erstellt der Dossier Companion (Windows) außerhalb des Spiels. Add-ons dürfen keine Webseiten öffnen: Der Link unten ist markiert, mit Strg+C kopieren und im Browser einfügen.\n\nDein Exportauftrag wird in den gespeicherten Add-on-Daten abgelegt. Das Spiel schreibt diese Daten erst beim Neuladen der Oberfläche oder beim Ausloggen; danach findet der Companion den Auftrag.",
-        DLG_QUEUE="Exportauftrag für den Companion anlegen",DLG_CLOSE="Schließen",
-        DLG_QUEUED="Auftrag angelegt. Jetzt /reload in den Chat eingeben (oder ausloggen), dann den Companion starten.",
+        DLG_RETRY="Jetzt Oberfläche neu laden",DLG_CLOSE="Schließen",
+        DLG_QUEUED="Auftrag angelegt. Bleibt dieses Fenster offen, nach dem Kampf neu laden oder /reload eingeben. Danach im Companion „Offene Exportaufträge ausführen“ wählen.",
         DLG_QUEUE_RELOAD="Exportauftrag anlegen und neu laden",
         DLG_RELOAD_HINT="Ein Klick legt den Auftrag an und lädt die Oberfläche neu (wie /reload). Danach den Companion starten."},
     en={EX_PROFILE="Profile",EX_PERIOD="Period",PROFILE_compact="Compact",PROFILE_detailed="Detailed",
         PROFILE_complete="Complete",PROFILE_custom="Custom",RANGE_today="Today",RANGE_7="7 days",
-        RANGE_30="30 days",RANGE_90="90 days",RANGE_all="All",RANGE_custom="Custom",EX_OPTIMIZE="Optimize period",
+        RANGE_30="30 days",RANGE_90="90 days",RANGE_all="All",RANGE_custom="Custom",EX_OPTIMIZE="Optimize period",EX_FITTING="Finding a period that fits …",EX_FIT_CHANGED="Selection changed. Optimize again.",
         EX_PERIOD_TEXT="%s to %s",EX_START="start",EX_TODAY="today",EX_PSEUDO="Pseudonymize names",
         EX_TARGET="Target: %s",TARGET_small="small chat window (≈ 32,000 tokens)",TARGET_medium="large context window (≈ 128,000 tokens)",
         TARGET_large="very large context window (≈ 200,000 tokens)",TARGET_copy="maximum for copying in the game",
@@ -42,11 +42,11 @@ local TEXT={
         EX_OVER="Larger than the target. \"Optimize period\" adjusts the period.",EX_READY="Ready.",
         EX_DONE="Done: %s events, %s. Copy with Ctrl+C and paste into the AI.",EX_FAILED="Export failed: %s",
         EX_LONG="The window shows only the beginning; Ctrl+C still copies the whole text.",
-        EX_WINDOW="Dossier AI export",EX_NO_OPTIMUM="Even today alone is larger than the target.",
+        EX_WINDOW="Dossier AI export",EX_NO_OPTIMUM="Even the newest second exceeds the target. Select fewer data types or a larger target.",
         DLG_TITLE="Extended export with the Dossier Companion",
         DLG_TEXT="Larger exports, archived data and files are created by the Dossier Companion (Windows) outside the game. Add-ons may not open web pages: the link below is selected, copy it with Ctrl+C and paste it into your browser.\n\nYour export order is stored in the saved add-on data. The game writes that data only when the interface reloads or you log out; the Companion finds the order afterwards.",
-        DLG_QUEUE="Create export order for the Companion",DLG_CLOSE="Close",
-        DLG_QUEUED="Order created. Now type /reload in the chat (or log out), then start the Companion.",
+        DLG_RETRY="Reload interface now",DLG_CLOSE="Close",
+        DLG_QUEUED="Order saved. If this window stays open, reload after combat or enter /reload. Then run the export orders in the Companion.",
         DLG_QUEUE_RELOAD="Create export order and reload",
         DLG_RELOAD_HINT="One click creates the order and reloads the interface (like /reload). Then start the Companion."},
 }
@@ -106,14 +106,15 @@ local function dialog()
     local status=Theme.CreateText(d,"GameFontHighlightSmall","muted")
     status:SetPoint("BOTTOMLEFT",16,46); status:SetPoint("RIGHT",-16,0); status:SetJustifyH("LEFT")
     d.status=status
-    -- An ordinary button cannot reload the interface (measurement V2, 11.12.2026). Out of combat a
-    -- secure "/reload" button lies over it: one click stores the order and reloads. In combat the
-    -- ordinary button stores the order and asks the player to type /reload.
-    local queue=Theme.CreateButton(d,T("DLG_QUEUE"),300,26,"primary",function()
-        X.queueJob(); status:SetText(T("DLG_QUEUED"))
+    local queue=Theme.CreateButton(d,T("DLG_QUEUE_RELOAD"),310,26,"primary",function(self)
+        if not d.queued then
+            d.queued=X.queueJob()
+            self:SetLabel(T("DLG_RETRY"))
+        end
+        status:SetText(T("DLG_QUEUED"))
+        if ns.ReloadButton then ns.ReloadButton.click() end
     end)
     queue:SetPoint("BOTTOMLEFT",16,12)
-    if ns.ReloadButton then ns.ReloadButton.Overlay(queue,T("DLG_QUEUE_RELOAD"),"primary",function() X.queueJob() end) end
     local close=Theme.CreateButton(d,T("DLG_CLOSE"),110,26,"default",function() d:Hide() end)
     close:SetPoint("BOTTOMRIGHT",-16,12)
     d.queue=queue
@@ -123,7 +124,9 @@ end
 function S.ShowCompanionDialog()
     local d=dialog()
     d:Show()
-    d.status:SetText(ns.ReloadButton and ns.ReloadButton.Active(d.queue) and T("DLG_RELOAD_HINT") or "")
+    d.queued=false
+    d.queue:SetLabel(T("DLG_QUEUE_RELOAD"))
+    d.status:SetText(T("DLG_RELOAD_HINT"))
     d.link:SetFocus()
     d.link:HighlightText()
     return d
@@ -143,16 +146,26 @@ local function build(view)
     view.ranges=segment(view,{"today","7","30","90","all"},"RANGE_",function(id) X.setRange(id); view.update() end)
     view.ranges[1]:SetPoint("LEFT",periodLabel,"RIGHT",4,0)
     local optimize=Theme.CreateButton(view,T("EX_OPTIMIZE"),150,22,"default",function()
-        if not X.optimize() then view.message:SetText(T("EX_NO_OPTIMUM")) end
-        view.update(true)
+        view.message:SetText(T("EX_FITTING"))
+        local ok,err=X.optimize(nil,function(from,why)
+            view.update()
+            if why then
+                local key=why=="too-large" and "EX_NO_OPTIMUM" or why=="empty" and "BLOCK_empty"
+                    or why=="changed" and "EX_FIT_CHANGED" or "EX_FAILED"
+                view.message:SetText(T(key,tostring(why)))
+            end
+        end)
+        if ok and X.fitting then view.update(true)
+        elseif not ok and err=="journal" then view.message:SetText(T("BLOCK_journal")) end
     end)
-    optimize:SetPoint("LEFT",view.ranges[#view.ranges],"RIGHT",10,0)
+    optimize:SetPoint("TOPLEFT",0,-60)
+    view.optimize=optimize
     view.periodText=Theme.CreateText(view,"GameFontHighlightSmall","text")
-    view.periodText:SetPoint("TOPLEFT",74,-60)
+    view.periodText:SetPoint("LEFT",optimize,"RIGHT",8,0)
     local pseudo=Theme.CreateCheckbox(view,T("EX_PSEUDO"),function(self)
         X.settings().pseudonymize=self:GetChecked() and true or false
     end)
-    pseudo:SetPoint("TOPLEFT",300,-60)
+    pseudo:SetPoint("TOPLEFT",0,-86)
     view.pseudo=pseudo
     local target=Theme.CreateButton(view,"",300,22,"default",function()
         local s=X.settings()
@@ -160,12 +173,12 @@ local function build(view)
         s.target=order[s.target] or "medium"
         view.update()
     end)
-    target:SetPoint("TOPRIGHT",0,-56)
+    target:SetPoint("TOPRIGHT",0,-85)
     view.target=target
     local search=S.SearchBox(view,300,function(text) view.tree:SetQuery(text) end)
-    search:SetPoint("TOPLEFT",0,-86)
+    search:SetPoint("TOPLEFT",0,-114)
     local tree=ns.UI.Tree.Create(view,exportModel(view))
-    tree.box:SetPoint("TOPLEFT",0,-114); tree.box:SetPoint("BOTTOMRIGHT",0,96)
+    tree.box:SetPoint("TOPLEFT",0,-142); tree.box:SetPoint("BOTTOMRIGHT",0,96)
     view.tree=tree
     view.size=Theme.CreateText(view,"GameFontHighlightSmall","text")
     view.size:SetPoint("BOTTOMLEFT",0,76); view.size:SetPoint("RIGHT",0,0); view.size:SetJustifyH("LEFT")
@@ -191,7 +204,10 @@ local function build(view)
                 end
                 view.update(true)
             end,
-            onError=function(e) run:SetLabel(T("EX_RUN")); view.message:SetText(T("EX_FAILED",tostring(e))); view.update(true) end,
+            onError=function(e)
+                run:SetLabel(T("EX_RUN")); view.update()
+                view.message:SetText(e=="too-large" and T("BLOCK_too_large") or T("EX_FAILED",tostring(e)))
+            end,
         })
         if not ok then view.message:SetText(T("EX_FAILED",tostring(err))) end
         view.update(true)
@@ -208,7 +224,12 @@ local function build(view)
         view.profiles.mark(s.profile)
         view.ranges.mark(s.range)
         local from,to=X.period()
+        if s.fit then
+            local format=date or os.date
+            from,to=format("%d.%m.%Y %H:%M:%S",s.fit.lo),format("%d.%m.%Y %H:%M:%S",s.fit.hi)
+        end
         view.periodText:SetText(T("EX_PERIOD_TEXT",from or T("EX_START"),to or T("EX_TODAY")))
+        view.optimize:SetEnabled(not X.running and not X.fitting)
         view.pseudo:SetChecked(s.pseudonymize==true)
         view.target:SetLabel(T("EX_TARGET",T("TARGET_"..s.target)))
         local e=X.estimate()
@@ -220,7 +241,7 @@ local function build(view)
         view.fill:SetVertexColor(Theme.Color(e.bytes>limit and "warning" or "accent"))
         local blocked=X.blocked()
         if blocked then
-            if blocked~="running" then view.run:Disable() end
+            view.run:Disable()
             if not keepMessage or blocked~="running" then view.message:SetText(T("BLOCK_"..blocked:gsub("%-","_"))) end
         else
             view.run:Enable()
