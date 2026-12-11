@@ -25,6 +25,11 @@ local TEXT={
         LIB_OPEN="Bibliothek",LIB_SUB="Hinzufügen · teilen · importieren",LIB_ALL="Alle",LIB_STD="Standard",LIB_OWN="Eigene",LIB_SHARE_PACKAGE="Komponenten teilen",LIB_SHARE="Workspace teilen",FILTER="Filter",PILL_LIVE="Live · alle 2 s",FOOT_TIP="Tipp: Layout bearbeiten, dann Ecken ziehen",LIB_TITLE="Komponentenbibliothek",LIB_IMPORT="Importieren",LIB_SPEC="Spezifikation für KI",LIB_PACKAGE="Komponenten dieses Workspace als Paket exportieren",EXPORT_PACKAGE_TITLE="Komponentenpaket als Text (zum Teilen oder Importieren)",
         LIB_SPEC_TITLE="Dossier Component Specification (für ChatGPT, Claude usw.)",
         LIB_HINT="„+“ fügt die Komponente dem Workspace hinzu. Eigene Komponenten: Spezifikation kopieren, deiner KI beschreiben, was du willst, Antwort importieren.",
+        CREATE_SIMPLE="Simple",CREATE_ADVANCED="Advanced",CREATE_IMPORT="Import",CREATE_PREVIEW="Live-Vorschau",
+        CREATE_ONLY="In Bibliothek speichern",CREATE_PLACE="Speichern & platzieren",CREATE_SOURCE="Datenquelle",
+        CREATE_AGG="Aggregation",CREATE_FIELD="Feld",CREATE_GROUP="Gruppierung",CREATE_OP="Verknüpfung",CREATE_TERM="Operand %d",
+        CREATE_FILTER="Lokaler Filter",CREATE_FILTER_VALUE="Wert",CREATE_FILTER_ADD="+ Filter",CREATE_REMOVE="Entfernen",
+        CREATE_TERMS_ADD="+ Operand",CREATE_FILTER_BAD="Wert passt nicht zum Feld.",E_SCOPE="Ungültiger Charakterfilter",
         LIB_CREATE="+ Komponente erstellen",CREATE_TEMPLATE="Vorlage",CREATE_VALUES="Weitere Kennzahlen",CREATE_ADD_VALUE="+ Kennzahl",CREATE_CLEAR="Leeren",
         CREATE_CARD_MENU="Als eigene Komponente speichern",CREATE_DONE="„%s“ gespeichert.",CREATE_BAD="Komponente konnte nicht gespeichert werden.",
         ORIGIN_builtin="eingebaut",ORIGIN_own="eigene",ORIGIN_import="importiert",
@@ -81,6 +86,11 @@ local TEXT={
         LIB_OPEN="Library",LIB_SUB="Add · share · import",LIB_ALL="All",LIB_STD="Standard",LIB_OWN="Own",LIB_SHARE_PACKAGE="Share components",LIB_SHARE="Share workspace",FILTER="Filter",PILL_LIVE="Live · every 2 s",FOOT_TIP="Tip: edit the layout, then drag the corners",LIB_TITLE="Component library",LIB_IMPORT="Import",LIB_SPEC="Specification for AI",LIB_PACKAGE="Export this workspace's components as a package",EXPORT_PACKAGE_TITLE="Component package as text (to share or import)",
         LIB_SPEC_TITLE="Dossier Component Specification (for ChatGPT, Claude etc.)",
         LIB_HINT="\"+\" adds the component to the workspace. Your own: copy the specification, tell your AI what you want, import the answer.",
+        CREATE_SIMPLE="Simple",CREATE_ADVANCED="Advanced",CREATE_IMPORT="Import",CREATE_PREVIEW="Live preview",
+        CREATE_ONLY="Save to library",CREATE_PLACE="Save & place",CREATE_SOURCE="Data source",
+        CREATE_AGG="Aggregation",CREATE_FIELD="Field",CREATE_GROUP="Grouping",CREATE_OP="Operation",CREATE_TERM="Operand %d",
+        CREATE_FILTER="Local filter",CREATE_FILTER_VALUE="Value",CREATE_FILTER_ADD="+ Filter",CREATE_REMOVE="Remove",
+        CREATE_TERMS_ADD="+ Operand",CREATE_FILTER_BAD="Value does not match the field.",E_SCOPE="Invalid character filter",
         LIB_CREATE="+ Create component",CREATE_TEMPLATE="Template",CREATE_VALUES="Additional values",CREATE_ADD_VALUE="+ Value",CREATE_CLEAR="Clear",
         CREATE_CARD_MENU="Save as own component",CREATE_DONE="Saved “%s”.",CREATE_BAD="Could not save component.",
         ORIGIN_builtin="built-in",ORIGIN_own="own",ORIGIN_import="imported",
@@ -207,7 +217,7 @@ function S.evaluateItem(item,ws,definition)
     if not def then return {missing=true} end
     local range=item.range and Spec.ITEM_RANGES[item.range] or def.range or rangeOf(ws)
     local J=ns.ReloadedJournal
-    local scopeId=item.scope or ws.scope
+    local scopeId=item.scope or def.scope or ws.scope
     local scope=scopeId=="character" and J and J.actor and {actor=J.actor} or nil
     local values={}
     for i,part in ipairs(def.parts and def.parts.values or {}) do
@@ -404,6 +414,19 @@ local function textPart(card,pool,i,style,color)
     return l
 end
 
+local function fitPartText(fs,font,id,rect)
+    if not fs.SetFont then return end
+    local maxSize=ns.NexusParts.fontSize(id,rect.h)
+    local size=math.max(1,math.min(maxSize,math.floor(rect.h)))
+    fs:SetFont(font,size,"")
+    local measure=fs.GetUnboundedStringWidth or fs.GetStringWidth
+    if not measure then return end
+    local width=measure(fs)
+    if type(width)=="number" and width>rect.w and rect.w>0 then
+        fs:SetFont(font,math.max(1,math.floor(size*rect.w/width)),"")
+    end
+end
+
 local function placePart(frame,card,e)
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT",card,"TOPLEFT",e.x,-e.y)
@@ -449,6 +472,15 @@ function S.AdaptCard(card,w,h)
     local item=rawget(card,"item")
     local def=rawget(card,"def")
     local r,own=P.resolve(item,card.kind,w,h,def)
+    card.resolvedParts=r
+    local menu=r.menu
+    if not rawget(card,"projection") and menu and (own or (w>=60 and h>=28)) then
+        placePart(card.menu,card,menu)
+        local size=math.max(1,math.min(menu.w,menu.h,20))
+        card.menu.glyph:SetSize(size,size)
+    else
+        card.menu:Hide()
+    end
     local shown=0
     for _,id in ipairs(P.KINDS[card.kind] or P.KINDS.metric) do
         local b,e=card.box[id],r[id]
@@ -458,7 +490,7 @@ function S.AdaptCard(card,w,h)
                 shown=shown+1
                 local fs=P.TEXT[id] and card[id]
                 if fs then
-                    if fs.SetFont then fs:SetFont(id=="value" and C.FONT_HEAD or C.FONT_TEXT,P.fontSize(id,e.h),"") end
+                    fitPartText(fs,id=="value" and C.FONT_HEAD or C.FONT_TEXT,id,e)
                     fs:SetJustifyH(e.align or "LEFT")
                 end
                 if id=="axis" then
@@ -474,7 +506,7 @@ function S.AdaptCard(card,w,h)
         if e then
             local l=textPart(card,card.labels,i,"body","text")
             placePart(l,card,e)
-            if l.text.SetFont then l.text:SetFont(C.FONT_TEXT,P.fontSize("label",e.h),"") end
+            fitPartText(l.text,C.FONT_TEXT,"label",e)
             l.text:SetJustifyH(e.align or "CENTER")
             l.text:SetText(e.text or "")
             if e.color then l.text:SetTextColor(ns.NexusTheme.rgb(e.color)) else l.text:SetTextColor(ns.Theme.Color("text")) end
@@ -486,7 +518,7 @@ function S.AdaptCard(card,w,h)
         if e and not e.hide then
             local l=textPart(card,card.extraValues,i,"value","accent")
             placePart(l,card,e)
-            if l.text.SetFont then l.text:SetFont(C.FONT_HEAD,P.fontSize("value",e.h),"") end
+            fitPartText(l.text,C.FONT_HEAD,"value",e)
             l.text:SetJustifyH(e.align)
             if e.color then l.text:SetTextColor(ns.NexusTheme.rgb(e.color))
             else l.text:SetTextColor(ns.Theme.Color("accent")) end
@@ -498,7 +530,6 @@ function S.AdaptCard(card,w,h)
     end
     card.bare=card.kind=="metric" and shown==1 and r.value and not r.value.hide and #r.labels==0 and #r.values==0 and #r.arrows==0 or false
     card.own=own
-    if not rawget(card,"projection") and w>=60 and h>=28 then card.menu:Show() else card.menu:Hide() end
     applyShape(card,P.shapeOf(item,def),w,h)
     if r.chart then card.chartW,card.chartH=r.chart.w,r.chart.h end
 end
@@ -519,9 +550,13 @@ local function fillCard(card,ws)
     for i,extra in ipairs(card.extraValues) do
         local v=r.values[i]
         extra.text:SetText(v and format(v.unit,v.value) or "")
+        local rect=card.resolvedParts and card.resolvedParts.values[i]
+        if rect and not rect.hide then fitPartText(extra.text,ns.NexusChrome.FONT_HEAD,"value",rect) end
     end
     if r.kind=="metric" then
         card.value:SetText(format(r.unit,r.value))
+        local rect=card.resolvedParts and card.resolvedParts.value
+        if rect and not rect.hide then fitPartText(card.value,ns.NexusChrome.FONT_HEAD,"value",rect) end
         card.caption:SetText(caption(r.status,defCaption(r.def)))
         return
     end
@@ -565,6 +600,11 @@ local function fillCard(card,ws)
     end
     local status=r.status
     card.caption:SetText(#rows==0 and caption(status,T("C_EMPTY_LIST")) or caption(status=="ok" and "" or status,defCaption(r.def)))
+end
+
+function S.DrawCardForSize(card,w,h,ws)
+    S.AdaptCard(card,w,h)
+    fillCard(card,ws)
 end
 
 function S.SetWorkspaceRange(id)
@@ -686,15 +726,15 @@ local MENU={{"MENU_EDIT",function(c) S.OpenBuilder(c.index) end},
     {"MENU_EXPORT",function(c) S.ExportItem(c.index) end},
     {"CREATE_CARD_MENU",function(c) S.SaveCardComponent(c) end},
     {"HUD_ADD",function(c) S.AddHUDCard(c.item,workspaceSettings(),c:GetWidth(),c:GetHeight()) end},
-    {"MENU_REMOVE",function(c) ns.NexusSpec.removeItem(workspaceSettings(),c.index); refreshWorkspace() end},
-    {"CANCEL",function() end}}
+    {"MENU_REMOVE",function(c) ns.NexusSpec.removeItem(workspaceSettings(),c.index); refreshWorkspace() end}}
 function S.OpenItemMenu(card)
+    S.CloseWindowChildren()
     local Theme=ns.Theme
     local menu=S.itemMenu
     if not menu then
         menu=CreateFrame("Frame",nil,S.frame or UIParent,Theme.BACKDROP_TEMPLATE)
         Theme.ApplyBackdrop(menu,"panel","accent")
-        menu:SetFrameStrata("DIALOG"); menu:EnableMouse(true); menu:SetSize(180,8+#MENU*26)
+        menu:SetFrameStrata("FULLSCREEN_DIALOG"); menu:SetClampedToScreen(true); menu:EnableMouse(true); menu:SetSize(180,8+#MENU*26)
         menu.buttons={}
         for i,a in ipairs(MENU) do
             local b=Theme.CreateButton(menu,T(a[1]),164,22,"default",function()
@@ -709,7 +749,7 @@ function S.OpenItemMenu(card)
     menu.card=card
     menu:ClearAllPoints()
     menu:SetPoint("TOPLEFT",card,"TOPLEFT",20,-20)
-    menu:Show()
+    S.ShowPopup(menu)
     return menu
 end
 
@@ -721,7 +761,10 @@ function S.ExportItem(index)
     if not def then return nil end
     local out=Spec.exportItem(def,item,lang())
     local text=Spec.encode(out,true)
-    if ns.UI.ExportFrame and ns.UI.ExportFrame.ShowText then ns.UI.ExportFrame:ShowText(text,T("EXPORT_TITLE")) end
+    if ns.UI.ExportFrame and ns.UI.ExportFrame.ShowText then
+        S.CloseWindowChildren()
+        ns.UI.ExportFrame:ShowText(text,T("EXPORT_TITLE"))
+    end
     return text
 end
 
@@ -742,7 +785,10 @@ function S.ExportWorkspace(ws)
     local index=1
     for i,w in ipairs(S.nexus().workspaces) do if w==ws then index=i end end
     local text=Spec.encodePackage(S.workspaceName(ws,index),defs,true)
-    if ns.UI.ExportFrame and ns.UI.ExportFrame.ShowText then ns.UI.ExportFrame:ShowText(text,T("EXPORT_PACKAGE_TITLE")) end
+    if ns.UI.ExportFrame and ns.UI.ExportFrame.ShowText then
+        S.CloseWindowChildren()
+        ns.UI.ExportFrame:ShowText(text,T("EXPORT_PACKAGE_TITLE"))
+    end
     return text
 end
 
@@ -806,7 +852,7 @@ function S.OpenBuilder(index)
     b.name:SetText(item.title or (def and Spec.titleOf(def,nil,lang())) or "")
     for j,o in ipairs(b.rangeChips) do o:SetActive(BUILDER_RANGES[j][1]==b.range) end
     for j,o in ipairs(b.scopeChips) do o:SetActive(BUILDER_SCOPES[j][1]==b.scope) end
-    b:Show()
+    S.ShowWindowChild(b)
     return b
 end
 
@@ -829,26 +875,159 @@ function S.SaveCardComponent(card)
     return id
 end
 
+-- The builder uses the same validated definitions and card renderer as the workspace.
+local AGGREGATIONS={"count","sum","avg","min","max","distinct"}
+local OPERATORS={{"add","+"},{"sub","−"},{"mul","×"},{"div","÷"}}
+local FILTER_OPS={{"eq","="},{"ne","≠"},{"lt","<"},{"le","≤"},{"gt",">"},{"ge","≥"},{"contains","enthält / contains"}}
+local TIME_GROUPS={"day","hour","weekday","session"}
+local function sortedKeys(values)
+    local keys={}
+    for key in pairs(values) do keys[#keys+1]=key end
+    table.sort(keys)
+    return keys
+end
+local function operand(source)
+    return {source=source or "kills",agg=source=="activity" and "sum" or "count",filters={},op="add"}
+end
+local function draftQuery(term,group)
+    local query={source=term.source,measure={agg=term.agg,field=term.field}}
+    if #term.filters>0 then query.where=ns.NexusSpec.copy(term.filters) end
+    if group then
+        query.group,query.limit=group,24
+        query.sort=(group=="day" or group=="hour" or group=="weekday" or group=="session") and "key" or "value"
+    end
+    return query
+end
+local function draftFormula(terms)
+    local formula={query=draftQuery(terms[1])}
+    for i=2,#terms do
+        formula={op=terms[i].op,args={formula,{query=draftQuery(terms[i])}}}
+    end
+    return formula
+end
+local function componentDefinition(b, preview)
+    local Spec,P=ns.NexusSpec,ns.NexusParts
+    local out
+    if b.advanced then
+        out={view=b.view}
+        if b.view=="metric" then out.formula=draftFormula(b.terms)
+        else out.query=draftQuery(b.terms[1],b.group) end
+    elseif b.template then
+        out=Spec.export(b.template,lang())
+    else
+        return nil,{{code="view"}}
+    end
+    local title=b.name:GetText()
+    if preview and title=="" then title=b.template and Spec.titleOf(b.template,nil,lang()) or T(VIEW_NAMES[b.view]) end
+    out.id,out.title,out.dossier="own-component",title,Spec.FORMAT2
+    out.shape= P.shapeOf(b.item)
+    out.range,out.scope=Spec.copy(Spec.ITEM_RANGES[b.range]),b.scope or nil
+    local values={}
+    if b.advanced and b.view~="metric" and #b.terms>1 then
+        values[1]={formula=draftFormula(b.terms)}
+    end
+    for _,def in ipairs(b.values) do
+        values[#values+1]={formula=Spec.copy(def.formula),unit=def.unit}
+    end
+    local kind=b.view=="bar" and "bars" or b.view=="list" and "rows" or "metric"
+    if #values>0 then
+        out.parts={values={}}
+        for id,r in pairs(P.defaults(kind,290,154)) do
+            local e=P.toMille(r.x,r.y,r.w,r.h,290,214)
+            e.align=r.align
+            out.parts[id]=e
+        end
+        for i,v in ipairs(values) do
+            local x,y=(i-1)%3,math.floor((i-1)/3)
+            v.x,v.y,v.w,v.h,v.align=25+x*320,740+y*125,310,120,"CENTER"
+            out.parts.values[i]=v
+        end
+    end
+    local clean,errors=Spec.validate(out)
+    if not clean then return nil,errors end
+    return Spec.validate(Spec.exportItem(clean,b.item,lang()))
+end
+
 function S.OpenComponentBuilder()
     local Spec,Theme,C=ns.NexusSpec,ns.Theme,ns.NexusChrome
+    local Provider,Q=ns.NexusProvider,ns.NexusQuery
     local b=S.componentBuilder
     if not b then
-        b=dialog(T("LIB_CREATE"),490,260)
-        local function label(key,y)
-            local f=C.text(b,"small","muted")
-            f:SetPoint("TOPLEFT",14,y)
-            f:SetText(T(key))
+        b=dialog(T("LIB_CREATE"),750,440)
+        local function label(parent,key,x,y)
+            local f=C.text(parent,"small","muted")
+            f:SetPoint("TOPLEFT",x,y); f:SetText(T(key))
+            return f
         end
-        label("B_NAME",-38)
-        b.name=CreateFrame("EditBox",nil,b,Theme.BACKDROP_TEMPLATE)
-        Theme.ApplyBackdrop(b.name,"dark","border")
-        b.name:SetPoint("TOPLEFT",14,-55); b.name:SetPoint("RIGHT",-14,0); b.name:SetHeight(25)
-        b.name:SetFontObject("GameFontHighlightSmall")
-        b.name:SetTextInsets(8,8,0,0); b.name:SetAutoFocus(false); b.name:SetMaxLetters(Spec.MAX_TITLE)
-        b.name:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
-        b.name:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+        local function input(parent,x,y,w,limit)
+            local edit=CreateFrame("EditBox",nil,parent,Theme.BACKDROP_TEMPLATE)
+            Theme.ApplyBackdrop(edit,"dark","border")
+            edit:SetPoint("TOPLEFT",x,y); edit:SetSize(w,24)
+            edit:SetFontObject("GameFontHighlightSmall")
+            edit:SetTextInsets(8,8,0,0); edit:SetAutoFocus(false); edit:SetMaxLetters(limit)
+            edit:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+            edit:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+            return edit
+        end
+        local function dropdown(parent,x,y,w,choices)
+            local button=C.dropdown(parent,w,function(self) S.BoardPopup(self,choices(self)) end)
+            button:SetPoint("TOPLEFT",x,y)
+            return button
+        end
+        local function button(parent,key,x,y,w,action)
+            local frame=Theme.CreateButton(parent,T(key),w,23,"default",action)
+            frame:SetPoint("TOPLEFT",x,y)
+            return frame
+        end
+        local function term() return b.terms[b.termIndex] end
+        local function sourceName(source)
+            return Provider.sources[source].label[lang()=="de" and 1 or 2]
+        end
+        local function filterLabel(filter)
+            return filter[1].." "..filter[2].." "..tostring(filter[3])
+        end
+        local function changeMode(id)
+            if id=="import" then S.OpenImport(); return end
+            b.advanced=id=="advanced"
+            b:update()
+        end
+        b.tabs=C.seg(b,{{"simple",T("CREATE_SIMPLE")},{"advanced",T("CREATE_ADVANCED")},{"import",T("CREATE_IMPORT")}},changeMode)
+        b.tabs:SetPoint("TOPLEFT",14,-39)
+        label(b,"B_NAME",14,-73)
+        b.name=input(b,14,-88,402,Spec.MAX_TITLE)
+        b.name:SetScript("OnTextChanged",function() if rawget(b,"ready") then b:drawPreview() end end)
+        b.kind=dropdown(b,14,-122,104,function()
+            local entries={}
+            for _,kind in ipairs({"metric","list","bar"}) do
+                entries[#entries+1]={T(VIEW_NAMES[kind]),function()
+                    if b.view~=kind then
+                        b.view,b.template=kind,false
+                        b.item.parts=nil
+                    end
+                    b:update()
+                end}
+            end
+            return entries
+        end)
+        b.period=dropdown(b,124,-122,142,function()
+            local entries={}
+            for _,range in ipairs(BUILDER_RANGES) do
+                entries[#entries+1]={T(range[2]),function() b.range=range[1]; b:update() end}
+            end
+            return entries
+        end)
+        b.characters=dropdown(b,272,-122,144,function()
+            local entries={}
+            for _,scope in ipairs(BUILDER_SCOPES) do
+                entries[#entries+1]={T(scope[2]),function() b.scope=scope[1]; b:update() end}
+            end
+            return entries
+        end)
 
-        local function chooseTemplate(anchor,kind)
+        local simple=CreateFrame("Frame",nil,b)
+        simple:SetPoint("TOPLEFT",14,-159); simple:SetSize(402,215)
+        b.simple=simple
+        local function chooseTemplate(kind)
             local entries={}
             for _,def in ipairs(Spec.BUILTIN) do
                 local eligible=kind=="value" and def.view=="metric" or kind~="value" and def.view==b.view
@@ -856,98 +1035,276 @@ function S.OpenComponentBuilder()
                     local name=Spec.titleOf(def,nil,lang())
                     entries[#entries+1]={name,function()
                         if kind=="value" then
-                            if #b.values<ns.NexusParts.MAX_VALUES then b.values[#b.values+1]=def end
-                            b:updateValues()
+                            if #b.values<ns.NexusParts.MAX_VALUES-1 then b.values[#b.values+1]=def end
                         else
                             b.template=def
-                            anchor:SetLabel(name)
                             if b.name:GetText()=="" then b.name:SetText(name) end
                         end
+                        b:update()
                     end}
                 end
             end
-            S.BoardPopup(anchor,entries)
+            return entries
         end
-        label("CREATE_TEMPLATE",-91)
-        b.kind=C.dropdown(b,110,function(self)
+        label(simple,"CREATE_TEMPLATE",0,0)
+        b.source=dropdown(simple,0,-16,260,function() return chooseTemplate("base") end)
+        label(simple,"CREATE_VALUES",0,-60)
+        b.addValue=button(simple,"CREATE_ADD_VALUE",0,-78,105,function(self) S.BoardPopup(self,chooseTemplate("value")) end)
+        button(simple,"CREATE_CLEAR",111,-78,85,function()
+            b.values={}
+            if b.item.parts then b.item.parts.values={} end
+            b:update()
+        end)
+        b.valueText=C.text(simple,"small","text")
+        b.valueText:SetPoint("TOPLEFT",0,-112); b.valueText:SetPoint("RIGHT",0,0)
+        b.valueText:SetJustifyH("LEFT")
+        button(simple,"CREATE_ADVANCED",0,-158,116,function() changeMode("advanced") end)
+
+        local advanced=CreateFrame("Frame",nil,b)
+        advanced:SetPoint("TOPLEFT",14,-157); advanced:SetSize(402,224)
+        b.advancedPanel=advanced
+        b.term=dropdown(advanced,0,0,124,function()
             local entries={}
-            for _,kind in ipairs({"metric","list","bar"}) do
-                local name=T(VIEW_NAMES[kind])
-                entries[#entries+1]={name,function()
-                    b.view,b.template=kind,nil
-                    self:SetLabel(name)
-                    b.source:SetLabel(T("CREATE_TEMPLATE"))
+            for i,v in ipairs(b.terms) do
+                entries[#entries+1]={T("CREATE_TERM",i).." · "..sourceName(v.source),function()
+                    b.termIndex=i; b:update()
                 end}
             end
-            S.BoardPopup(self,entries)
+            return entries
         end)
-        b.kind:SetPoint("TOPLEFT",14,-109)
-        b.source=C.dropdown(b,195,function(self) chooseTemplate(self,"base") end)
-        b.source:SetPoint("LEFT",b.kind,"RIGHT",8,0)
-        b.shape=C.dropdown(b,132,function(self)
+        b.addTerm=button(advanced,"CREATE_TERMS_ADD",130,0,104,function()
+            if #b.terms>=8 then return end
+            b.terms[#b.terms+1]=operand()
+            b.termIndex=#b.terms
+            b:update()
+        end)
+        b.removeTerm=button(advanced,"CREATE_REMOVE",240,0,82,function()
+            if b.termIndex<=1 then return end
+            table.remove(b.terms,b.termIndex)
+            b.termIndex=math.min(b.termIndex,#b.terms)
+            b:update()
+        end)
+        b.operation=dropdown(advanced,328,0,74,function()
             local entries={}
-            for _,shape in ipairs(ns.NexusParts.SHAPES) do
-                entries[#entries+1]={T("SHAPE_"..shape),function() b.shapeId=shape; self:SetLabel(T("SHAPE_"..shape)) end}
+            for _,op in ipairs(OPERATORS) do
+                entries[#entries+1]={op[2],function() term().op=op[1]; b:update() end}
             end
-            S.BoardPopup(self,entries)
+            return entries
         end)
-        b.shape:SetPoint("LEFT",b.source,"RIGHT",8,0)
+        label(advanced,"CREATE_SOURCE",0,-30)
+        b.dataSource=dropdown(advanced,0,-45,100,function()
+            local entries={}
+            for _,source in ipairs(sortedKeys(Provider.sources)) do
+                entries[#entries+1]={sourceName(source),function()
+                    local op=term().op
+                    b.terms[b.termIndex]=operand(source)
+                    term().op=op
+                    if b.termIndex==1 then b.group="day" end
+                    b.filterField=nil
+                    b:update()
+                end}
+            end
+            return entries
+        end)
+        label(advanced,"CREATE_AGG",105,-30)
+        b.agg=dropdown(advanced,105,-45,82,function()
+            local entries,t={},term()
+            for _,agg in ipairs(AGGREGATIONS) do
+                local query={source=t.source,measure={agg=agg}}
+                local possible=Q.checkQuery(query)
+                if not possible then
+                    for _,field in ipairs(sortedKeys(Provider.sources[t.source].fields)) do
+                        query.measure.field=field
+                        if Q.checkQuery(query) then possible=true; break end
+                    end
+                end
+                if possible then
+                    entries[#entries+1]={agg,function()
+                        t.agg,t.field=agg,query.measure.field
+                        b:update()
+                    end}
+                end
+            end
+            return entries
+        end)
+        label(advanced,"CREATE_FIELD",192,-30)
+        b.measureField=dropdown(advanced,192,-45,105,function()
+            local entries,t={},term()
+            for _,field in ipairs(sortedKeys(Provider.sources[t.source].fields)) do
+                if Q.checkQuery({source=t.source,measure={agg=t.agg,field=field}}) then
+                    entries[#entries+1]={field,function() t.field=field; b:update() end}
+                end
+            end
+            return entries
+        end)
+        label(advanced,"CREATE_GROUP",302,-30)
+        b.groupPick=dropdown(advanced,302,-45,100,function()
+            local entries={}
+            local available=sortedKeys(Provider.sources[b.terms[1].source].fields)
+            for _,key in ipairs(TIME_GROUPS) do available[#available+1]=key end
+            for _,key in ipairs(available) do
+                if Q.checkQuery(draftQuery(b.terms[1],key)) then
+                    entries[#entries+1]={key,function() b.group=key; b:update() end}
+                end
+            end
+            return entries
+        end)
+        label(advanced,"CREATE_FILTER",0,-80)
+        b.filterFieldPick=dropdown(advanced,0,-96,120,function()
+            local entries={}
+            for _,key in ipairs(sortedKeys(Provider.sources[term().source].fields)) do
+                entries[#entries+1]={key,function() b.filterField=key; b:update() end}
+            end
+            return entries
+        end)
+        b.filterOpPick=dropdown(advanced,126,-96,74,function()
+            local entries={}
+            for _,op in ipairs(FILTER_OPS) do
+                entries[#entries+1]={op[2],function() b.filterOp=op[1]; b.filterOpPick:SetLabel(op[2]) end}
+            end
+            return entries
+        end)
+        b.filterValue=input(advanced,206,-96,122,80)
+        b.addFilter=button(advanced,"CREATE_FILTER_ADD",334,-96,68,function()
+            local t=term()
+            local field=Provider.sources[t.source].fields[b.filterField]
+            if not field or #t.filters>=16 then return end
+            local raw=b.filterValue:GetText()
+            local value=raw
+            if field[1]=="int" or field[1]=="number" then value=tonumber(raw)
+            elseif field[1]=="bool" then
+                if raw=="true" then value=true elseif raw=="false" then value=false else value=nil end
+            end
+            if value==nil or raw=="" or raw:find("%c") or raw:find("|",1,true) then
+                b.message:SetText(T("CREATE_FILTER_BAD")); return
+            end
+            t.filters[#t.filters+1]={b.filterField,b.filterOp,value}
+            b.filterValue:SetText("")
+            b:update()
+        end)
+        b.removeFilter=dropdown(advanced,0,-131,402,function()
+            local entries={}
+            for i,filter in ipairs(term().filters) do
+                entries[#entries+1]={T("CREATE_REMOVE").." · "..filterLabel(filter),function()
+                    table.remove(term().filters,i); b:update()
+                end}
+            end
+            return entries
+        end)
 
-        label("CREATE_VALUES",-145)
-        b.valueText=C.text(b,"small","text")
-        b.valueText:SetPoint("TOPLEFT",14,-163); b.valueText:SetPoint("RIGHT",-190,0)
-        b.valueText:SetJustifyH("LEFT")
-        b.addValue=Theme.CreateButton(b,T("CREATE_ADD_VALUE"),96,22,"default",function(self) chooseTemplate(self,"value") end)
-        b.addValue:SetPoint("TOPRIGHT",-82,-151)
-        local clear=Theme.CreateButton(b,T("CREATE_CLEAR"),62,22,"ghost",function() b.values={}; b:updateValues() end)
-        clear:SetPoint("LEFT",b.addValue,"RIGHT",6,0)
-        function b:updateValues()
+        label(b,"CREATE_PREVIEW",433,-73)
+        local surface=Theme.CreatePanel(b,"dark","border")
+        surface:SetPoint("TOPLEFT",433,-91); surface:SetSize(303,234)
+        b.previewCards={}
+        b.context={content=surface,noPartBar=true,editing=true,redraw=function() b:drawPreview() end}
+        button(b,"PARTS_TEXT",433,-335,70,function() S.AddPartLabel(b.context.partCard) end)
+        button(b,"PARTS_ARROW",506,-335,71,function()
+            local card=b.context.partCard
+            if not card then return end
+            if ns.NexusParts.addArrow(card.item,card.kind,card.anchor.w,card.anchor.h,card.def) then b:drawPreview() end
+        end)
+        button(b,"PARTS_ELEMENTS",580,-335,77,function(self) S.OpenPartElements(b.context.partCard,self) end)
+        button(b,"PARTS_SHAPE",660,-335,75,function(self) S.OpenPartShapes(b.context.partCard,self) end)
+        b.message=C.text(b,"small","muted")
+        b.message:SetPoint("BOTTOMLEFT",14,47); b.message:SetPoint("RIGHT",-14,0); b.message:SetJustifyH("LEFT")
+        function b:drawPreview()
+            local def,errors=componentDefinition(self,true)
+            local previous=self.context.partCard
+            local shown=def
+            if not shown then
+                shown={id="preview",title=self.name:GetText(),view=self.view}
+                self.message:SetText(self.name:GetText()=="" and T("B_NAME") or S.errorText(errors[1]))
+            else
+                self.message:SetText("")
+            end
+            local kind=shown.view=="bar" and "bars" or shown.view=="list" and "rows" or "metric"
+            local card=self.previewCards[kind]
+            if not card then
+                card=newCard(surface,kind)
+                card.anchor={x=6,y=8,w=290,h=214}
+                card:SetPoint("TOPLEFT",surface,"TOPLEFT",6,-8)
+                card:SetSize(290,214)
+                card.onPartChanged=function() self:drawPreview() end
+                card:SetScript("OnMouseUp",nil)
+                self.previewCards[kind]=card
+            end
+            if previous and previous~=card then
+                previous:Hide()
+            end
+            self.context.partCard=card
+            card.item,card.def=self.item,shown
+            card.title:SetText(shown.title)
+            card.meta:SetText(T(VIEW_NAMES[self.view]))
+            S.AdaptCard(card,290,214)
+            if def then fillCard(card,workspaceSettings())
+            elseif card.kind=="metric" then card.value:SetText("–") end
+            S.LayoutPartEditor(self.context,card)
+            card:Show()
+        end
+        function b:update()
+            self.tabs:SetValue(self.advanced and "advanced" or "simple")
+            if self.advanced then self.advancedPanel:Show(); self.simple:Hide()
+            else self.advancedPanel:Hide(); self.simple:Show() end
+            self.kind:SetLabel(T(VIEW_NAMES[self.view]))
+            self.source:SetLabel(self.template and Spec.titleOf(self.template,nil,lang()) or T("CREATE_TEMPLATE"))
+            for _,v in ipairs(BUILDER_RANGES) do if v[1]==self.range then self.period:SetLabel(T(v[2])) end end
+            for _,v in ipairs(BUILDER_SCOPES) do if v[1]==self.scope then self.characters:SetLabel(T(v[2])) end end
             local names={}
             for i,def in ipairs(self.values) do names[i]=Spec.titleOf(def,nil,lang()) end
             self.valueText:SetText(table.concat(names," · "))
-            self.addValue:SetEnabled(#names<ns.NexusParts.MAX_VALUES)
+            self.addValue:SetEnabled(#names<ns.NexusParts.MAX_VALUES-1)
+            local active=term()
+            self.term:SetLabel(T("CREATE_TERM",self.termIndex))
+            self.addTerm:SetEnabled(#self.terms<8)
+            self.removeTerm:SetEnabled(self.termIndex>1)
+            self.dataSource:SetLabel(sourceName(active.source))
+            self.agg:SetLabel(active.agg)
+            self.measureField:SetEnabled(active.agg~="count" and active.source~="activity")
+            self.measureField:SetLabel(active.field or "–")
+            self.groupPick:SetLabel(self.group)
+            self.groupPick:SetEnabled(self.view~="metric")
+            self.operation:SetEnabled(self.termIndex>1)
+            for _,v in ipairs(OPERATORS) do if v[1]==active.op then self.operation:SetLabel(v[2]) end end
+            local fields=Provider.sources[active.source].fields
+            if not fields[self.filterField] then self.filterField=sortedKeys(fields)[1] end
+            self.filterFieldPick:SetLabel(self.filterField or "–")
+            self.addFilter:SetEnabled(self.filterField~=nil and #active.filters<16)
+            self.removeFilter:SetEnabled(#active.filters>0)
+            local summary={}
+            for i,filter in ipairs(active.filters) do summary[i]=filterLabel(filter) end
+            self.removeFilter:SetLabel(#summary>0 and table.concat(summary," · ") or T("CREATE_FILTER"))
+            self:drawPreview()
         end
-
-        b.message=C.text(b,"small","muted")
-        b.message:SetPoint("TOPLEFT",14,-202); b.message:SetPoint("RIGHT",-14,0)
-        b.save=Theme.CreateButton(b,T("B_SAVE"),132,24,"primary",function()
-            if not b.template then b.message:SetText(T("CREATE_TEMPLATE")); return end
-            local out=Spec.export(b.template,lang())
-            out.id,out.title,out.dossier,out.shape="own-component",b.name:GetText(),Spec.FORMAT2,b.shapeId
-            local count=#b.values
-            if count>0 then
-                local kind=out.view=="bar" and "bars" or out.view=="list" and "rows" or "metric"
-                local P=ns.NexusParts
-                out.parts={values={}}
-                for id,r in pairs(P.defaults(kind,320,150)) do
-                    local e=P.toMille(r.x,r.y,r.w,r.h,320,205)
-                    e.align=r.align
-                    out.parts[id]=e
-                end
-                for i,def in ipairs(b.values) do
-                    local col,row=(i-1)%3,math.floor((i-1)/3)
-                    out.parts.values[i]={x=25+col*320,y=740+row*125,w=310,h=120,
-                        formula=Spec.copy(def.formula),unit=def.unit,align="CENTER"}
-                end
-            end
-            local id,errors=Spec.store(out,"own")
-            if not id then b.message:SetText(errors and S.errorText(errors[1]) or T("CREATE_BAD")); return end
-            local index=Spec.addItem(workspaceSettings(),id)
+        local function save(place)
+            local out,errors=componentDefinition(b)
+            if not out then b.message:SetText(S.errorText(errors[1])); return end
+            local id,storeErrors=Spec.store(out,"own")
+            if not id then b.message:SetText(S.errorText(storeErrors[1])); return end
+            if place then Spec.addItem(workspaceSettings(),id) end
             b:Hide()
             showOwnComponent(id)
-            if index then
-                local card=S.views.workspace.cards[index]
-                if card then S.EditParts(card) end
-            end
-        end)
+        end
+        b.saveOnly=Theme.CreateButton(b,T("CREATE_ONLY"),170,24,"default",function() save(false) end)
+        b.save=Theme.CreateButton(b,T("CREATE_PLACE"),155,24,"primary",function() save(true) end)
         b.save:SetPoint("BOTTOMRIGHT",-14,12)
+        b.saveOnly:SetPoint("RIGHT",b.save,"LEFT",-8,0)
+        b:SetScript("OnHide",function() S.CancelBoardDrag(b.context) end)
+        local elapsed=0
+        b:SetScript("OnUpdate",function(_,dt)
+            elapsed=elapsed+dt
+            if elapsed>=2 and not rawget(b.context,"drag") then elapsed=0; b:drawPreview() end
+        end)
         S.componentBuilder=b
     end
-    local def=Spec.get("kills")
-    b.view,b.template,b.shapeId,b.values="metric",def,"rect",{}
-    b.kind:SetLabel(T("V_METRIC")); b.source:SetLabel(Spec.titleOf(def,nil,lang())); b.shape:SetLabel(T("SHAPE_rect"))
-    b.name:SetText(""); b.message:SetText(""); b:updateValues()
-    b:Show()
+    b.ready=false
+    b.item,b.view,b.template,b.values={},"metric",Spec.get("kills"),{}
+    b.range,b.scope,b.advanced,b.terms,b.termIndex,b.group=false,false,false,{operand()},1,"day"
+    b.filterField,b.filterOp=nil,"eq"
+    b.filterOpPick:SetLabel("="); b.filterValue:SetText("")
+    b.name:SetText(""); b.message:SetText("")
+    b.ready=true
+    b:update()
+    S.ShowWindowChild(b)
     return b
 end
 
@@ -1004,7 +1361,10 @@ function S.ToggleLibrary(force)
         lib.share=Theme.CreateButton(foot,T("LIB_SHARE"),111,22,"default",function() S.ExportWorkspaceLayout() end)
         lib.share:SetPoint("LEFT",lib.package,"RIGHT",6,0)
         lib.spec=Theme.CreateButton(foot,T("LIB_SPEC"),228,20,"ghost",function()
-            if ns.UI.ExportFrame and ns.UI.ExportFrame.ShowText then ns.UI.ExportFrame:ShowText(Spec.describe(lang()),T("LIB_SPEC_TITLE")) end
+            if ns.UI.ExportFrame and ns.UI.ExportFrame.ShowText then
+                S.CloseWindowChildren()
+                ns.UI.ExportFrame:ShowText(Spec.describe(lang()),T("LIB_SPEC_TITLE"))
+            end
         end)
         lib.spec:SetPoint("TOPLEFT",10,-96)
         local scroll=CreateFrame("ScrollFrame",nil,lib,"UIPanelScrollFrameTemplate")
@@ -1171,7 +1531,7 @@ function S.OpenImport()
         d.save:Disable()
         S.importDialog=d
     end
-    d:Show()
+    S.ShowWindowChild(d)
     d.edit:SetFocus()
     return d
 end

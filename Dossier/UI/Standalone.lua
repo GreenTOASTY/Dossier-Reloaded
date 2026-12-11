@@ -135,6 +135,7 @@ local function renamePopup(ws,index)
 end
 
 local function tabMenu(tab,ws,index)
+    S.CloseWindowChildren()
     local menu=S.header.workspaceMenu
     if not menu then
         local Theme=ns.Theme
@@ -173,7 +174,6 @@ local function tabMenu(tab,ws,index)
                 OnAccept=function() if S.removeWorkspace(w.id) then S.RefreshTabs(); S.Select("workspace") end end}
             StaticPopup_Show("DOSSIER_NEXUS_DELETE")
         end)
-        option("CANCEL",function() end)
         S.header:HookScript("OnHide",function() menu:Hide() end)
         S.header.workspaceMenu=menu
     end
@@ -182,7 +182,7 @@ local function tabMenu(tab,ws,index)
     menu.remove:SetEnabled(#S.nexus().workspaces>1)
     menu:ClearAllPoints()
     menu:SetPoint("TOPLEFT",tab,"BOTTOMLEFT",0,0)
-    menu:Show()
+    S.ShowPopup(menu)
 end
 
 local function header(frame)
@@ -407,6 +407,7 @@ end
 
 function S.Select(id)
     if not S.frame then build() end
+    S.CloseWindowChildren()
     local page=S.pages[id] or S.pages[S.NAV_ORDER[1]] or S.pages[S.order[1]]
     id=page.id
     S.active=id
@@ -432,7 +433,9 @@ function S.Show(id)
     S.frame:Show()
     S.Select(id or S.active or "workspace")
 end
-function S.Hide() if S.frame then S.frame:Hide() end end
+function S.Hide()
+    if S.frame then S.CloseWindowChildren(); S.frame:Hide() end
+end
 function S.IsShown() return S.frame~=nil and S.frame:IsShown() end
 function S.Toggle()
     if S.IsShown() then S.Hide() else S.Show() end
@@ -441,8 +444,42 @@ end
 -- Menus, dialogs and the library are made once and hang on the window; the new window needs new ones
 -- (otherwise they would open on the hidden old window and stay invisible).
 S.WINDOW_CHILDREN={"boardMenu","noteEditor","itemMenu","importDialog","exportDialog","libraryPanel","builder","componentBuilder"}
+function S.ClosePopup()
+    if S.activePopup then
+        S.activePopup:Hide()
+        S.activePopup=nil
+    end
+end
+function S.ShowPopup(menu)
+    if S.activePopup~=menu then S.ClosePopup() end
+    S.activePopup=menu
+    if not S.popupWatcher then
+        local watcher=CreateFrame("Frame",nil,UIParent)
+        watcher:RegisterEvent("GLOBAL_MOUSE_DOWN")
+        watcher:SetScript("OnEvent",function()
+            local frame=S.activePopup
+            if frame and frame:IsShown() and frame.IsMouseOver and not frame:IsMouseOver() then
+                S.ClosePopup()
+            end
+        end)
+        S.popupWatcher=watcher
+    end
+    menu:Show()
+end
+function S.CloseWindowChildren(except)
+    S.ClosePopup()
+    for _,key in ipairs(S.WINDOW_CHILDREN) do
+        local frame=S[key]
+        if key~="libraryPanel" and frame and frame~=except then frame:Hide() end
+    end
+end
+function S.ShowWindowChild(frame)
+    S.CloseWindowChildren(frame)
+    frame:Show()
+end
 function S.Rebuild()
     local active=S.active
+    S.ClosePopup()
     if S.frame then S.SavePosition(); S.frame:Hide() end
     for _,key in ipairs(S.WINDOW_CHILDREN) do
         local f=rawget(S,key)

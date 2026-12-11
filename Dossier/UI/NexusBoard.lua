@@ -121,7 +121,7 @@ local function popup(anchor,entries)
     else
         m:SetPoint("TOPLEFT",anchor,"BOTTOMLEFT",0,-2)
     end
-    m:Show()
+    S.ShowPopup(m)
     m.entries=entries
     return m
 end
@@ -247,15 +247,16 @@ local function finishDrag(view,cancel)
     if not d then return end
     if not cancel and d.moved then d:update() end
     view.drag=nil
-    view.preview:Hide()
+    if rawget(view,"preview") then view.preview:Hide() end
     if rawget(view,"hudPreview") then view.hudPreview:Hide() end
     view.content:SetScript("OnUpdate",nil)
+    local redraw=rawget(view,"redraw") or refresh
     if cancel or not d.commit then
-        if d.moved then refresh() end
+        if d.moved then redraw() end
         return
     end
     d.commit()
-    refresh()
+    redraw()
 end
 local function startDrag(view,update,allowInView)
     if (not view.editing and not allowInView) or type(GetCursorPosition)~="function" then return end
@@ -403,16 +404,20 @@ local function editOverlay(view,card)
         local mode=L().page(ws()).layout
         local a=card.anchor
         startDrag(view,function(dx,dy)
-            local w,h=math.max(40,a.w+dx),math.max(24,a.h-0+dy)
-            card:SetSize(w,h)
+            local w,h=math.max(1,a.w+dx),math.max(1,a.h+dy)
             if mode=="grid" then
-                local gw=math.floor((w+L().GAP)/(view.cell+L().GAP)+0.5)
-                local gh=math.floor((h+L().GAP)/(L().ROW+L().GAP)+0.5)
                 local pos=items()[card.index].pos
-                local px,py,pw,ph=L().rect({x=pos.x,y=pos.y,w=math.max(1,gw),h=math.max(1,gh)},view.cell)
+                local gw=math.max(1,math.min(L().COLS-pos.x,math.floor((w+L().GAP)/(view.cell+L().GAP)+0.5)))
+                local gh=math.max(1,math.min(120,math.floor((h+L().GAP)/(L().ROW+L().GAP)+0.5)))
+                local px,py,pw,ph=L().rect({x=pos.x,y=pos.y,w=gw,h=gh},view.cell)
+                card:SetSize(pw,ph)
+                S.DrawCardForSize(card,pw,ph,ws())
                 place(view.preview,view.content,px,py,pw,ph); view.preview:Show()
                 return function() L().resize(items(),card.index,gw,gh,kindOf(items()[card.index])) end
             end
+            w,h=math.max(40,w),math.max(24,h)
+            card:SetSize(w,h)
+            S.DrawCardForSize(card,w,h,ws())
             return function() L().resizeFree(items(),card.index,w,h) end
         end)
     end)
@@ -687,7 +692,7 @@ function S.OpenNoteEditor(index)
     d.edit:SetText(n.text or "")
     d.status:SetText("")
     S.RefreshNoteEditor()
-    d:Show()
+    S.ShowWindowChild(d)
     return d
 end
 function S.RefreshNoteEditor()
@@ -802,10 +807,15 @@ end
 -- corner to resize, right-click aligns, hides, renames or deletes; a bar below the card adds texts,
 -- shows hidden elements, picks the shape and fixes everything ("Fertig"). Data: Nexus/Parts.lua.
 local function P() return ns.NexusParts end
-local function cardItem(card) return ns.NexusSpec.items(ws())[card.index] end
+local function cardItem(card) return card.item end
+local function changed(card)
+    local redraw=rawget(card,"onPartChanged") or refresh
+    redraw()
+end
 local function partIds(card)
     local ids={}
     for _,id in ipairs(P().KINDS[card.kind] or P().KINDS.metric) do ids[#ids+1]=id end
+    ids[#ids+1]="menu"
     local item=cardItem(card)
     local a=card.anchor
     local parts=P().resolve(item,card.kind,a.w,a.h,rawget(card,"def"))
@@ -851,7 +861,9 @@ local function partFrame(view,card,n)
             local x=math.max(0,math.min(a.w-r.w,r.x+dx))
             local y=math.max(0,math.min(a.h-r.h,r.y+dy))
             f:ClearAllPoints(); f:SetPoint("TOPLEFT",card,"TOPLEFT",x,-y)
-            return function() commit(x,y,r.w,r.h) end
+            local apply=function() commit(x,y,r.w,r.h) end
+            if rawget(card,"onPartChanged") then apply(); S.AdaptCard(card,a.w,a.h) end
+            return apply
         end)
     end)
     f:SetScript("OnMouseUp",function(_,button)
@@ -867,7 +879,9 @@ local function partFrame(view,card,n)
             local w=math.max(1,math.min(a.w-r.x,r.w+dx))
             local h=math.max(1,math.min(a.h-r.y,r.h+dy))
             f:SetSize(w,h)
-            return function() commit(r.x,r.y,w,h) end
+            local apply=function() commit(r.x,r.y,w,h) end
+            if rawget(card,"onPartChanged") then apply(); S.AdaptCard(card,a.w,a.h) end
+            return apply
         end)
     end)
     f.grip:SetScript("OnMouseUp",function() if view.drag and view.drag.finish then view.drag.finish() end end)
@@ -920,6 +934,7 @@ function S.LayoutPartEditor(view,card)
         else f:Hide() end
     end
     for n=#ids+1,#(rawget(card,"partFrames") or {}) do card.partFrames[n]:Hide() end
+    if rawget(view,"noPartBar") then return end
     local bar=partBar(view)
     local a=card.anchor
     local left=math.max(0,math.min(a.x,view.content:GetWidth()-bar:GetWidth()))
@@ -935,32 +950,31 @@ function S.EditParts(card)
     return card
 end
 local function cardSize(card) local a=card.anchor; return a.w,a.h end
-local function changed() refresh() end
 function S.OpenPartMenu(card,id,anchor)
     local item=cardItem(card)
     local w,h=cardSize(card)
     local def=rawget(card,"def")
+    if id=="menu" then return end
     local arrow=P().arrowIndex(id)
     local entries={}
     for _,al in ipairs({{"PARTS_LEFT","LEFT"},{"PARTS_CENTER","CENTER"},{"PARTS_RIGHT","RIGHT"}}) do
-        if not arrow and id~="chart" and id~="axis" then entries[#entries+1]={T(al[1]),function() P().setAlign(item,card.kind,w,h,id,al[2],def); changed() end} end
+        if not arrow and id~="chart" and id~="axis" then entries[#entries+1]={T(al[1]),function() P().setAlign(item,card.kind,w,h,id,al[2],def); changed(card) end} end
     end
     if arrow then
         P().ensure(item,card.kind,w,h,def)
         for _,direction in ipairs(P().DIRECTIONS) do
-            entries[#entries+1]={T("ARROW_"..direction),function() P().setArrow(item,arrow,direction); changed() end}
+            entries[#entries+1]={T("ARROW_"..direction),function() P().setArrow(item,arrow,direction); changed(card) end}
         end
-        entries[#entries+1]={T("PARTS_DELETE"),function() P().removeArrow(item,arrow); changed() end}
+        entries[#entries+1]={T("PARTS_DELETE"),function() P().removeArrow(item,arrow); changed(card) end}
     elseif type(id)=="number" then
         P().ensure(item,card.kind,w,h,def)
         entries[#entries+1]={T("PARTS_RENAME"),function()
-            ask("DOSSIER_NEXUS_PART",T("PARTS_ASK"),item.parts.labels[id].text,function(text) P().setLabel(item,id,text); changed() end,P().MAX_LABEL_TEXT)
+            ask("DOSSIER_NEXUS_PART",T("PARTS_ASK"),item.parts.labels[id].text,function(text) P().setLabel(item,id,text); changed(card) end,P().MAX_LABEL_TEXT)
         end}
-        entries[#entries+1]={T("PARTS_DELETE"),function() P().removeLabel(item,id); changed() end}
+        entries[#entries+1]={T("PARTS_DELETE"),function() P().removeLabel(item,id); changed(card) end}
     else
-        entries[#entries+1]={T("PARTS_HIDE"),function() P().setHidden(item,card.kind,w,h,id,true,def); changed() end}
+        entries[#entries+1]={T("PARTS_HIDE"),function() P().setHidden(item,card.kind,w,h,id,true,def); changed(card) end}
     end
-    entries[#entries+1]={T("CANCEL"),function() end}
     return popup(anchor or card,entries)
 end
 function S.OpenPartElements(card,anchor)
@@ -973,10 +987,9 @@ function S.OpenPartElements(card,anchor)
     for _,id in ipairs(P().hidden(item)) do
         local v=P().valueIndex(id)
         local name=v and T("PART_EXTRA",v) or T("PART_"..id)
-        entries[#entries+1]={T("PARTS_SHOW",name),function() P().setHidden(item,card.kind,w,h,id,false,def); changed() end}
+        entries[#entries+1]={T("PARTS_SHOW",name),function() P().setHidden(item,card.kind,w,h,id,false,def); changed(card) end}
     end
-    entries[#entries+1]={T("PARTS_RESET"),function() P().reset(item); changed() end}
-    entries[#entries+1]={T("CANCEL"),function() end}
+    entries[#entries+1]={T("PARTS_RESET"),function() P().reset(item); changed(card) end}
     return popup(anchor or card,entries)
 end
 function S.OpenPartShapes(card,anchor)
@@ -984,7 +997,7 @@ function S.OpenPartShapes(card,anchor)
     local item=cardItem(card)
     local entries={}
     for _,shape in ipairs(P().SHAPES) do
-        entries[#entries+1]={(P().shapeOf(item,rawget(card,"def"))==shape and "» " or "   ")..T("SHAPE_"..shape),function() P().setShape(item,shape); changed() end}
+        entries[#entries+1]={(P().shapeOf(item,rawget(card,"def"))==shape and "» " or "   ")..T("SHAPE_"..shape),function() P().setShape(item,shape); changed(card) end}
     end
     return popup(anchor or card,entries)
 end
@@ -993,8 +1006,8 @@ function S.AddPartLabel(card,text)
     local item=cardItem(card)
     local w,h=cardSize(card)
     local def=rawget(card,"def")
-    if text then local i=P().addLabel(item,card.kind,w,h,text,def); changed(); return i end
-    ask("DOSSIER_NEXUS_PART",T("PARTS_ASK"),"",function(value) P().addLabel(item,card.kind,w,h,value,def); changed() end,P().MAX_LABEL_TEXT)
+    if text then local i=P().addLabel(item,card.kind,w,h,text,def); changed(card); return i end
+    ask("DOSSIER_NEXUS_PART",T("PARTS_ASK"),"",function(value) P().addLabel(item,card.kind,w,h,value,def); changed(card) end,P().MAX_LABEL_TEXT)
 end
 
 -- Workspace sharing (workspace/2, imports workspace/1) -----------------------------------------------------------------------

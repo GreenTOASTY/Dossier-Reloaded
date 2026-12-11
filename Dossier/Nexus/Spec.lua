@@ -21,7 +21,7 @@ S.UNITS={count=true,number=true,ratio=true,copper=true,["copper/h"]=true,["coppe
 S.LABELS={cause=true}
 local KEYS={dossier=true,id=true,title=true,view=true,formula=true,defs=true,query=true,unit=true,
     caption=true,range=true,labels=true,description=true,style=true}
-local KEYS2={parts=true,shape=true}
+local KEYS2={parts=true,shape=true,scope=true}
 local STYLE={accent=true}
 
 local function plain(v,max)
@@ -113,6 +113,7 @@ function S.validate(def)
     end
     local parts,shape
     if v2 then
+        if def.scope~=nil and def.scope~="character" and def.scope~="all" then err("scope",tostring(def.scope)) end
         local Pt=ns.NexusParts
         if def.shape~=nil then
             shape=Pt.validShape(def.shape)
@@ -121,10 +122,10 @@ function S.validate(def)
         if def.parts~=nil then
             if type(def.parts)~="table" then err("parts") else
                 for k in pairs(def.parts) do
-                    if not (k=="title" or k=="meta" or k=="value" or k=="chart" or k=="axis" or k=="caption" or k=="labels" or k=="values" or k=="arrows") then err("parts",tostring(k)) end
+                    if not (k=="title" or k=="meta" or k=="value" or k=="chart" or k=="axis" or k=="caption" or k=="menu" or k=="labels" or k=="values" or k=="arrows") then err("parts",tostring(k)) end
                 end
                 parts=Pt.validate(def.parts)
-                for _,key in ipairs({"title","meta","value","chart","axis","caption"}) do
+                for _,key in ipairs({"title","meta","value","chart","axis","caption","menu"}) do
                     if def.parts[key]~=nil and not parts[key] then err("parts",key) end
                 end
                 for _,key in ipairs({"labels","arrows"}) do
@@ -292,9 +293,10 @@ function S.exportItem(def,item,lang)
     local out=S.export(def,lang)
     if item.title then out.title=item.title end
     if item.range then out.range=copy(S.ITEM_RANGES[item.range]) end
-    if item.shape or item.parts then
+    if item.shape or item.parts or out.dossier==S.FORMAT2 then
         out.dossier=S.FORMAT2
         out.shape=item.shape or out.shape
+        out.scope=item.scope or out.scope
         if item.parts then
             local parts=ns.NexusParts.validate(item.parts)
             parts.values={}
@@ -371,7 +373,8 @@ function S.describe(lang)
     add(' "range":RANGE (optional, fixed period; otherwise the workspace period), "caption":"<max 200>", "description":"<max 200>", "style":{"accent":"#rrggbb"}}')
     add("## component/2")
     add('Same fields as component/1, plus optional "shape": "rect", "round", "diamond", "triangle", "none".')
-    add('Optional "parts": title, meta, value (metric), chart (list/bar), axis (bar), caption; each uses RECT.')
+    add('Optional "scope": "character" or "all". If absent the instance uses the workspace character filter.')
+    add('Optional "parts": title, meta, value (metric), chart (list/bar), axis (bar), caption, menu; each uses RECT.')
     add('RECT = {"x":0,"y":0,"w":1000,"h":1000,"align":"LEFT/CENTER/RIGHT","hide":false}.')
     add('Coordinates are per mille of the block; origin top left. x/y/w/h are required. Omitted built-in parts use the default layout.')
     add('parts.labels: up to '..ns.NexusParts.MAX_LABELS..' RECTs with "text" (max '..ns.NexusParts.MAX_LABEL_TEXT..' bytes) and optional "color":"#rrggbb".')

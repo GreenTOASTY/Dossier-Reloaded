@@ -75,6 +75,7 @@ function P.defaults(kind,w,h)
             put("caption",10,h-21,w-20,13,"LEFT")
         end
     end
+    put("menu",math.max(0,w-25),math.min(4,math.max(0,h-12)),math.min(22,w),math.min(17,h))
     return list
 end
 
@@ -103,7 +104,15 @@ function P.resolve(item,kind,w,h,def)
         for id,r in pairs(P.defaults(kind,w,h)) do out[id]={x=r.x,y=r.y,w=r.w,h=r.h,align=r.align} end
         return out,false
     end
-    local defaults=not (item and item.parts) and P.defaults(kind,w,h) or {}
+    local defaultLayout=P.defaults(kind,w,h)
+    local defaults=not (item and item.parts) and defaultLayout or {}
+    local menu=stored.menu
+    if menu then
+        local x,y,mw,mh=P.toPixels(menu,w,h)
+        out.menu={x=x,y=y,w=mw,h=mh}
+    else
+        out.menu=defaultLayout.menu
+    end
     for _,id in ipairs(P.KINDS[kind] or P.KINDS.metric) do
         local r=stored[id]
         if type(r)=="table" then
@@ -141,6 +150,10 @@ function P.ensure(item,kind,w,h,def)
     if type(item.parts)=="table" then
         local parts=item.parts
         parts.labels=parts.labels or {}
+        if not parts.menu then
+            local r=P.defaults(kind,w,h).menu
+            parts.menu=rectCopy(dp and dp.menu) or P.toMille(r.x,r.y,r.w,r.h,w,h)
+        end
         if dp and dp.values then
             parts.values=parts.values or {}
             for i,v in ipairs(dp.values) do
@@ -164,6 +177,8 @@ function P.ensure(item,kind,w,h,def)
         for i,a in ipairs(dp.arrows or {}) do parts.arrows[i]=rectCopy(a) end
     end
     local defaults=P.defaults(kind,w,h)
+    local menu=defaults.menu
+    parts.menu=rectCopy(dp and dp.menu) or P.toMille(menu.x,menu.y,menu.w,menu.h,w,h)
     for _,id in ipairs(P.KINDS[kind] or P.KINDS.metric) do
         local r=defaults[id]
         if dp and dp[id] then
@@ -298,7 +313,7 @@ end
 function P.validate(parts)
     if type(parts)~="table" then return nil end
     local out={labels={}}
-    for _,id in ipairs({"title","meta","value","chart","axis","caption"}) do out[id]=rect(parts[id]) end
+    for _,id in ipairs({"title","meta","value","chart","axis","caption","menu"}) do out[id]=rect(parts[id]) end
     if type(parts.values)=="table" then
         out.values={}
         for i=1,math.min(#parts.values,P.MAX_VALUES) do out.values[i]=rect(parts.values[i]) or {x=0,y=0,w=1000,h=1000,hide=true} end

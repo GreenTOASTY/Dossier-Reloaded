@@ -135,7 +135,7 @@ local function dialog()
 end
 function S.ShowCompanionDialog()
     local d=dialog()
-    d:Show()
+    S.ShowWindowChild(d)
     d.queued=false
     d.queue:SetLabel(T("DLG_QUEUE_RELOAD"))
     d.status:SetText(T("DLG_RELOAD_HINT"))
