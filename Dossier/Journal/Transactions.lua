@@ -289,11 +289,33 @@ E.on("AUCTION_HOUSE_SHOW",function()
         E.hook("auction",api,"PlaceBid",function(id, amount)
             E.emit("auction",{state="bid-request",auctionID=int(id),bid=int(amount),context=E.contexts.auction})
         end)
+        -- P5.35 (L3) Commodity purchases: the player's own start and confirmation, the quote comes as an event.
+        for name, state in pairs({StartCommoditiesPurchase="commodity-purchase-start",
+                ConfirmCommoditiesPurchase="commodity-purchase-request"}) do
+            local lifecycle = state
+            E.hook("auction",api,name,function(id, quantity)
+                E.emit("auction",{state=lifecycle,itemID=int(id),quantity=int(quantity),context=E.contexts.auction})
+            end)
+        end
+    end
+    -- Older auction window: the player's own bid or buyout on a listed row.
+    if type(PlaceAuctionBid) == "function" then
+        E.hook("auction",_G,"PlaceAuctionBid",function(list, index, bid)
+            local link = E.link(read(GetAuctionItemLink,list,index))
+            local _,_,count = read(GetAuctionItemInfo,list,index)
+            E.emit("auction",{state="bid-request",bid=int(bid),link=link,quantity=int(count),
+                itemID=link and int(tonumber(link:match("item:(%d+)"))) or nil,context=E.contexts.auction})
+        end)
     end
     scanOwned()
 end)
 E.on("OWNED_AUCTIONS_UPDATED",scanOwned)
 E.on("AUCTION_HOUSE_CLOSED",function() E.close("auction"); owned={} end)
+E.on("COMMODITY_PRICE_UPDATED",function(unit, total)
+    if E.contexts.auction then
+        E.emit("auction",{state="commodity-quote",unitPrice=int(unit),buyout=int(total),context=E.contexts.auction})
+    end
+end)
 for signal, state in pairs({AUCTION_HOUSE_AUCTION_CREATED="created",AUCTION_CANCELED="cancelled",
     AUCTION_HOUSE_AUCTIONS_EXPIRED="expired",AUCTION_HOUSE_PURCHASE_COMPLETED="purchased",
     AUCTION_HOUSE_NEW_BID_RECEIVED="new-bid"}) do

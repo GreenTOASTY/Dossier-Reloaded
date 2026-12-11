@@ -102,6 +102,36 @@ function G.quest(event)
 end
 for event in pairs(G.STAGES) do E.on(event,function() later("quest"..event,G.quest,G.DELAY,event) end) end
 E.on("QUEST_FINISHED",function() last.quest=nil end)
+-- P5.35 (L13) Quests accepted without a dialog (shared, automatic): the quest log text instead. The log
+-- selection is restored in the same call, so the player's quest log does not change.
+local detailed={}
+E.on("QUEST_DETAIL",function() detailed[num(read(GetQuestID)) or 0]=true end)
+function G.questLog(a,b)
+    local id=num(b) or num(a)
+    if not id or detailed[id] then return end
+    local Q=C_QuestLog
+    local description,objective
+    if Q and Q.GetLogIndexForQuestID and Q.SetSelectedQuest and Q.GetSelectedQuest and type(GetQuestLogQuestText)=="function" then
+        if not num(read(Q.GetLogIndexForQuestID,id)) then return end
+        local before=read(Q.GetSelectedQuest)
+        read(Q.SetSelectedQuest,id)
+        description,objective=read(GetQuestLogQuestText)
+        if before then read(Q.SetSelectedQuest,before) end
+    elseif type(GetQuestLogSelection)=="function" and type(SelectQuestLogEntry)=="function" and type(GetQuestLogQuestText)=="function" then
+        local index=num(a)
+        if not index then return end
+        local before=num(read(GetQuestLogSelection))
+        read(SelectQuestLogEntry,index)
+        description,objective=read(GetQuestLogQuestText)
+        read(SelectQuestLogEntry,before or 0)
+    else
+        return
+    end
+    local f={stage="log",quest=id,text=long(description),objective=long(objective),rewards={},rewardCounts={},
+        choices={},choiceCounts={}}
+    if f.text or f.objective then emit("quest.text",f) end
+end
+E.on("QUEST_ACCEPTED",function(a,b) later("questlog"..tostring(b or a),G.questLog,G.DELAY,a,b) end)
 
 function G.trainer()
     if type(GetNumTrainerServices)~="function" or type(GetTrainerServiceInfo)~="function" then

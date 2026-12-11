@@ -25,6 +25,9 @@ define("player",{"guid:text","token:text","name:text?","realm:text?","level:int?
 define("killer",{"kill:ref","guid:text","name:text?","realm:text?"})
 define("message",{"kind:text","message:text?","name:text?","amount:int?"})
 define("threat",{"mob:text","unit:text","tanking:bool?","status:int?","scaled:int?","raw:int?","value:int?"})
+-- P5.35 (L7) The model file a creature is drawn with, once per NPC kind and session. Murlocs are
+-- "Humanoid" for the API and many carry no "Murloc" in their name; the model groups them.
+define("model",{"npc:int","model:int","guid:text?","token:text?"})
 
 -- Only units that are no player and no foreign player-controlled unit.
 local function npcGUID(guid)
@@ -44,6 +47,32 @@ local function position()
     return map,c(x),c(y)
 end
 
+local models,modelFrame,pendingModel={},nil,nil
+local function readModel()
+    local p=pendingModel
+    if not p or not modelFrame then return end
+    local id=int(read(modelFrame.GetModelFileID,modelFrame))
+    if id and id>0 then
+        pendingModel=nil
+        emit("model",{npc=p.npc,model=id,guid=p.guid,token=p.token})
+    end
+end
+-- A hidden, off-screen model widget shows the unit; reading its file ID changes nothing in the game.
+local function model(token,guid,npc)
+    if not npc or models[npc] or type(CreateFrame)~="function" then return end
+    models[npc]=true
+    if not modelFrame then
+        local ok,f=pcall(CreateFrame,"PlayerModel")
+        if not ok or type(f)~="table" then return end
+        modelFrame=f
+        pcall(f.SetSize,f,1,1); pcall(f.SetAlpha,f,0)
+        pcall(f.SetPoint,f,"TOPLEFT",UIParent,"TOPLEFT",-50,50)
+        pcall(f.SetScript,f,"OnModelLoaded",readModel)
+    end
+    pendingModel={npc=npc,guid=guid,token=token:gsub("%d+$","")}
+    if pcall(modelFrame.SetUnit,modelFrame,token) then readModel() end
+end
+K.models=models
 local seen,seenCount=K.units,0
 local players={}
 local function playerSnapshot(token,guid)
@@ -85,6 +114,7 @@ local function snapshot(token,force)
         if seenCount>50000 then for k in pairs(seen) do seen[k]=nil end; seenCount=1 end
         seen[guid]={seq=seq,dead=dead}
         if f.name then K.names[f.name]=true end
+        if not guid:find("^GameObject") and not guid:find("^Pet") then model(token,guid,npc) end
     end
     return seq
 end
@@ -165,6 +195,18 @@ for event,token in pairs({UPDATE_MOUSEOVER_UNIT="mouseover",PLAYER_SOFT_ENEMY_CH
     E.on(event,function() snapshot(token) end)
 end
 E.on("NAME_PLATE_UNIT_ADDED",function(token) snapshot(token) end)
+-- P5.35 (L1) Inside instances the client withholds PARTY_KILL and UNIT_DIED from add-ons (two real
+-- dungeon runs on 11.12.2026: no kill at all). A visible creature (target or nameplate) that turns
+-- dead is a death observation with its own signal; credit stays "observed" unless other signals add more.
+local function observeDeath(token)
+    token=text(token)
+    if not token or not (token=="target" or token:find("^nameplate%d+$")) then return end
+    if bool(read(UnitIsDead,token))~=true then return end
+    local guid=npcGUID(text(read(UnitGUID,token)))
+    if guid and not guid:find("^GameObject") then kill("unit-dead-observed",guid,"unknown") end
+end
+E.on("UNIT_HEALTH",observeDeath)
+E.on("NAME_PLATE_UNIT_REMOVED",observeDeath)
 E.on("UNIT_TARGET",function(unit) if text(unit)=="pet" then snapshot("pettarget") end end)
 -- P5.19 Threat of the player and the own pet on the current target, from the client's own threat API
 -- Emit every changed readable threat observation. Secret or missing values stay empty.

@@ -22,6 +22,8 @@ define("character.actions",{"trigger:text","slots:ints","kinds:texts","ids:ints"
 define("character.traits",{"trigger:text","config:int?","spec:int?","specName:text?","nodes:ints","entries:ints",
     "ranks:ints","spells:ints","names:texts"})
 define("character.collection",{"trigger:text","kind:text","part:int","ids:ints","total:int?"})
+-- P5.35 (L17) Item level of each equipped item as the client computes it, plus the client's averages (x100).
+define("character.itemlevels",{"equipment:ref","slots:ints","levels:ints","average:int?","equipped:int?"})
 
 -- Number, scaled and rounded; secret or non-numeric values stay nil.
 local function scaled(v,scale)
@@ -81,7 +83,17 @@ function C.equipment(trigger)
     end
     local parts={}
     for i,s in ipairs(slots) do parts[i]=s.."="..links[i] end
-    if changed("equipment",parts) then emit("character.equipment",{trigger=trigger,slots=slots,links=links}) end
+    if changed("equipment",parts) then
+        local seq=emit("character.equipment",{trigger=trigger,slots=slots,links=links})
+        if seq and #slots>0 then
+            local levels={}
+            local detailed=(C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
+            for i,link in ipairs(links) do levels[i]=detailed and scaled((read(detailed,link))) or 0 end
+            local average,equipped=read(GetAverageItemLevel)
+            emit("character.itemlevels",{equipment=seq,slots=slots,levels=levels,average=scaled(average,100),
+                equipped=scaled(equipped,100)})
+        end
+    end
 end
 
 local function spellAt(i)
@@ -173,6 +185,7 @@ local function priceOf(link)
         end
     end
 end
+C.priceOf=priceOf
 function C.prices()
     local A=type(Auctionator)=="table" or type(TSM_API)=="table" or type(PawnGetItemData)=="function"
     if not A or not C_Container then return end
@@ -363,6 +376,8 @@ end
 E.on("PLAYER_LEVEL_UP",function() later("stats",C.stats,1); later("talents",C.talents); later("spells",C.spells) end)
 E.on("ACTIONBAR_SLOT_CHANGED",function() later("actions",C.actions,1) end)
 E.on("BAG_UPDATE_DELAYED",function() later("prices",C.prices,C.PRICE_DELAY) end)
+-- After the auction house closed a price add-on may hold a newer scan: ask again (P5.35, L4).
+E.on("AUCTION_HOUSE_CLOSED",function() for k in pairs(asked) do asked[k]=nil end; later("prices",C.prices,C.PRICE_DELAY) end)
 for _,event in ipairs({"NEW_MOUNT_ADDED","NEW_PET_ADDED","NEW_TOY_ADDED","TOYS_UPDATED","KNOWN_TITLES_UPDATE",
         "COMPANION_LEARNED","PET_JOURNAL_LIST_UPDATE","HEIRLOOMS_UPDATED",
         "TRANSMOG_COLLECTION_UPDATED","QUEST_TURNED_IN"}) do
