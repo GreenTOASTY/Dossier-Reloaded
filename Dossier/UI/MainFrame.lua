@@ -560,7 +560,15 @@ local function EnsureFrame()
     local Theme = ns.Theme
     local frame = Theme.CreateWindow("DossierMainFrame", FRAME_WIDTH, FRAME_HEIGHT)
 
-    Theme.CreateHeader(frame, C.TEXT.MAIN_WINDOW_TITLE, C.TEXT.LABEL_SUBTITLE)
+    local header = Theme.CreateHeader(frame, C.TEXT.MAIN_WINDOW_TITLE, C.TEXT.LABEL_SUBTITLE)
+
+    -- P6.4: way back to the new Dossier window while the classic view is still offered.
+    if ns.UI and ns.UI.Standalone and ns.Locale then
+        local newView = Theme.CreateButton(header, ns.Locale.get("NEW_VIEW"), 110, 22, "primary", function()
+            ns.UI.Standalone.UseNew()
+        end)
+        newView:SetPoint("RIGHT", header.close, "LEFT", -10, 0)
+    end
 
     local nav = Theme.CreatePanel(frame, "header", "border")
     nav:SetPoint("TOPLEFT", 0, -(Theme.HEADER_HEIGHT - 1))

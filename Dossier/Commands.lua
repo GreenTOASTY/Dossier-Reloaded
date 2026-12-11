@@ -1706,6 +1706,13 @@ function Commands:RunExportFromSelection(
 end
 
 function Commands:OpenMainUI()
+    -- P6.4: the new window is the default; the classic window only when the player chose it.
+    local standalone = ns.UI and ns.UI.Standalone
+    if standalone and not standalone.classic() then
+        local ok, err = pcall(standalone.Toggle)
+        if ok then return end
+        EmitDiagnostic("New window failed: " .. tostring(err))
+    end
     local mainFrame =
         ns.UI
         and ns.UI.MainFrame

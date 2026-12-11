@@ -1,0 +1,504 @@
+local _,ns=...
+-- P6.5 AI export in the game: the journal as compact text for language models (format DOSSIER-AI/1).
+-- Export filter and profiles are separate from the recording filter. The text is built in small
+-- steps across frames, so the game never stalls. Optional pseudonymization (off by default) replaces
+-- names of players and guilds and player GUIDs by stable labels; own free texts are left out then.
+-- Data that the Companion has archived is not in the game any more; the header says so.
+local X={FORMAT="DOSSIER-AI/1",VERSION=1,BATCH=250}
+ns.AIExport=X
+local K=ns.Catalog
+
+-- Settings ------------------------------------------------------------------------------------------
+X.PROFILES={"compact","detailed","complete","custom"}
+X.PROFILE_LEVEL={compact=1,detailed=2,complete=3}
+X.RANGES={"today","7","30","90","all","custom"}
+-- Size targets. Tokens are an estimate (about 3.6 characters per token for this text). The copy
+-- limit is preliminary until the measurement V2 (DossierLab) confirms it.
+X.TARGETS={
+    {id="small",tokens=32000},
+    {id="medium",tokens=128000},
+    {id="large",tokens=200000},
+    {id="copy"},
+}
+X.CHARS_PER_TOKEN=3.6
+X.COPY_LIMIT=1000000
+X.RATIO=0.62 -- export bytes per stored byte, refined after every export
+
+function X.settings()
+    DossierDB=DossierDB or {}
+    local s=DossierDB.aiExport
+    if type(s)~="table" or s.version~=X.VERSION then
+        s={version=X.VERSION,profile="compact",custom={},range="7",pseudonymize=false,target="medium"}
+        DossierDB.aiExport=s
+    end
+    if type(s.custom)~="table" then s.custom={} end
+    return s
+end
+
+function X.copyLimit()
+    local s=X.settings()
+    return tonumber(s.copyLimit) or X.COPY_LIMIT
+end
+function X.ratio()
+    local s=X.settings()
+    local r=tonumber(s.ratio)
+    if r and r>0.05 and r<5 then return r end
+    return X.RATIO
+end
+
+-- Is the type part of the export with the current profile?
+function X.included(kind)
+    local s=X.settings()
+    local t=K.types[kind]
+    if not t then return false end
+    if s.profile=="custom" then return s.custom[kind]==true end
+    return t.level<=(X.PROFILE_LEVEL[s.profile] or 1)
+end
+local function includeFn()
+    return function(key) return X.included(K.kind(key) or key) end
+end
+
+-- Choosing a profile; changing single types turns the current selection into "custom".
+function X.setProfile(id)
+    local s=X.settings()
+    if X.PROFILE_LEVEL[id] or id=="custom" then s.profile=id end
+end
+function X.set(kinds,on)
+    local s=X.settings()
+    if s.profile~="custom" then
+        local custom={}
+        for kind in pairs(K.types) do if X.included(kind) then custom[kind]=true end end
+        s.custom=custom
+        s.profile="custom"
+    end
+    for _,kind in ipairs(kinds) do if K.types[kind] then s.custom[kind]=on and true or nil end end
+end
+function X.categoryState(category)
+    local on,total=0,0
+    for _,kind in ipairs(ns.Recording.typesOf(category)) do
+        total=total+1
+        if X.included(kind) then on=on+1 end
+    end
+    if total==0 or on==0 then return "off" end
+    return on==total and "on" or "some"
+end
+
+-- Period as "YYYY-MM-DD" days, inclusive; nil = open.
+local function day(at) return ns.JournalStats.day(at) end
+function X.period(now)
+    local s=X.settings()
+    now=now or time()
+    if s.range=="custom" then return s.from,s.to end
+    if s.range=="all" then return nil,nil end
+    if s.range=="today" then return day(now),day(now) end
+    local n=tonumber(s.range) or 7
+    return day(now-(n-1)*86400),day(now)
+end
+function X.setRange(id,from,to)
+    local s=X.settings()
+    s.range=id
+    if id=="custom" then s.from,s.to=from,to end
+end
+
+-- Estimate of the export for the current settings: rows, bytes, tokens (all approximate).
+function X.estimate(now)
+    local from,to=X.period(now)
+    local rows,stored=ns.JournalStats.total(includeFn(),from,to)
+    local bytes=math.floor(stored*X.ratio()+0.5)+1500
+    return {rows=rows,stored=stored,bytes=bytes,tokens=math.floor(bytes/X.CHARS_PER_TOKEN+0.5),from=from,to=to}
+end
+function X.targetBytes(id)
+    for _,t in ipairs(X.TARGETS) do
+        if t.id==id then
+            if t.tokens then return math.min(math.floor(t.tokens*X.CHARS_PER_TOKEN),X.copyLimit()) end
+            return X.copyLimit()
+        end
+    end
+    return X.copyLimit()
+end
+-- Longest period up to today that fits the target; sets it and returns from, estimate.
+function X.optimize(now)
+    local s=X.settings()
+    local limit=(X.targetBytes(s.target)-1500)/X.ratio()
+    local to=day(now or time())
+    local first=ns.JournalStats.maxRange(includeFn(),limit,to)
+    if not first then return nil end
+    X.setRange("custom",first,to)
+    return first,X.estimate(now)
+end
+-- Why export is not possible now (nil = possible).
+function X.blocked(now)
+    local J=ns.ReloadedJournal
+    if not (J and J.store) then return "journal" end
+    if X.running then return "running" end
+    local e=X.estimate(now)
+    if e.rows==0 then return "empty" end
+    if e.bytes>X.copyLimit() then return "too-large" end
+    return nil
+end
+
+-- Pseudonymization -----------------------------------------------------------------------------------
+-- Fields holding names of other players, per type (same list as tools/session_export.py).
+X.NAME_FIELDS={["combat.player@1"]={"name"},["combat.killer@1"]={"name"},["group.member@1"]={"name"},
+    ["combat.meter@1"]={"names"},["guild.member@1"]={"name"},["friend.member@1"]={"name"},
+    ["loot.message@1"]={"player"},["craft.seen@1"]={"player"},["who.result@1"]={"names"},
+    ["inspect.gear@1"]={"name"},["ignore.list@1"]={"names"},["auction.seen@1"]={"sellers"},
+    ["loot.rollresult@1"]={"winner","players"},["group.listing@1"]={"leaders"},
+    ["loot.rollresult@2"]={"winner","players"},["loot.message@2"]={"player"},["craft.seen@2"]={"player"},
+    ["group.readycheck@1"]={"name"},["duel.state@1"]={"opponent"},["player.casttarget@1"]={"target"},
+    ["economy.mail@1"]={"sender","recipient"},["economy.trade@1"]={"partner"},
+    ["identity.observed@1"]={"name"},["pvp.match@1"]={"names"}}
+X.DROP_FIELDS={["character.macros@1"]={bodies=true},["friend.member@1"]={note=true}}
+X.NOTICE_NAMES={RANDOM_ROLL_RESULT={1},DUEL_WINNER={1,2},DUEL_WINNER_RETREAT={1,2},DUEL_WINNER_KNOCKOUT={1,2},
+    ERR_JOINED_GROUP_S={1},ERR_LEFT_GROUP_S={1},ERR_ALREADY_IN_GROUP_S={1},ERR_INVITE_PLAYER_S={1},
+    ERR_DECLINE_GROUP_S={1},ERR_NEW_LEADER_S={1},ERR_INVITED_TO_GROUP_SS={1,2},ERR_RAID_MEMBER_ADDED_S={1},
+    ERR_RAID_MEMBER_REMOVED_S={1},ERR_INITIATE_TRADE_S={1},ERR_PLAYER_DIED_S={1},ERR_FRIEND_ADDED_S={1},
+    ERR_FRIEND_REMOVED_S={1},ERR_FRIEND_ONLINE_SS={1,2},ERR_FRIEND_OFFLINE_S={1},ERR_IGNORE_ADDED_S={1},
+    ERR_IGNORE_REMOVED_S={1},ERR_DUEL_REQUESTED_S={1},ERR_TRADE_REQUEST_S={1},READY_CHECK_MESSAGE={1}}
+-- Fields that describe the game world; an exact coincidence with a player name stays there.
+X.STRUCTURAL={race=1,races=1,realm=1,realms=1,class=1,classes=1,zone=1,zones=1,subzone=1,instanceName=1,
+    creatureType=1,family=1,spell_name=1,extra_name=1,item=1,items=1,atlas=1,format=1,channel=1,kind=1,
+    state=1,event=1,type=1,src_role=1,dst_role=1,miss=1}
+X.GUILD_FIELDS={guild=1,guilds=1}
+
+local function newPseudonyms()
+    local p={names={},guilds={},guids={},count={player=0,own=0,guild=0,guid=0}}
+    function p.own(name)
+        if type(name)=="string" and name~="" and not p.names[name] then
+            p.count.own=p.count.own+1
+            p.names[name]="Charakter-"..p.count.own
+        end
+    end
+    function p.player(name)
+        if type(name)=="string" and name~="" and not p.names[name] then
+            -- "Name-Realm" and "Name" are the same person
+            local base=name:match("^([^%-]+)%-")
+            if base and p.names[base] then p.names[name]=p.names[base]; return end
+            p.count.player=p.count.player+1
+            p.names[name]="Spieler-"..p.count.player
+            if base and not p.names[base] then p.names[base]=p.names[name] end
+        end
+    end
+    function p.guild(name)
+        if type(name)=="string" and name~="" and not p.guilds[name] then
+            p.count.guild=p.count.guild+1
+            p.guilds[name]="Gilde-"..p.count.guild
+        end
+    end
+    local function guid(g)
+        if not p.guids[g] then p.count.guid=p.count.guid+1; p.guids[g]="Spieler-GUID-"..p.count.guid end
+        return p.guids[g]
+    end
+    local function wordChar(c) return c~="" and (c:find("[%w_]")~=nil or c:byte()>=128) end
+    -- whole names inside a text, longest first
+    function p.text(value)
+        value=value:gsub("Player%-%d+%-%x+",guid)
+        if not p.sorted then
+            local list={}
+            for name in pairs(p.names) do if #name>=3 then list[#list+1]=name end end
+            table.sort(list,function(a,b) return #a>#b end)
+            p.sorted=list
+        end
+        for _,name in ipairs(p.sorted) do
+            local start=1
+            while true do
+                local a,b=value:find(name,start,true)
+                if not a then break end
+                if not wordChar(value:sub(a-1,a-1)) and not wordChar(value:sub(b+1,b+1)) then
+                    local label=p.names[name]
+                    value=value:sub(1,a-1)..label..value:sub(b+1)
+                    start=a+#label
+                else
+                    start=b+1
+                end
+            end
+        end
+        return value
+    end
+    function p.value(field,value)
+        if type(value)=="table" then
+            local out={}
+            for i=1,#value do out[i]=p.value(field,value[i]) end
+            return out
+        end
+        if type(value)~="string" then return value end
+        if X.GUILD_FIELDS[field] and p.guilds[value] then return p.guilds[value] end
+        if not X.STRUCTURAL[field] and p.names[value] then return p.names[value] end
+        if X.STRUCTURAL[field] then return (value:gsub("Player%-%d+%-%x+",guid)) end
+        return p.text(value)
+    end
+    return p
+end
+
+local function collect(p,row)
+    local f=row.fields
+    if row.type=="identity.actor@1" then p.own(f.name); return end
+    for _,field in ipairs(X.NAME_FIELDS[row.type] or {}) do
+        local v=f[field]
+        if type(v)=="table" then for i=1,#v do p.player(v[i]) end else p.player(v) end
+    end
+    if row.type=="game.notice@2" and type(f.values)=="table" then
+        for _,i in ipairs(X.NOTICE_NAMES[f.format] or {}) do p.player(f.values[i]) end
+    end
+    for field in pairs(X.GUILD_FIELDS) do
+        local v=f[field]
+        if type(v)=="table" then for i=1,#v do p.guild(v[i]) end elseif v then p.guild(v) end
+    end
+end
+
+-- Text encoding ---------------------------------------------------------------------------------------
+-- WoW markup is reduced: colors removed, links as [Name|item:123] (type and first ID only).
+local function markup(s)
+    s=s:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    s=s:gsub("|H(%a+):(%-?%d*)[^|]*|h(.-)|h",function(kind,id,text)
+        if id~="" then return text.."<"..kind..":"..id..">" end
+        return text
+    end)
+    s=s:gsub("|T[^|]*|t","")
+    return s
+end
+local function escape(s,inList)
+    s=s:gsub("\\","\\\\"):gsub("\t","\\t"):gsub("\r",""):gsub("\n","\\n")
+    if inList then s=s:gsub(",","\\,"):gsub("%]","\\]") end
+    if s:sub(1,1)=="$" or s:sub(1,1)=="[" then s="\\"..s end
+    return s
+end
+local function number(v)
+    if v==math.floor(v) and v>-1e15 and v<1e15 then return string.format("%d",v) end
+    local s=string.format("%.6g",v)
+    if tonumber(s)~=v then s=string.format("%.17g",v) end
+    return s
+end
+
+local function newWriter()
+    local w={parts={},bytes=0,dict={},dictCount=0,seen={}}
+    function w.add(s) w.parts[#w.parts+1]=s; w.bytes=w.bytes+#s end
+    -- Repeated longer strings are defined once ($n=text) and referenced afterwards ($n).
+    function w.str(s,inList)
+        s=markup(s)
+        if #s>=8 then
+            local id=w.dict[s]
+            if id then return "$"..id end
+            if w.seen[s] then
+                w.dictCount=w.dictCount+1
+                w.dict[s]=w.dictCount
+                return "$"..w.dictCount.."="..escape(s,inList)
+            end
+            w.seen[s]=true
+        end
+        return escape(s,inList)
+    end
+    function w.value(v,inList)
+        local t=type(v)
+        if v==nil then return "" end
+        if t=="boolean" then return v and "T" or "F" end
+        if t=="number" then return number(v) end
+        if t=="string" then return w.str(v,inList) end
+        if t=="table" then
+            local out={}
+            for i=1,#v do out[i]=w.value(v[i],true) end
+            return "["..table.concat(out,",").."]"
+        end
+        return ""
+    end
+    return w
+end
+
+local function iso(at) return (date or os.date)("%Y-%m-%d %H:%M:%S",at) end
+
+local HELP={
+    de={"Dossier-Export für KI-Auswertung. Aufbau: Kopfzeilen mit @, danach eine Zeile je Ereignis.",
+        "@type <Kürzel> <Typ> <Name> : <Feld>(<Einheit>) … beschreibt die Spalten eines Kürzels.",
+        "Ereigniszeile: <Kürzel> TAB <+Sekunden seit dem vorigen Ereignis> TAB <Feld 1> TAB <Feld 2> …",
+        "@time setzt die absolute Zeit, @session und @actor wechseln Sitzung und Charakter.",
+        "Werte: leer = nicht vorhanden, T/F = ja/nein, [a,b] = Liste, $n=Text definiert eine Abkürzung, $n verwendet sie.",
+        "Kupferbeträge: 10000 Kupfer = 1 Gold. <item:123> = Item-ID, <spell:123> = Zauber-ID.",
+        "@coverage nennt Datentypen, die der Spieler bewusst nicht aufgezeichnet hat: fehlende Ereignisse dieser Typen bedeuten nichts."},
+    en={"Dossier export for AI analysis. Layout: header lines start with @, then one line per event.",
+        "@type <alias> <type> <name> : <field>(<unit>) … describes the columns of an alias.",
+        "Event line: <alias> TAB <+seconds since the previous event> TAB <field 1> TAB <field 2> …",
+        "@time sets the absolute time, @session and @actor switch session and character.",
+        "Values: empty = not present, T/F = yes/no, [a,b] = list, $n=text defines an abbreviation, $n uses it.",
+        "Copper amounts: 10000 copper = 1 gold. <item:123> = item ID, <spell:123> = spell ID.",
+        "@coverage names data types the player chose not to record: missing events of those types mean nothing."},
+}
+
+-- Runs the export. options: {now, onProgress(done,total), onDone(text, info), lang, sync}
+-- Without sync the work is spread over frames with C_Timer.
+function X.run(options)
+    options=options or {}
+    local J=ns.ReloadedJournal
+    local store=J and J.store
+    if not store then return nil,"journal" end
+    if X.running then return nil,"running" end
+    local s=X.settings()
+    local lang=options.lang or (ns.Locale and ns.Locale.lang()) or "de"
+    local from,to=X.period(options.now)
+    local pseudo=s.pseudonymize==true
+    local p=pseudo and newPseudonyms() or nil
+    local w=newWriter()
+    local body={}
+    local aliases,aliasCount,typeLines={},0,{}
+    local rows,lastAt,session,actor=0,nil,nil,nil
+    local coverage={}
+    local first,last
+    local seq,stop=0,store.size
+    local phase=pseudo and "names" or "rows"
+    local labels=ns.Locale and ns.Locale.label or function(e) return e.de end
+    X.running=true
+
+    local function visible(n) return n>store.base or store.pinned[n] end
+    local function inRange(at)
+        if not at then return false end
+        local d=day(at)
+        return (not from or d>=from) and (not to or d<=to)
+    end
+    local function alias(key)
+        local a=aliases[key]
+        if a then return a end
+        aliasCount=aliasCount+1
+        a="t"..aliasCount
+        aliases[key]=a
+        local entry=K.entry(key)
+        local cols={}
+        for _,f in ipairs(store.schemas[key].fields) do
+            local meta=K.field(key,f.name)
+            if not (pseudo and X.DROP_FIELDS[key] and X.DROP_FIELDS[key][f.name]) then
+                cols[#cols+1]=f.name..(meta and "("..(lang=="de" and meta[1] or meta[2])..")" or "")
+            end
+        end
+        typeLines[#typeLines+1]="@type "..a.." "..key.." "..(entry and (lang=="de" and entry.de or entry.en) or key).." : "..table.concat(cols," ")
+        return a
+    end
+    local function emitRow(row)
+        local key=row.type
+        local at=row.observedAt
+        if row.session~=session then
+            session=row.session
+            body[#body+1]="@session "..tostring(session)
+        end
+        if row.actor~=actor then
+            actor=row.actor
+            body[#body+1]="@actor "..tostring(actor)
+        end
+        if not lastAt or at<lastAt or at-lastAt>3600 then
+            body[#body+1]="@time "..iso(at)
+            lastAt=at
+        end
+        local out={alias(key),"+"..number(at-lastAt)}
+        lastAt=at
+        local drop=pseudo and X.DROP_FIELDS[key]
+        for _,f in ipairs(store.schemas[key].fields) do
+            if not (drop and drop[f.name]) then
+                local v=row.fields[f.name]
+                if p then
+                    v=p.value(f.name,v)
+                    if key=="game.notice@2" and f.name=="values" and type(v)=="table" then
+                        for _,i in ipairs(X.NOTICE_NAMES[row.fields.format] or {}) do
+                            if type(v[i])=="string" then v[i]=p.names[v[i]] or v[i] end
+                        end
+                    end
+                end
+                out[#out+1]=w.value(v)
+            end
+        end
+        while #out>2 and out[#out]=="" do out[#out]=nil end
+        body[#body+1]=table.concat(out,"\t")
+        rows=rows+1
+        first=first or at
+        last=at
+    end
+
+    local function finish()
+        local head={X.FORMAT}
+        for _,line in ipairs(HELP[lang] or HELP.en) do head[#head+1]="# "..line end
+        local version=ns.constants and ns.constants.VERSION or "?"
+        head[#head+1]="@meta addon="..tostring(version).." created="..iso(options.now or time())
+            .." profile="..s.profile.." period="..(from or "start").."…"..(to or "today")
+            .." rows="..rows.." types="..aliasCount.." pseudonymized="..(pseudo and "yes" or "no")
+        if store.base>0 then
+            head[#head+1]="@archived "..store.base.." "..(lang=="de"
+                and "ältere Ereignisse sind vom Companion archiviert und nur über dessen Export enthalten"
+                or "older events are archived by the Companion and only included in its export")
+        end
+        for _,c in ipairs(coverage) do head[#head+1]=c end
+        local text=table.concat(head,"\n").."\n"..table.concat(typeLines,"\n").."\n@data\n"..table.concat(body,"\n").."\n@end\n"
+        X.running=false
+        -- refine the size model with what this export really produced
+        local _,stored=ns.JournalStats.total(includeFn(),from,to)
+        if stored and stored>20000 then
+            local measured=(#text-1500)/stored
+            s.ratio=math.floor(((s.ratio or X.RATIO)*0.5+measured*0.5)*1000+0.5)/1000
+        end
+        local info={rows=rows,bytes=#text,types=aliasCount,from=first,to=last,pseudonymized=pseudo,dictionary=w.dictCount}
+        if options.onDone then options.onDone(text,info) end
+        return text,info
+    end
+
+    local function step()
+        local budget=X.BATCH
+        while budget>0 do
+            seq=seq+1
+            if seq>stop then
+                if phase=="names" then phase="rows"; seq=0
+                else return true end
+            elseif visible(seq) then
+                local row=store:Get(seq)
+                if row then
+                    if phase=="names" then
+                        collect(p,row)
+                    else
+                        if row.type=="journal.recording@1" then
+                            local off=row.fields.off
+                            local list=type(off)=="table" and table.concat(off,",") or ""
+                            if inRange(row.observedAt) or (not first and (not from or day(row.observedAt)<=from)) then
+                                local line="@coverage "..iso(row.observedAt).." all="..(row.fields.all and "on" or "off").." off="..list
+                                if not inRange(row.observedAt) then coverage[1]=line else coverage[#coverage+1]=line end
+                            end
+                        end
+                        local kind=K.kind(row.type)
+                        if inRange(row.observedAt) and X.included(kind) then emitRow(row) end
+                    end
+                end
+            end
+            budget=budget-1
+        end
+        if options.onProgress then options.onProgress(phase=="names" and seq/2 or (pseudo and stop/2+seq/2 or seq),stop) end
+        return false
+    end
+
+    if options.sync or not (C_Timer and C_Timer.After) then
+        local ok,err=pcall(function() while not step() do end end)
+        if not ok then X.running=false; return nil,err end
+        return finish()
+    end
+    local function tick()
+        local ok,done=pcall(step)
+        if not ok then
+            X.running=false
+            if options.onError then options.onError(done) end
+            return
+        end
+        if done then finish() else C_Timer.After(0,tick) end
+    end
+    C_Timer.After(0,tick)
+    return true
+end
+
+-- Extended export through the Companion: the order is kept in SavedVariables (written by the game
+-- at the next reload or logout) and read by the Companion. Nothing leaves the game otherwise.
+X.DOWNLOAD="https://github.com/GreenTOASTY/Dossier-Reloaded/releases"
+function X.queueJob(now)
+    local s=X.settings()
+    DossierDB.exportJobs=type(DossierDB.exportJobs)=="table" and DossierDB.exportJobs or {}
+    local include={}
+    for kind in pairs(K.types) do if X.included(kind) then include[#include+1]=kind end end
+    table.sort(include)
+    local from,to=X.period(now)
+    local job={id=tostring(now or time()),created=now or time(),format=X.FORMAT,profile=s.profile,
+        types=include,from=from,to=to,pseudonymize=s.pseudonymize==true,state="open"}
+    local jobs=DossierDB.exportJobs
+    jobs[#jobs+1]=job
+    while #jobs>10 do table.remove(jobs,1) end
+    return job
+end

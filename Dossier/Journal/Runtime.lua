@@ -95,10 +95,19 @@ end
 function Runtime:Emit(kind, fields, at, session, actor)
     if self.status ~= "ready" or self.loggingOut then return nil, "unavailable" end
     if restricted(kind) or type(kind) ~= "string" or not self.types[kind] then return nil, "inactive-type" end
+    -- P6.4: types the player switched off are not written; history stays untouched.
+    local filter = ns.Recording
+    if filter and not filter.enabled(kind) then return nil, "recording-off" end
     if not restricted(session) and session == nil then session = self.active end
     if not restricted(actor) and actor == nil then actor = self.actor end
     local seq, err = self.store:Append(kind,fields,at,session,actor)
+    -- A row whose required context was not written because its type is switched off is filtered,
+    -- not an error.
+    if not seq and filter and (err == "required" or err == "context") and filter.filtering() then
+        return nil, "recording-off"
+    end
     if not seq then fail(self,err); return nil, err end
+    if ns.JournalStats then pcall(ns.JournalStats.add,seq,kind,fields,at,session,actor) end
     return seq
 end
 
@@ -189,6 +198,7 @@ function Runtime:Open()
         end
         for key, def in pairs(self.types) do journal:Register(key,def.source,def.fields) end
         self.store, self.status = journal, "ready"
+        if ns.JournalStats then pcall(ns.JournalStats.attach,journal) end
         if self.pending then
             local pending = self.pending
             self.pending = nil
