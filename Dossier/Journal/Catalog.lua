@@ -94,8 +94,8 @@ T("item.wealth","items.inventory",2,"","Vermögensstatistik","Wealth statistic",
 T("item.ammo","items.inventory",2,"","Munition","Ammunition","Munitionsslot und Menge.","Ammunition slot and quantity.","munition pfeile kugeln ammo arrows bullets verbrauch")
 T("item.action","items.actions",1,"","Itemaktion","Item action","Benutzen, Herstellen, Zerstören, Entzaubern, Plündern und weitere eigene Itemaktionen.","Use, craft, destroy, disenchant, loot and other own item actions.","benutzen herstellen beruf verbrauch zerstören use craft consume destroy")
 T("item.reagent","items.actions",2,"","Herstellungsreagenz","Crafting reagent","Reagenzien einer Herstellung.","Reagents of a craft.","reagenz material herstellen reagent craft")
-T("item.lootsource","items.loot",1,"","Beutequelle","Loot source","Woher ein Beuteslot stammt (Gegner, Objekt) und wie viel.","Where a loot slot came from (enemy, object) and how much.","beute quelle loot source drop")
-T("item.lootposition","items.loot",2,"","Beuteort","Loot position","Eigene Position beim Öffnen eines Beutefensters.","Own position when a loot window opened.","beute position ort farmroute loot position route")
+T("item.lootsource","items.loot",1,"","Beutequelle","Loot source","Woher ein Beuteslot stammt (Gegner, Objekt) und wie viel.","Where a loot slot came from (enemy, object) and how much.","beute quelle loot source drop kräuter kräuterkunde bergbau erz kürschnerei sammeln abbauen vorkommen herb herbalism mining ore skinning gathering node")
+T("item.lootposition","items.loot",2,"","Beuteort","Loot position","Eigene Position beim Öffnen eines Beutefensters.","Own position when a loot window opened.","beute position ort farmroute loot position route kräuter kräuterkunde bergbau erz kürschnerei sammeln abbauen vorkommen herb herbalism mining ore skinning gathering node")
 T("loot.roll","items.loot",1,"","Würfelangebot","Loot roll","Gegenstand, um den gewürfelt wird, mit Optionen.","Item offered for a roll, with options.","würfeln bedarf gier roll need greed")
 T("loot.rollresult","items.loot",1,"P","Würfelergebnis","Roll result","Würfe aller Teilnehmer und Gewinner.","Rolls of all participants and the winner.","würfeln ergebnis gewinner roll result winner")
 T("loot.message","items.loot",2,"P","Beutemeldung","Loot message","Systemzeile, wer welches Item erhalten oder gewürfelt hat.","System line about who received or rolled which item.","beute meldung erhalten loot message received")
@@ -144,8 +144,8 @@ T("player.message","character.state",3,"","Fehler- und Hinweismeldung","Error an
 T("player.xp","character.progress",1,"","Erfahrung","Experience","Erfahrung, Stufe und Erholungsbonus.","Experience, level and rested bonus.","erfahrung xp stufe level erholt rested")
 T("player.played","character.progress",1,"","Gespielte Zeit","Played time","Gesamte gespielte Zeit und Zeit auf dieser Stufe.","Total played time and time on this level.","spielzeit played zeit time")
 T("player.title","character.progress",2,"","Titel","Title","Gewählter Titel.","Selected title.","titel title")
-T("progress.list","character.progress",2,"","Ruf und Fertigkeiten","Reputation and skills","Ruf, Fertigkeiten, Währungen als vollständige Liste.","Reputation, skills, currencies as full list.","ruf fertigkeit währung reputation skill currency")
-T("progress.change","character.progress",1,"","Ruf- und Fertigkeitsänderung","Reputation and skill change","Änderung eines Ruf-, Fertigkeits- oder Währungswerts.","Change of a reputation, skill or currency value.","ruf fertigkeit währung änderung reputation skill currency")
+T("progress.list","character.progress",2,"","Ruf und Fertigkeiten","Reputation and skills","Ruf, Fertigkeiten, Währungen als vollständige Liste.","Reputation, skills, currencies as full list.","ruf fertigkeit währung reputation skill currency beruf profession kräuterkunde bergbau kürschnerei herbalism mining skinning")
+T("progress.change","character.progress",1,"","Ruf- und Fertigkeitsänderung","Reputation and skill change","Änderung eines Ruf-, Fertigkeits- oder Währungswerts.","Change of a reputation, skill or currency value.","ruf fertigkeit währung änderung reputation skill currency beruf profession kräuterkunde bergbau kürschnerei herbalism mining skinning")
 T("achievement.earned","character.progress",1,"","Erfolg erhalten","Achievement earned","Neu erhaltener Erfolg mit Punkten.","Newly earned achievement with points.","erfolg achievement")
 T("achievement.summary","character.progress",2,"","Erfolgspunkte","Achievement points","Punkte und Anzahl abgeschlossener Erfolge.","Points and number of completed achievements.","erfolg punkte achievement points")
 T("achievement.list","character.progress",3,"H","Erfolgsliste","Achievement list","Vollständige Erfolgsliste.","Full achievement list.","erfolg liste achievement list")
@@ -254,9 +254,13 @@ Catalog.fields={
 
 -- Related terms for the search: a word in a group also finds every other word of that group.
 Catalog.concepts={
-    {"gold","geld","kupfer","silber","money","copper","silver","einnahmen","ausgaben","income","expense","kosten","cost","gebühr","fee","preis","price","wert","value","reparatur","repair","händler","vendor","auktion","auction","rechnung","invoice","porto","postage"},
-    {"kill","kills","getötet","töten","tot","gegner","mob","mobs","farm","killed","enemy","beute","loot"},
-    {"position","bewegung","route","weg","laufen","koordinaten","ort","movement","path","coordinates","location","farmroute"},
+    -- 11.12.2026 ingame test: groups were too broad ("Kosten" found threat and talents via "wert",
+    -- "Beute" found kills and played time); every group now holds one idea only.
+    {"gold","geld","kupfer","silber","money","copper","silver","einnahmen","ausgaben","income","expense","kosten","cost","gebühr","fee","preis","price","reparatur","repair","rechnung","invoice","porto","postage","goldstand","vermögen","wealth"},
+    {"kill","kills","getötet","töten","gegner","mob","mobs","killed","enemy"},
+    {"beute","loot","plündern","looten","würfeln","roll","drop","beutequelle"},
+    {"kräuter","kräuterkunde","kraut","pflanze","bergbau","erz","kürschnerei","sammeln","abbauen","herb","herbalism","mining","ore","skinning","gathering"},
+    {"position","bewegung","route","laufen","koordinaten","standort","movement","path","coordinates","location","farmroute"},
     {"zeit","dauer","millisekunden","uhr","time","duration","clock"},
     {"spieler","namen","name","fremde","player","players","person","gruppe","gilde","freunde","group","guild","friends"},
     {"ausrüstung","gear","itemlevel","ilvl","gegenstandsstufe","equipment","slot"},

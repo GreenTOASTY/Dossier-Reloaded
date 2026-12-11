@@ -43,6 +43,9 @@ end
 function R.state(kind,seen)
     local t=K.types[kind]
     if t and t.essential then return true,"essential" end
+    -- P6.3 storage guard: near the file limit only the compact profile (1) or nothing optional (0)
+    local g=R.guard
+    if g and t and (g==0 or (t.level or 3)>g) then return false,"storage-guard" end
     local s=settings()
     if s.all==false then return false,"global-off" end
     if s.off[kind] then return false,"off" end
@@ -58,14 +61,14 @@ end
 -- Hot path for Runtime:Emit; unknown types (tests, future) are recorded.
 function R.enabled(key)
     local s=settings()
-    if s.all~=false and next(s.off)==nil then return true end
+    if s.all~=false and next(s.off)==nil and not R.guard then return true end
     local kind=kindOf(key)
     if not K.types[kind] then return true end
     return (R.state(kind))
 end
 function R.filtering()
     local s=settings()
-    return s.all==false or next(s.off)~=nil
+    return R.guard~=nil or s.all==false or next(s.off)~=nil
 end
 
 -- All types below a category (recursively).
@@ -94,7 +97,6 @@ function R.categoryState(category)
     return "some"
 end
 
-local pendingNote
 local function journal(reason)
     if not J.active or J.loggingOut then return end
     local s=settings()
@@ -103,11 +105,10 @@ local function journal(reason)
     table.sort(off)
     J:Emit("journal.recording@1",{all=s.all~=false,off=off,reason=reason},time())
 end
+-- Written at once, so an export shows the switch before the first row it affects (ingame test
+-- 11.12.2026: a delayed line came after a kill that was recorded under the new setting).
 local function changed()
-    if pendingNote then return end
-    pendingNote=true
-    local run=function() pendingNote=false; journal("changed") end
-    if C_Timer and C_Timer.After then C_Timer.After(1,run) else run() end
+    journal("changed")
 end
 
 -- Switch types on or off. Returns the types that are now off only because of this change
@@ -146,6 +147,14 @@ function R.dependentsOf(kind)
     end
     table.sort(out)
     return out
+end
+
+-- P6.3 Storage guard level (nil, 1 compact only, 0 essential only), set by ns.StorageGuard; each
+-- change is journaled with its stage as reason, so exports name the gap.
+function R.setGuard(level,stage)
+    if R.guard==level then return end
+    R.guard=level
+    journal(level and "storage-guard:"..tostring(stage) or "storage-guard:off")
 end
 
 -- State at each session start, so every session states its coverage.

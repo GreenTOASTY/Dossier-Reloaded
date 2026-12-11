@@ -4,7 +4,7 @@ local _,ns=...
 -- folded, partial words, several words (all must match), related terms (Catalog.concepts) and small
 -- typos. The search only filters the view; it never changes a selection.
 local K=ns.Catalog
-local Q={}
+local Q={RELEVANCE=0.4}
 ns.CatalogSearch=Q
 
 local FOLD={["ä"]="ae",["ö"]="oe",["ü"]="ue",["Ä"]="ae",["Ö"]="oe",["Ü"]="ue",["ß"]="ss",["é"]="e",["è"]="e"}
@@ -50,7 +50,8 @@ local function wordMatch(q,w)
     if w==q then return 3 end
     if #q>=2 and w:sub(1,#q)==q then return 2 end
     if #q>=3 and w:find(q,1,true) then return 2 end
-    local allowed=#q>=8 and 2 or (#q>=4 and 1 or 0)
+    -- two typos from six letters on: swapped letters ("Psoiton") count as one (ingame test 11.12.2026)
+    local allowed=#q>=6 and 2 or (#q>=4 and 1 or 0)
     if allowed>0 and distance(q,w,allowed)<=allowed then return 1 end
     return 0
 end
@@ -80,7 +81,8 @@ local function expand(q)
     local out={{q,1}}
     for _,group in ipairs(index.concepts) do
         for _,w in ipairs(group) do
-            if wordMatch(q,w)>=2 or (#q>=4 and wordMatch(q,w)>=1) then
+            -- related terms only through a close word: one typo at most ("kosten" must not reach "looten")
+            if wordMatch(q,w)>=2 or (#q>=4 and distance(q,w,1)<=1) then
                 for _,x in ipairs(group) do if x~=q then out[#out+1]={x,0.6} end end
                 break
             end
@@ -128,17 +130,26 @@ function Q.match(query)
         end
         return total
     end
+    -- Weak side hits (a related term in a description, a typo) are dropped when much better hits
+    -- exist: only hits of at least RELEVANCE of the best score stay.
+    local types,cats,best={},{},0
     for kind,entry in pairs(index.types) do
-        local t=K.types[kind]
-        local s=all(entry,index.categories[t.category])
-        if s>0 then
-            result.types[kind]=s
-            for _,id in ipairs(K.path(t.category)) do result.visible[id]=true end
-        end
+        local s=all(entry,index.categories[K.types[kind].category])
+        if s>0 then types[kind]=s; if s>best then best=s end end
     end
     for id,entry in pairs(index.categories) do
         local s=all(entry)
-        if s>0 then
+        if s>0 then cats[id]=s; if s>best then best=s end end
+    end
+    local cut=best*Q.RELEVANCE
+    for kind,s in pairs(types) do
+        if s>=cut then
+            result.types[kind]=s
+            for _,id in ipairs(K.path(K.types[kind].category)) do result.visible[id]=true end
+        end
+    end
+    for id,s in pairs(cats) do
+        if s>=cut then
             result.categories[id]=s
             for _,a in ipairs(K.path(id)) do result.visible[a]=true end
         end

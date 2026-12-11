@@ -24,10 +24,15 @@ local TEXT={
         ST_ADVICE_critical="Dringend: Die gespeicherten Daten sind sehr groß. Mit dem Companion archivieren oder große Datentypen abschalten.",
         ST_TO_RECORDING="Aufzeichnung anpassen",ST_TO_COMPANION="Companion …",
         ST_NOTE="Schwellen sind vorläufig (Ladezeitmessung steht aus) und lassen sich später anpassen.",
-        ST_KEEP="Im Spiel behalten: %s",KEEP_default="neueste 100.000 Ereignisse (Standard)",KEEP_days="letzte %d Tage",
+        ST_KEEP="Im Spiel behalten: %s",KEEP_default="neueste 50.000 Ereignisse (Standard)",KEEP_days="letzte %d Tage",
         KEEP_events="neueste %s Ereignisse",ST_STEADY="Mit regelmäßigem Archivieren durch den Companion pendelt sich die Spieldatei bei ≈ %s ein.",
         ST_ARCHIVED="Archiviert und aus dem Spiel entfernt: %s Ereignisse%s. Entfernt wird nur, was im Archiv geprüft gesichert ist.",
-        ST_ARCHIVE_ID=" (Archiv %s)"},
+        ST_ARCHIVE_ID=" (Archiv %s)",
+        ST_LIMIT="Ladegrenze des Spiels: %s belegt (%s von %s verschiedenen Werten)",ST_LIMIT_WAIT="Ladegrenze des Spiels: wird gezählt …",
+        ST_LIMIT_HINT="Über der Grenze verwirft das Spiel die ganze Speicherdatei. Ab 90 % zeichnet Dossier nur noch das Kompaktprofil auf, ab 97 % nur Notwendiges.",
+        STAGE_protect="Schutz aktiv: nur Kompaktprofil",STAGE_emergency="Notschutz: nur Notwendiges",
+        ST_ADVICE_protect="Dringend: Die Speicherdatei ist fast voll. Bitte den Companion ausführen (Archivieren und Entlasten); danach zeichnet Dossier wieder alles auf.",
+        ST_ADVICE_emergency="Sofort: Die Speicherdatei ist fast an der Ladegrenze. Den Companion ausführen, bevor du weiterspielst."},
     en={ST_NOW="Current state",ST_GROWTH="Your growth",ST_FORECAST="Forecast (preliminary)",ST_LARGEST="Largest data types, last 30 days",
         ST_SIZE="Stored in the game: ≈ %s · %s events · %s archived",ST_STAGE="Stage: %s",
         STAGE_ok="fine",STAGE_notice="notice",STAGE_warning="warning",STAGE_critical="critical",
@@ -45,10 +50,15 @@ local TEXT={
         ST_ADVICE_critical="Urgent: the stored data is very large. Archive with the Companion or switch off large data types.",
         ST_TO_RECORDING="Adjust recording",ST_TO_COMPANION="Companion …",
         ST_NOTE="Thresholds are preliminary (load time measurement pending) and can be adjusted later.",
-        ST_KEEP="Keep in the game: %s",KEEP_default="newest 100,000 events (default)",KEEP_days="last %d days",
+        ST_KEEP="Keep in the game: %s",KEEP_default="newest 50,000 events (default)",KEEP_days="last %d days",
         KEEP_events="newest %s events",ST_STEADY="With regular archiving by the Companion the save file settles at about %s.",
         ST_ARCHIVED="Archived and removed from the game: %s events%s. Only data verified in the archive is removed.",
-        ST_ARCHIVE_ID=" (archive %s)"},
+        ST_ARCHIVE_ID=" (archive %s)",
+        ST_LIMIT="Game load limit: %s used (%s of %s distinct values)",ST_LIMIT_WAIT="Game load limit: counting …",
+        ST_LIMIT_HINT="Above the limit the game discards the whole save file. From 90 % on Dossier records only the compact profile, from 97 % on only what is necessary.",
+        STAGE_protect="Protection on: compact profile only",STAGE_emergency="Emergency protection: necessary only",
+        ST_ADVICE_protect="Urgent: the save file is almost full. Please run the Companion (archive and relieve); Dossier then records everything again.",
+        ST_ADVICE_emergency="Now: the save file is close to the load limit. Run the Companion before you play on."},
 }
 for lang,t in pairs(TEXT) do for k,v in pairs(t) do L.TEXT[lang][k]=v end end
 
@@ -69,9 +79,11 @@ end
 
 local function build(view)
     local Theme=ns.Theme
-    local now=card(view,T("ST_NOW"),nil,72)
+    local now=card(view,T("ST_NOW"),nil,110)
     view.size=line(now,-28,"GameFontHighlight")
     view.stage=line(now,-48)
+    view.limit=line(now,-66)
+    view.limitHint=line(now,-84,nil,"muted")
     local growth=card(view,T("ST_GROWTH"),now,92)
     view.rate=line(growth,-28)
     view.basis=line(growth,-46,nil,"muted")
@@ -126,8 +138,21 @@ local function build(view)
         local f=F.forecast()
         local m=f.model
         view.size:SetText(T("ST_SIZE",L.bytes(f.current),L.number(store and store.size or 0),L.number(store and store.base or 0)))
-        view.stage:SetText(T("ST_STAGE",T("STAGE_"..f.stage)))
-        view.stage:SetTextColor(Theme.Color((f.stage=="ok" and "text") or (f.stage=="notice" and "accent") or (f.stage=="warning" and "warning") or "danger"))
+        -- the load limit (distinct values, ns.StorageGuard) decides; the byte stage only adds load time
+        local G=ns.StorageGuard
+        local g=G and G.status()
+        local rank={ok=0,notice=1,warning=2,critical=3,protect=3,emergency=4}
+        local stage=f.stage
+        if g and rank[g.stage]>=rank[stage] then stage=g.stage end
+        view.stage:SetText(T("ST_STAGE",T("STAGE_"..stage)))
+        view.stage:SetTextColor(Theme.Color((stage=="ok" and "text") or (stage=="notice" and "accent") or (stage=="warning" and "warning") or "danger"))
+        if g then
+            view.limit:SetText(T("ST_LIMIT",math.floor(g.share*100+0.5).." %",L.number(math.floor(g.count)),L.number(g.limit)))
+        else
+            view.limit:SetText(T("ST_LIMIT_WAIT"))
+            if G and not G.running() then G.scan(function() if view:IsShown() then view.refresh() end end) end
+        end
+        view.limitHint:SetText(T("ST_LIMIT_HINT"))
         view.rate:SetText(T("ST_RATE",L.bytes(m.bytesPerHour),L.duration(m.hoursPerDay*3600),L.bytes(m.bytesPerDay)))
         view.basis:SetText(T("ST_BASIS",L.number(m.days),L.duration(m.hours*3600)))
         view.quality:SetText(T("QUALITY_"..m.quality))
@@ -144,7 +169,7 @@ local function build(view)
             local entry=e and K.types[e.kind]
             view.types[i]:SetText(e and T("ST_TYPE",entry and L.label(entry) or e.kind,L.bytes(e.bytes)) or "")
         end
-        local worst=f.stage
+        local worst=stage
         for _,row in ipairs(f.rows) do if row.days<=90 and row.stage~="ok" and worst=="ok" then worst="notice" end end
         view.advice:SetText(T("ST_ADVICE_"..worst))
         local r=F.retention()

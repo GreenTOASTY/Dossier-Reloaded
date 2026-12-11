@@ -3,7 +3,7 @@ local _, ns = ...
 ns.constants = ns.constants or {}
 local C = ns.constants
 
-C.VERSION = "2.2.18+enhanced.45"
+C.VERSION = "2.2.18+enhanced.46"
 C.SLASH_COMMAND = "/dossier"
 C.SLASH_ALIAS = "/aixport"
 C.ADDON_TITLE = "Dossier"
@@ -292,7 +292,7 @@ C.TEXT = {
     BUTTON_EXPORT = "Create Export",
     BUTTON_SELECT_ALL = "Select All",
     BUTTON_CLEAR_ALL = "Clear All",
-    BUTTON_RELOAD_UI = "Reload UI",
+    BUTTON_RELOAD_UI = "/reload",
     BUTTON_OLDER = "Older",
     BUTTON_NEWER = "Newer",
     BUTTON_COPY_GUIDE = "Copy guide",

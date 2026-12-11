@@ -20,11 +20,12 @@ local TEXT={
         BLOCK_too_large="Zu groß zum Kopieren im Spiel. Zeitraum optimieren, Auswahl verkleinern oder den erweiterten Export nutzen.",
         EX_OVER="Größer als das Ziel. „Zeitraum optimieren“ passt den Zeitraum an.",EX_READY="Bereit.",
         EX_DONE="Fertig: %s Ereignisse, %s. Mit Strg+C kopieren und in die KI einfügen.",EX_FAILED="Export fehlgeschlagen: %s",
+        EX_LONG="Das Fenster zeigt nur den Anfang; Strg+C kopiert trotzdem den ganzen Text.",
         EX_WINDOW="Dossier KI-Export",EX_NO_OPTIMUM="Schon der heutige Tag ist größer als das Ziel.",
         DLG_TITLE="Erweiterter Export mit dem Dossier Companion",
         DLG_TEXT="Größere Exporte, archivierte Daten und Dateien erstellt der Dossier Companion (Windows) außerhalb des Spiels. Add-ons dürfen keine Webseiten öffnen: Der Link unten ist markiert, mit Strg+C kopieren und im Browser einfügen.\n\nDein Exportauftrag wird in den gespeicherten Add-on-Daten abgelegt. Das Spiel schreibt diese Daten erst beim Neuladen der Oberfläche oder beim Ausloggen; danach findet der Companion den Auftrag.",
-        DLG_RELOAD="Auftrag speichern und neu laden",DLG_QUEUE="Nur Auftrag merken",DLG_CLOSE="Schließen",
-        DLG_QUEUED="Auftrag gemerkt. Er wird beim nächsten Neuladen oder Ausloggen gespeichert."},
+        DLG_QUEUE="Exportauftrag für den Companion anlegen",DLG_CLOSE="Schließen",
+        DLG_QUEUED="Auftrag angelegt. Jetzt /reload in den Chat eingeben (oder ausloggen), dann den Companion starten."},
     en={EX_PROFILE="Profile",EX_PERIOD="Period",PROFILE_compact="Compact",PROFILE_detailed="Detailed",
         PROFILE_complete="Complete",PROFILE_custom="Custom",RANGE_today="Today",RANGE_7="7 days",
         RANGE_30="30 days",RANGE_90="90 days",RANGE_all="All",RANGE_custom="Custom",EX_OPTIMIZE="Optimize period",
@@ -38,11 +39,12 @@ local TEXT={
         BLOCK_too_large="Too large to copy in the game. Optimize the period, reduce the selection or use the extended export.",
         EX_OVER="Larger than the target. \"Optimize period\" adjusts the period.",EX_READY="Ready.",
         EX_DONE="Done: %s events, %s. Copy with Ctrl+C and paste into the AI.",EX_FAILED="Export failed: %s",
+        EX_LONG="The window shows only the beginning; Ctrl+C still copies the whole text.",
         EX_WINDOW="Dossier AI export",EX_NO_OPTIMUM="Even today alone is larger than the target.",
         DLG_TITLE="Extended export with the Dossier Companion",
         DLG_TEXT="Larger exports, archived data and files are created by the Dossier Companion (Windows) outside the game. Add-ons may not open web pages: the link below is selected, copy it with Ctrl+C and paste it into your browser.\n\nYour export order is stored in the saved add-on data. The game writes that data only when the interface reloads or you log out; the Companion finds the order afterwards.",
-        DLG_RELOAD="Save order and reload",DLG_QUEUE="Only remember order",DLG_CLOSE="Close",
-        DLG_QUEUED="Order remembered. It is saved at the next reload or logout."},
+        DLG_QUEUE="Create export order for the Companion",DLG_CLOSE="Close",
+        DLG_QUEUED="Order created. Now type /reload in the chat (or log out), then start the Companion."},
 }
 for lang,t in pairs(TEXT) do for k,v in pairs(t) do L.TEXT[lang][k]=v end end
 
@@ -100,18 +102,15 @@ local function dialog()
     local status=Theme.CreateText(d,"GameFontHighlightSmall","muted")
     status:SetPoint("BOTTOMLEFT",16,46); status:SetPoint("RIGHT",-16,0); status:SetJustifyH("LEFT")
     d.status=status
-    local reload=Theme.CreateButton(d,T("DLG_RELOAD"),220,26,"primary",function()
-        X.queueJob()
-        if type(ReloadUI)=="function" then ReloadUI() end
-    end)
-    reload:SetPoint("BOTTOMLEFT",16,12)
-    local queue=Theme.CreateButton(d,T("DLG_QUEUE"),150,26,"default",function()
+    -- A button cannot reload the interface (measurement V2, 11.12.2026): the order is stored and the
+    -- player is asked to type /reload.
+    local queue=Theme.CreateButton(d,T("DLG_QUEUE"),300,26,"primary",function()
         X.queueJob(); status:SetText(T("DLG_QUEUED"))
     end)
-    queue:SetPoint("LEFT",reload,"RIGHT",8,0)
+    queue:SetPoint("BOTTOMLEFT",16,12)
     local close=Theme.CreateButton(d,T("DLG_CLOSE"),110,26,"default",function() d:Hide() end)
     close:SetPoint("BOTTOMRIGHT",-16,12)
-    d.reload,d.queue=reload,queue
+    d.queue=queue
     S.exportDialog=d
     return d
 end
@@ -177,7 +176,8 @@ local function build(view)
             onProgress=function(done,total) run:SetLabel(T("EX_RUNNING",math.floor(done*100/math.max(total,1)))) end,
             onDone=function(text,info)
                 run:SetLabel(T("EX_RUN"))
-                view.message:SetText(T("EX_DONE",L.number(info.rows),L.bytes(info.bytes)))
+                view.message:SetText(T("EX_DONE",L.number(info.rows),L.bytes(info.bytes))..
+                    ((info.bytes or 0)>X.SHOW_LIMIT and " "..T("EX_LONG") or ""))
                 local frame=ns.UI.ExportFrame
                 if frame then
                     frame:ShowText(text,T("EX_WINDOW"),false)

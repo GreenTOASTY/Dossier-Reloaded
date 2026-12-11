@@ -83,7 +83,7 @@ E.type("baseline", {"amount:int","trigger:text"})
 E.type("delta", {"previous:ref","before:int","after:int","delta:int","trigger:text","contexts:refs?"})
 E.type("gap", {"reason:text","previous:ref?"})
 E.type("diagnostic", {"source:text","reason:text","count:int?"})
-local balance, previous, gapReason
+local balance, previous, gapReason, paused
 
 local function gap(reason)
     if reason ~= gapReason then E.emit("gap", {reason=reason, previous=previous}) end
@@ -97,6 +97,18 @@ local function sample(trigger)
     if amount == nil then
         gap(restricted(raw) and "restricted-wallet" or "unavailable-wallet")
         return
+    end
+    -- P6.4: money that changed while the player had switched recording off is not booked into the
+    -- next delta (ingame test 11.12.2026: 13 copper looted during the pause appeared in a 49 copper
+    -- change). Once recording is back an explicit gap and a new baseline follow.
+    local filter = ns.Recording
+    if filter and not filter.enabled("economy.delta@1") then
+        if balance ~= nil and balance ~= amount then paused = true end
+        return
+    end
+    if paused then
+        paused = nil
+        gap("recording-off")
     end
     local seq
     if balance == nil then

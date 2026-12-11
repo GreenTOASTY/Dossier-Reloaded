@@ -139,6 +139,8 @@ function Runtime:Start(fields, at)
         if not seq then return end
         remember(self,seq,"identity.observed@1",self.store)
     end
+    -- P6.3: a different stream remembered by this character hints at an account file the game rejected
+    self.previousStream = marker and marker.stream or nil
     if writable then DossierDBChar.reloaded = {version=1,stream=self.store.data.stream,actor=actor} end
     if self.lastSession then
         local gap = {previous=self.lastSession, lastSeen=self.lastSeen,

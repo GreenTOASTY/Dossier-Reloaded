@@ -134,7 +134,9 @@ end
 -- names only verified archive segments in its receipt; Journal/Offload.lua checks every checksum.
 F.RETENTION={{mode="default"},{mode="days",days=30},{mode="days",days=90},{mode="days",days=180},
     {mode="days",days=365},{mode="events",events=50000},{mode="events",events=200000}}
-F.DEFAULT_KEEP=100000 -- tools/journal_offload.py KEEP
+-- tools/journal_offload.py KEEP; 50,000 since 11.12.2026: about 1.75 distinct values per event keep the
+-- file well below the load limit of 262,143 (PERFORMANCE.md, P6.3).
+F.DEFAULT_KEEP=50000
 function F.retention()
     local r=type(DossierDB)=="table" and DossierDB.retention
     if type(r)=="table" and (r.mode=="days" or r.mode=="events") then return r end
