@@ -1,7 +1,7 @@
 local _,ns=...
 -- P5.32 Automatic relief of the SavedVariables file without loss. tools/journal_offload.py archives
--- the journal outside the game after a session, verifies the archive and writes a data-only receipt
--- (folder Dossier_Archive, global DossierArchiveReceipt): stream, the event number up to which whole
+-- the journal outside the game after a session, verifies the archive and replaces the add-on's own
+-- data-only file Journal/ArchiveReceipt.lua (ns.ArchiveReceipt): stream, the event number up to which whole
 -- segments may leave the file, and a checksum per segment. In the next session this module
 -- recomputes every checksum over its own rows, spread over many frames. Only if all of them match
 -- are those segments removed; context rows stay pinned. Any difference leaves everything in place.
@@ -61,7 +61,7 @@ end
 
 function O.start()
     if running or J.status~="ready" or not J.store or not J.active or J.loggingOut then return end
-    local receipt=DossierArchiveReceipt
+    local receipt=ns.ArchiveReceipt
     if receipt==nil then return end
     local store=J.store
     local through,reason=O.check(receipt,store)
