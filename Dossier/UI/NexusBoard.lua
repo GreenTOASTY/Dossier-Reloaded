@@ -9,7 +9,7 @@ local Loc=ns.Locale
 local function T(key,...) return Loc.get(key,...) end
 
 local TEXT={
-    de={BOARD_EDIT="Layout bearbeiten",BOARD_DONE="Fertig",BOARD_GRID="Raster",BOARD_CANVAS="Frei",
+    de={BOARD_EDIT="Layout bearbeiten",BOARD_DONE="Bearbeitung beenden",BOARD_GRID="Raster",BOARD_CANVAS="Frei",
         BOARD_PAGE="Seite: %s",BOARD_PAGE_N="Seite %d",BOARD_NEW_PAGE="+ Neue Seite",BOARD_RENAME_PAGE="Seite umbenennen",
         BOARD_REMOVE_PAGE="Seite löschen",BOARD_REMOVE_PAGE_Q="Diese Seite mit ihren Komponenten und Anmerkungen löschen?",
         BOARD_DESIGN="Gestaltung",BOARD_ADD_TEXT="+ Text",BOARD_ADD_ARROW="+ Pfeil",BOARD_ADD_ICON="+ Symbol",
@@ -28,7 +28,7 @@ local TEXT={
         E_PAGES="Seitenliste fehlt oder ist zu lang",E_PAGE="Ungültige Seite",E_ITEMS="Ungültige Komponentenliste",
         E_REF="Komponente unbekannt",E_NOTES="Ungültige Anmerkungsliste",E_NOTE="Ungültige Anmerkung",E_COMPONENTS="Ungültige Definitionsliste",
         E_COMPONENT="Ungültige Definition"},
-    en={BOARD_EDIT="Edit layout",BOARD_DONE="Done",BOARD_GRID="Grid",BOARD_CANVAS="Free",
+    en={BOARD_EDIT="Edit layout",BOARD_DONE="Finish editing",BOARD_GRID="Grid",BOARD_CANVAS="Free",
         BOARD_PAGE="Page: %s",BOARD_PAGE_N="Page %d",BOARD_NEW_PAGE="+ New page",BOARD_RENAME_PAGE="Rename page",
         BOARD_REMOVE_PAGE="Delete page",BOARD_REMOVE_PAGE_Q="Delete this page with its components and annotations?",
         BOARD_DESIGN="Design",BOARD_ADD_TEXT="+ Text",BOARD_ADD_ARROW="+ Arrow",BOARD_ADD_ICON="+ Icon",
@@ -82,7 +82,7 @@ local function popup(anchor,entries)
     local m=S.boardMenu
     if not m then
         m=CreateFrame("Frame",nil,S.frame or UIParent,Theme.BACKDROP_TEMPLATE)
-        Theme.ApplyBackdrop(m,"panel","accent")
+        Theme.ApplyBackdrop(m,"header","edge")
         m:SetFrameStrata("DIALOG"); m:EnableMouse(true)
         m.buttons={}
         S.boardMenu=m
@@ -91,7 +91,7 @@ local function popup(anchor,entries)
     for i,e in ipairs(entries) do
         local b=m.buttons[i]
         if not b then
-            b=Theme.CreateButton(m,"",184,22,"default",function(self) m:Hide(); if self.fn then self.fn() end end)
+            b=Theme.CreateButton(m,"",184,22,"ghost",function() m:Hide(); if b.fn then b.fn() end end)
             b:SetPoint("TOPLEFT",8,-6-(i-1)*26)
             m.buttons[i]=b
         end
@@ -126,6 +126,7 @@ end
 
 -- Toolbar ------------------------------------------------------------------------------------------
 function S.PageName(w,index)
+    index=tonumber(index) or 1
     local p=L().pages(w)[index]
     return p and p.name or T("BOARD_PAGE_N",index)
 end
@@ -177,25 +178,26 @@ function S.ToggleEdit(on)
     return view.editing
 end
 
+-- M4d: tools on the right of the toolbar (prototype order: page, Grid | Canvas, edit, library).
 function S.BuildBoardBar(view)
-    local Theme=ns.Theme
-    local bar=CreateFrame("Frame",nil,view)
-    bar:SetPoint("TOPLEFT",0,-28); bar:SetPoint("RIGHT",0,0); bar:SetHeight(24)
-    view.pageButton=Theme.CreateButton(bar,"",170,22,"default",function(self) S.OpenPageMenu(self) end)
-    view.pageButton:SetPoint("TOPLEFT",0,0)
-    view.modeGrid=S.Chip(bar,T("BOARD_GRID"),function() S.SetBoardMode("grid") end,80)
-    view.modeGrid:SetPoint("LEFT",view.pageButton,"RIGHT",10,0)
-    view.modeCanvas=S.Chip(bar,T("BOARD_CANVAS"),function() S.SetBoardMode("canvas") end,80)
-    view.modeCanvas:SetPoint("LEFT",view.modeGrid,"RIGHT",4,0)
-    view.editButton=Theme.CreateButton(bar,T("BOARD_EDIT"),140,22,"primary",function() S.ToggleEdit() end)
-    view.editButton:SetPoint("TOPRIGHT",0,0)
-    view.designButton=Theme.CreateButton(bar,T("BOARD_DESIGN"),110,22,"default",function(self)
-        popup(self,{{T("BOARD_ADD_TEXT"),function() S.AddNote("text") end},{T("BOARD_ADD_ARROW"),function() S.AddNote("arrow") end},
-            {T("BOARD_ADD_ICON"),function() S.AddNote("icon") end},{T("CANCEL"),function() end}})
-    end)
-    view.designButton:SetPoint("RIGHT",view.editButton,"LEFT",-8,0)
+    local Theme,C=ns.Theme,ns.NexusChrome
+    local main=view.main or view
+    local bar=CreateFrame("Frame",nil,main)
+    bar:SetPoint("TOPRIGHT",main,"TOPRIGHT",-16,-20); bar:SetSize(10,24)
+    view.libraryButton=S.Chip(bar,T("LIB_OPEN"),function() S.ToggleLibrary() end,96)
+    view.libraryButton:SetPoint("TOPRIGHT",0,0)
+    view.editButton=Theme.CreateButton(bar,T("BOARD_EDIT"),150,22,"default",function() S.ToggleEdit(true) end)
+    view.editButton:SetPoint("RIGHT",view.libraryButton,"LEFT",-6,0)
+    view.doneButton=Theme.CreateButton(bar,T("BOARD_DONE"),150,22,"primary",function() S.ToggleEdit(false) end)
+    view.doneButton:SetPoint("RIGHT",view.libraryButton,"LEFT",-6,0)
+    view.doneButton:Hide()
+    view.modeSeg=C.seg(bar,{{"grid",T("BOARD_GRID"),"grid"},{"canvas",T("BOARD_CANVAS"),"canvas"}},function(id) S.SetBoardMode(id) end)
+    view.modeSeg:SetPoint("RIGHT",view.editButton,"LEFT",-6,0)
+    view.pageButton=C.dropdown(bar,140,function(self) S.OpenPageMenu(self) end)
+    view.pageButton:SetPoint("RIGHT",view.modeSeg,"LEFT",-6,0)
     view.boardBar=bar
-    -- faint column guides, only while editing in grid mode
+    -- faint grid lines (columns and rows), only while editing; dotted look in canvas mode is not drawn
+    view.rowGuides={}
     view.guides={}
     for i=1,L().COLS-1 do
         local g=view.content:CreateTexture(nil,"BACKGROUND")
@@ -251,6 +253,7 @@ local function place(frame,content,x,y,w,h)
     frame:SetPoint("TOPLEFT",content,"TOPLEFT",x,-y)
     frame:SetSize(w,h)
     frame.anchor={x=x,y=y,w=w,h=h}
+    if S.AdaptCard then S.AdaptCard(frame,w,h) end
 end
 
 local function editOverlay(view,card)
@@ -635,7 +638,29 @@ function S.LayoutBoard(view)
             if view.editing then o:Show() else o:Hide() end
         end
     end
-    -- guides
+    -- guides: columns and rows of the grid while editing
+    local rows=0
+    if view.editing and mode=="grid" then
+        local height=math.max(view.scroll and view.scroll:GetHeight() or 400,L().bottom(items,mode,cell)+200)
+        rows=math.min(80,math.floor(height/(L().ROW+L().GAP)))
+    end
+    for r=1,math.max(rows,#view.rowGuides) do
+        local g=view.rowGuides[r]
+        if not g and r<=rows then
+            g=view.content:CreateTexture(nil,"BACKGROUND")
+            g:SetColorTexture(1,1,1,0.05)
+            view.rowGuides[r]=g
+        end
+        if g then
+            if r<=rows then
+                g:ClearAllPoints()
+                g:SetPoint("TOPLEFT",view.content,"TOPLEFT",0,-(r*(L().ROW+L().GAP)-L().GAP/2))
+                g:SetPoint("RIGHT",view.content,"RIGHT",0,0)
+                g:SetHeight(1)
+                g:Show()
+            else g:Hide() end
+        end
+    end
     for i,g in ipairs(view.guides) do
         if view.editing and mode=="grid" then
             g:ClearAllPoints()
@@ -650,12 +675,12 @@ function S.LayoutBoard(view)
     for _,n in ipairs(page.notes) do bottom=math.max(bottom,(n.y2 or n.y)+(n.h or n.w or 0),n.y+(n.h or n.w or 0)) end
     view.content:SetHeight(math.max(bottom+(view.editing and 200 or 20),1))
     -- toolbar
-    view.pageButton:SetLabel(T("BOARD_PAGE",S.PageName(w,w.page)))
-    view.modeGrid:SetActive(mode=="grid"); view.modeCanvas:SetActive(mode=="canvas")
-    view.editButton:SetLabel(T(view.editing and "BOARD_DONE" or "BOARD_EDIT"))
-    if view.note then
-        view.note:SetText(view.editing and T("BOARD_EDIT_HINT")
-            or T(mode=="grid" and "BOARD_FOOT_GRID" or "BOARD_FOOT_CANVAS",#items,notes))
+    view.pageButton:SetLabel(S.PageName(w,w.page))
+    view.modeSeg:SetValue(mode)
+    if view.editing then view.editButton:Hide(); view.doneButton:Show() else view.doneButton:Hide(); view.editButton:Show() end
+    if S.active=="workspace" and S.SetFooter then
+        S.SetFooter(view.editing and T("BOARD_EDIT_HINT") or T(mode=="grid" and "BOARD_FOOT_GRID" or "BOARD_FOOT_CANVAS",#items,notes),
+            not view.editing and T("FOOT_TIP") or nil)
     end
     if view.empty then if #view.cards==0 and notes==0 then view.empty:Show() else view.empty:Hide() end end
 end
@@ -674,8 +699,9 @@ local baseCheck,baseSave=S.CheckImport,S.SaveImport
 function S.CheckImport(text)
     local value=ns.NexusJson.decode(text)
     if type(value)~="table" or value.dossier~=L().FORMAT then return baseCheck(text) end
-    local clean,errs=L().validate(value)
+    local clean,detail=L().validate(value)
     if not clean then
+        local errs=detail
         local lines={}
         for i=1,math.min(#errs,6) do lines[#lines+1]="• "..S.errorText(errs[i]) end
         return nil,table.concat(lines,"\n")
@@ -686,7 +712,8 @@ function S.CheckImport(text)
         if p>1 then items=items+#page.items end
     end
     if #S.nexus().workspaces>=S.MAX_WORKSPACES then return nil,T("IMP_WS_FULL",S.MAX_WORKSPACES) end
-    return {workspace=clean,components=errs},T("IMP_WORKSPACE",clean.name or "Workspace",#clean.pages,items,notes,#errs)
+    -- on success validate returns the own component definitions as second value
+    return {workspace=clean,components=detail},T("IMP_WORKSPACE",clean.name or "Workspace",#clean.pages,items,notes,#detail)
 end
 function S.SaveImport(result)
     if not result.workspace then return baseSave(result) end

@@ -25,6 +25,11 @@ Theme.COLORS = {
     dark = { 0.04, 0.05, 0.06, 1 },
     -- text on an accent fill (Nexus: dark or white depending on the accent's brightness)
     onAccent = { 0.04, 0.05, 0.06, 1 },
+    -- transparent (ghost buttons, rail) and the prototype's "good" colour (status line)
+    none = { 0, 0, 0, 0 },
+    good = { 0.52, 0.73, 0.67, 1 },
+    highlight = { 0.20, 0.22, 0.25, 1 },
+    edge = { 0.26, 0.27, 0.30, 1 },
 }
 
 Theme.HEADER_HEIGHT = 56
@@ -238,12 +243,21 @@ function Theme.CreateHeader(window, title, subtitle)
 end
 
 local BUTTON_STYLES = {
+    -- prototype V5: control surface with edge border, highlight on hover
     default = {
-        background = "card",
-        hover = "cardHover",
-        border = "border",
-        hoverBorder = "accent",
+        background = "cardHover",
+        hover = "highlight",
+        border = "edge",
+        hoverBorder = "muted",
         text = "text",
+    },
+    ghost = {
+        background = "none",
+        hover = "highlight",
+        border = "none",
+        hoverBorder = "none",
+        text = "muted",
+        hoverText = "text",
     },
     primary = {
         background = "accent",
@@ -264,9 +278,12 @@ function Theme.CreateButton(parent, label, width, height, style, onClick, templa
     button:SetSize(width or 100, height or 22)
     Theme.ApplyBackdrop(button, palette.background, palette.border)
 
+    -- Nexus M4d: the prototype's narrow text font when NexusChrome is loaded
+    local chrome = ns and ns.NexusChrome
     local text = Theme.CreateText(
         button,
-        style == "primary" and "GameFontNormal" or "GameFontHighlightSmall",
+        chrome and chrome.font(style == "primary" and "title" or "small")
+            or (style == "primary" and "GameFontNormal" or "GameFontHighlightSmall"),
         palette.text
     )
     text:SetPoint("LEFT", 4, 0)
@@ -287,7 +304,7 @@ function Theme.CreateButton(parent, label, width, height, style, onClick, templa
         if self:IsEnabled() then
             Theme.SetBackgroundColor(self, hovered and palette.hover or palette.background)
             Theme.SetBorderColor(self, hovered and palette.hoverBorder or palette.border)
-            text:SetTextColor(Theme.Color(palette.text))
+            text:SetTextColor(Theme.Color(hovered and palette.hoverText or palette.text))
         else
             Theme.SetBackgroundColor(self, "card")
             Theme.SetBorderColor(self, "card")

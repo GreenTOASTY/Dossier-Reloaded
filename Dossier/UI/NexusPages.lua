@@ -22,7 +22,7 @@ local TEXT={
         WS_NOTE="Rechtsklick auf eine Karte: bearbeiten, exportieren, verschieben, entfernen. „Bibliothek“ fügt Komponenten hinzu oder importiert eigene.",
         WS_EMPTY="Dieser Workspace ist leer. Öffne die Bibliothek, um Komponenten hinzuzufügen.",WS_MISSING="Komponente fehlt",
         WS_MISSING_HINT="Die Definition wurde aus der Bibliothek entfernt.",
-        LIB_OPEN="Bibliothek",LIB_TITLE="Komponentenbibliothek",LIB_IMPORT="Importieren",LIB_SPEC="Spezifikation für KI",LIB_PACKAGE="Komponenten dieses Workspace als Paket exportieren",EXPORT_PACKAGE_TITLE="Komponentenpaket als Text (zum Teilen oder Importieren)",
+        LIB_OPEN="Bibliothek",LIB_SUB="Hinzufügen · teilen · importieren",LIB_ALL="Alle",LIB_STD="Standard",LIB_OWN="Eigene",LIB_SHARE_PACKAGE="Komponenten teilen",LIB_SHARE="Workspace teilen",FILTER="Filter",PILL_LIVE="Live · alle 2 s",FOOT_TIP="Tipp: Layout bearbeiten, dann Ecken ziehen",LIB_TITLE="Komponentenbibliothek",LIB_IMPORT="Importieren",LIB_SPEC="Spezifikation für KI",LIB_PACKAGE="Komponenten dieses Workspace als Paket exportieren",EXPORT_PACKAGE_TITLE="Komponentenpaket als Text (zum Teilen oder Importieren)",
         LIB_SPEC_TITLE="Dossier Component Specification (für ChatGPT, Claude usw.)",
         LIB_HINT="„+“ fügt die Komponente dem Workspace hinzu. Eigene Komponenten: Spezifikation kopieren, deiner KI beschreiben, was du willst, Antwort importieren.",
         ORIGIN_builtin="eingebaut",ORIGIN_own="eigene",ORIGIN_import="importiert",
@@ -74,7 +74,7 @@ local TEXT={
         WS_NOTE="Right click on a card: edit, export, move, remove. \"Library\" adds components or imports your own.",
         WS_EMPTY="This workspace is empty. Open the library to add components.",WS_MISSING="Component missing",
         WS_MISSING_HINT="The definition was removed from the library.",
-        LIB_OPEN="Library",LIB_TITLE="Component library",LIB_IMPORT="Import",LIB_SPEC="Specification for AI",LIB_PACKAGE="Export this workspace's components as a package",EXPORT_PACKAGE_TITLE="Component package as text (to share or import)",
+        LIB_OPEN="Library",LIB_SUB="Add · share · import",LIB_ALL="All",LIB_STD="Standard",LIB_OWN="Own",LIB_SHARE_PACKAGE="Share components",LIB_SHARE="Share workspace",FILTER="Filter",PILL_LIVE="Live · every 2 s",FOOT_TIP="Tip: edit the layout, then drag the corners",LIB_TITLE="Component library",LIB_IMPORT="Import",LIB_SPEC="Specification for AI",LIB_PACKAGE="Export this workspace's components as a package",EXPORT_PACKAGE_TITLE="Component package as text (to share or import)",
         LIB_SPEC_TITLE="Dossier Component Specification (for ChatGPT, Claude etc.)",
         LIB_HINT="\"+\" adds the component to the workspace. Your own: copy the specification, tell your AI what you want, import the answer.",
         ORIGIN_builtin="built-in",ORIGIN_own="own",ORIGIN_import="imported",
@@ -153,6 +153,12 @@ end
 local RANGES={{"session",{last="session"},"RANGE_SESSION"},{"today",{last="today"},"RANGE_TODAY"},
     {"week",{days=7},"RANGE_WEEK"},{"all",{last="all"},"RANGE_ALL"}}
 
+local VIEW_NAMES={metric="V_METRIC",list="V_LIST",bar="V_BAR"}
+function S.RangeLabel(id)
+    for _,r in ipairs(RANGES) do if r[1]==id then return T(r[3]) end end
+    return T("RANGE_ALL")
+end
+
 local function workspaceSettings()
     local ws=S.activeWorkspace()
     if ws.range==nil then ws.range="session" end
@@ -204,26 +210,37 @@ function S.evaluateItem(item,ws)
 end
 
 local ROWS,BARS=6,24
+-- M4d: card of the prototype: title, menu dots, meta line (range · view), value in the accent colour.
 local function newCard(content,kind)
-    local Theme=ns.Theme
-    local card=Theme.CreateCard(content,"")
+    local Theme,C=ns.Theme,ns.NexusChrome
+    local card=Theme.CreatePanel(content,"card","border")
     card.kind=kind
     card:EnableMouse(true)
+    card.title=C.text(card,"title","text")
+    card.title:SetPoint("TOPLEFT",10,-8); card.title:SetPoint("RIGHT",-30,0); card.title:SetWordWrap(false)
+    card.menu=CreateFrame("Button",nil,card)
+    card.menu:SetSize(22,16); card.menu:SetPoint("TOPRIGHT",-5,-6)
+    card.menu.glyph=C.glyph(card.menu,"dots",16); card.menu.glyph:SetPoint("CENTER")
+    card.menu:SetScript("OnClick",function() if S.OpenItemMenu then S.OpenItemMenu(card) end end)
+    card.menu:SetScript("OnEnter",function(self) self.glyph:SetColor("text") end)
+    card.menu:SetScript("OnLeave",function(self) self.glyph:SetColor("muted") end)
+    card.meta=C.text(card,"meta","muted")
+    card.meta:SetPoint("TOPLEFT",10,-25); card.meta:SetPoint("RIGHT",-10,0); card.meta:SetWordWrap(false)
     if kind=="metric" then
-        card.value=Theme.CreateText(card,"GameFontNormalHuge","text")
-        card.value:SetPoint("TOPLEFT",10,-28)
+        card.value=C.text(card,"value","accent")
+        card.value:SetPoint("TOPLEFT",10,-42)
     elseif kind=="rows" then
         card.lines={}
         for n=1,ROWS do
-            local name=Theme.CreateText(card,"GameFontHighlight","text")
-            name:SetPoint("TOPLEFT",10,-28-(n-1)*22); name:SetWordWrap(false)
-            local value=Theme.CreateText(card,"GameFontHighlight","muted")
-            value:SetPoint("TOPRIGHT",-10,-28-(n-1)*22); value:SetJustifyH("RIGHT")
+            local name=C.text(card,"small","text")
+            name:SetPoint("TOPLEFT",10,-44-(n-1)*20); name:SetWordWrap(false)
+            local value=C.text(card,"small","muted")
+            value:SetPoint("TOPRIGHT",-10,-44-(n-1)*20); value:SetJustifyH("RIGHT")
             name:SetPoint("RIGHT",value,"LEFT",-8,0)
             card.lines[n]={name=name,value=value}
         end
     end
-    card.caption=Theme.CreateText(card,"GameFontHighlightSmall","muted")
+    card.caption=C.text(card,"meta","muted")
     card.caption:SetPoint("BOTTOMLEFT",10,8); card.caption:SetPoint("RIGHT",-10,0)
     card.caption:SetWordWrap(false)
     if kind=="bars" then
@@ -247,11 +264,11 @@ local function newCard(content,kind)
             col:Hide()
             card.columns[n]=col
         end
-        card.top=Theme.CreateText(card,"GameFontHighlightSmall","muted")
-        card.top:SetPoint("TOPRIGHT",-10,-8)
-        card.first=Theme.CreateText(card,"GameFontHighlightSmall","muted")
+        card.top=C.text(card,"meta","muted")
+        card.top:SetPoint("TOPRIGHT",-10,-25)
+        card.first=C.text(card,"meta","muted")
         card.first:SetPoint("BOTTOMLEFT",10,24)
-        card.last=Theme.CreateText(card,"GameFontHighlightSmall","muted")
+        card.last=C.text(card,"meta","muted")
         card.last:SetPoint("BOTTOMRIGHT",-10,24)
     end
     card:SetScript("OnMouseUp",function(self,button)
@@ -280,13 +297,31 @@ local function syncCards(view)
         local card=view.pool[kind][used[kind]]
         if not card then card=newCard(view.content,kind); view.pool[kind][used[kind]]=card end
         card.index,card.item=index,item
-        card.title:SetText(string.upper(def and Spec.titleOf(def,item,lang()) or T("WS_MISSING")))
+        card.title:SetText(def and Spec.titleOf(def,item,lang()) or T("WS_MISSING"))
+        card.meta:SetText(def and (S.RangeLabel(item.range or ws.range).." · "..T(VIEW_NAMES[def.view] or "V_METRIC")) or "")
         card:Show()
         view.cards[#view.cards+1]=card
         if kind=="metric" then view.tiles[#view.tiles+1]=card else view.lists[#view.lists+1]=card end
     end
     view.signature=#items..":"..tostring(ws.page or 1)
     layoutCards(view)
+end
+
+-- Small metric cards show only the number, centred (down to one grid cell).
+function S.AdaptCard(card,w,h)
+    if card.kind~="metric" or not card.value then return end
+    local bare=h<92 or w<130
+    local C=ns.NexusChrome
+    local font=_G[C.font((h<50 or w<90) and "valueSmall" or "value")]
+    if card.bare==bare and card.font==font then return end
+    card.bare,card.font=bare,font
+    if font and card.value.SetFontObject then card.value:SetFontObject(font) end
+    card.value:ClearAllPoints()
+    for _,part in ipairs({card.title,card.meta,card.menu,card.caption}) do
+        if bare then part:Hide() else part:Show() end
+    end
+    if bare then card.value:SetPoint("CENTER",card,"CENTER",0,0)
+    else card.value:SetPoint("TOPLEFT",10,-42) end
 end
 
 local function fillCard(card,ws)
@@ -305,7 +340,7 @@ local function fillCard(card,ws)
     if card.kind=="bars" then
         local n=math.min(#rows,BARS)
         local w=(card:GetWidth() or 300)-20
-        local h=(card:GetHeight() or ROWS_H)-28-44
+        local h=(card:GetHeight() or ROWS_H)-44-44
         local gap=2
         local cw=n>0 and math.max(2,(w-(n-1)*gap)/n) or 0
         for i,col in ipairs(card.columns) do
@@ -325,7 +360,7 @@ local function fillCard(card,ws)
         card.caption:SetText(#rows==0 and caption(r.status,T("C_EMPTY_LIST")) or caption(r.status=="ok" and "" or r.status,defCaption(r.def)))
         return
     end
-    local fit=math.floor(((card:GetHeight() or ROWS*22+54)-54)/22)
+    local fit=math.floor(((card:GetHeight() or ROWS*20+70)-70)/20)
     for n,line in ipairs(card.lines) do
         local row=n<=fit and rows[n] or nil
         line.name:SetText(row and keyText(row) or "")
@@ -335,42 +370,59 @@ local function fillCard(card,ws)
     card.caption:SetText(#rows==0 and caption(status,T("C_EMPTY_LIST")) or caption(status=="ok" and "" or status,defCaption(r.def)))
 end
 
+function S.SetWorkspaceRange(id)
+    workspaceSettings().range=id
+    S.pages.workspace.refresh(S.views.workspace)
+end
+function S.SetWorkspaceScope(scope)
+    workspaceSettings().scope=scope=="all" and "all" or "character"
+    S.pages.workspace.refresh(S.views.workspace)
+end
+
+-- M4d: layout of the prototype: toolbar (eyebrow, title, page, Grid/Canvas, edit, library), filter bar,
+-- board; the library docks on the right and narrows everything else instead of covering it.
 local function workspaceBuild(view)
-    local Theme=ns.Theme
-    view.ranges={}
-    local x=0
-    for i,r in ipairs(RANGES) do
-        local b=chip(view,T(r[3]),function() workspaceSettings().range=r[1]; S.pages.workspace.refresh(view) end)
-        b:SetPoint("TOPLEFT",x,0)
-        x=x+100
-        view.ranges[i]=b
-    end
-    view.scope=chip(view,"",function()
-        local ws=workspaceSettings()
-        ws.scope=ws.scope=="all" and "character" or "all"
-        S.pages.workspace.refresh(view)
-    end,140)
-    view.scope:SetPoint("TOPRIGHT",0,0)
-    view.libraryButton=Theme.CreateButton(view,T("LIB_OPEN"),110,22,"primary",function() S.ToggleLibrary() end)
-    view.libraryButton:SetPoint("RIGHT",view.scope,"LEFT",-8,0)
-    local scroll=CreateFrame("ScrollFrame",nil,view,"UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT",0,-60); scroll:SetPoint("BOTTOMRIGHT",-22,22)
+    local Theme,C=ns.Theme,ns.NexusChrome
+    local main=CreateFrame("Frame",nil,view)
+    main:SetPoint("TOPLEFT"); main:SetPoint("BOTTOMRIGHT")
+    view.main=main
+    view.eyebrow=C.text(main,"eyebrow","muted")
+    view.eyebrow:SetPoint("TOPLEFT",16,-14)
+    view.heading=C.text(main,"h1","text")
+    view.heading:SetPoint("TOPLEFT",16,-28); view.heading:SetWordWrap(false)
+    view.filterLabel=C.eyebrow(main,T("FILTER"))
+    view.filterLabel:SetPoint("TOPLEFT",16,-72)
+    view.rangeDrop=C.dropdown(main,150,function(self)
+        local entries={}
+        for _,r in ipairs(RANGES) do entries[#entries+1]={T(r[3]),function() S.SetWorkspaceRange(r[1]) end} end
+        S.BoardPopup(self,entries)
+    end)
+    view.rangeDrop:SetPoint("TOPLEFT",62,-65)
+    view.scopeDrop=C.dropdown(main,150,function(self)
+        S.BoardPopup(self,{{T("SCOPE_ALL"),function() S.SetWorkspaceScope("all") end},
+            {T("SCOPE_CHAR"),function() S.SetWorkspaceScope("character") end}})
+    end)
+    view.scopeDrop:SetPoint("LEFT",view.rangeDrop,"RIGHT",6,0)
+    view.pill=C.pill(main)
+    view.pill:SetPoint("LEFT",view.scopeDrop,"RIGHT",10,0)
+    view.pill:SetText(T("PILL_LIVE"))
+    local scroll=CreateFrame("ScrollFrame",nil,main,"UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT",14,-100); scroll:SetPoint("BOTTOMRIGHT",-34,10)
     local content=CreateFrame("Frame",nil,scroll)
     content:SetSize(1,1)
     scroll:SetScrollChild(content)
     view.scroll,view.content=scroll,content
-    view.empty=Theme.CreateText(content,"GameFontHighlight","muted")
+    view.empty=C.text(content,"body","muted")
     view.empty:SetPoint("TOPLEFT",4,-8)
     view.empty:SetText(T("WS_EMPTY"))
-    view.note=Theme.CreateText(view,"GameFontHighlightSmall","muted")
-    view.note:SetPoint("BOTTOMLEFT",0,4); view.note:SetPoint("RIGHT",0,0)
-    view.note:SetText(T("WS_NOTE"))
     view.cards={}
+    view.editing=false
     S.BuildBoardBar(view)
     syncCards(view)
     view.workspace=workspaceSettings()
     view.layout=function() layoutCards(view) end
-    view:SetScript("OnSizeChanged",view.layout)
+    -- the board area changes with the window and when the library docks (sizes resolve a frame later)
+    main:SetScript("OnSizeChanged",view.layout)
     -- live: refresh every 2 s while visible (queries are cached until the journal grows)
     local elapsed=0
     view:SetScript("OnUpdate",function(self,dt)
@@ -383,9 +435,12 @@ end
 
 local function workspaceRefresh(view)
     local ws=workspaceSettings()
-    for i,r in ipairs(RANGES) do view.ranges[i]:SetActive(r[1]==ws.range) end
-    view.scope:SetLabel(T(ws.scope=="all" and "SCOPE_ALL" or "SCOPE_CHAR"))
-    view.scope:SetActive(ws.scope=="character")
+    local _,index=S.activeWorkspace()
+    local name=S.workspaceName(ws,index)
+    view.rangeDrop:SetLabel(S.RangeLabel(ws.range))
+    view.scopeDrop:SetLabel(T(ws.scope=="all" and "SCOPE_ALL" or "SCOPE_CHAR"))
+    view.heading:SetText(name)
+    view.eyebrow:SetText(string.upper(name.." / "..(S.PageName and S.PageName(ws,ws.page) or "")))
     -- another workspace or changed items: rebuild the cards
     local items=ns.NexusSpec.items(ws)
     if rawget(view,"workspace")~=ws or rawget(view,"signature")~=#items..":"..tostring(ws.page or 1) or rawget(view,"dirty") then
@@ -397,6 +452,7 @@ local function workspaceRefresh(view)
     for _,card in ipairs(view.cards) do fillCard(card,ws) end
 end
 S.RegisterPage("workspace","NAV_WORKSPACE",workspaceBuild,workspaceRefresh)
+S.pages.workspace.full=true
 
 local function refreshWorkspace()
     local view=S.views and S.views.workspace
@@ -556,72 +612,116 @@ function S.OpenBuilder(index)
 end
 
 -- Library side bar ---------------------------------------------------------------------------------
-local VIEW_NAMES={metric="V_METRIC",list="V_LIST",bar="V_BAR"}
 local LIB_ROWS=40
+S.LIB_W=252
+local KIND_GLYPH={metric="123",list="=",bar="|||"}
+local function dockLibrary(view,open)
+    view.main:ClearAllPoints()
+    view.main:SetPoint("TOPLEFT")
+    view.main:SetPoint("BOTTOMRIGHT",open and -S.LIB_W or 0,0)
+    if view.libraryButton and view.libraryButton.SetActive then view.libraryButton:SetActive(open) end
+    if view.layout then view.layout() end
+end
 function S.ToggleLibrary(force)
-    local Theme,Spec=ns.Theme,ns.NexusSpec
+    local Theme,Spec,C=ns.Theme,ns.NexusSpec,ns.NexusChrome
     local view=S.views.workspace
     local lib=S.libraryPanel
     if not lib then
-        lib=CreateFrame("Frame",nil,view,Theme.BACKDROP_TEMPLATE)
-        Theme.ApplyBackdrop(lib,"panel","accent")
-        lib:SetPoint("TOPRIGHT",view,"TOPRIGHT",0,-58); lib:SetPoint("BOTTOMRIGHT",view,"BOTTOMRIGHT",0,22)
-        lib:SetWidth(300); lib:SetFrameStrata("HIGH"); lib:EnableMouse(true)
-        local title=Theme.CreateText(lib,"GameFontNormal","accent")
-        title:SetPoint("TOPLEFT",12,-10); title:SetText(T("LIB_TITLE"))
-        local close=Theme.CreateCloseButton(lib,function() lib:Hide() end)
-        close:SetPoint("TOPRIGHT",-4,-4)
-        lib.import=Theme.CreateButton(lib,T("LIB_IMPORT"),134,22,"primary",function() S.OpenImport() end)
-        lib.import:SetPoint("TOPLEFT",10,-34)
-        lib.spec=Theme.CreateButton(lib,T("LIB_SPEC"),134,22,"default",function()
+        lib=Theme.CreatePanel(view,"header","none")
+        lib:SetPoint("TOPRIGHT",view,"TOPRIGHT",0,0); lib:SetPoint("BOTTOMRIGHT",view,"BOTTOMRIGHT",0,0)
+        lib:SetWidth(S.LIB_W); lib:EnableMouse(true)
+        lib:SetFrameLevel((view:GetFrameLevel() or 1)+10)
+        local rule=C.rule(lib,true,"border")
+        rule:SetPoint("TOPLEFT"); rule:SetPoint("BOTTOMLEFT")
+        local title=C.text(lib,"title","text")
+        title:SetPoint("TOPLEFT",12,-13); title:SetText(T("LIB_TITLE"))
+        local sub=C.text(lib,"meta","muted")
+        sub:SetPoint("TOPLEFT",12,-30); sub:SetText(T("LIB_SUB"))
+        local close=Theme.CreateButton(lib,"×",22,22,"ghost",function() lib:Hide(); dockLibrary(view,false) end)
+        close:SetPoint("TOPRIGHT",-8,-9)
+        lib.filter="all"
+        lib.seg=C.seg(lib,{{"all",T("LIB_ALL")},{"builtin",T("LIB_STD")},{"own",T("LIB_OWN")}},function(id)
+            lib.filter=id; S.ToggleLibrary(true)
+        end)
+        lib.seg:SetPoint("TOPLEFT",12,-50)
+        -- footer: annotations, import and sharing (prototype library footer)
+        local foot=CreateFrame("Frame",nil,lib)
+        foot:SetPoint("BOTTOMLEFT",1,0); foot:SetPoint("BOTTOMRIGHT",0,0); foot:SetHeight(122)
+        local frule=C.rule(foot,false,"border")
+        frule:SetPoint("TOPLEFT"); frule:SetPoint("TOPRIGHT")
+        lib.noteButtons={}
+        for i,k in ipairs({"text","arrow","icon"}) do
+            local b=Theme.CreateButton(foot,T(({"BOARD_ADD_TEXT","BOARD_ADD_ARROW","BOARD_ADD_ICON"})[i]),72,22,"default",
+                function() S.AddNote(k) end)
+            b:SetPoint("TOPLEFT",10+(i-1)*78,-10)
+            lib.noteButtons[k]=b
+        end
+        lib.import=Theme.CreateButton(foot,T("LIB_IMPORT"),228,24,"primary",function() S.OpenImport() end)
+        lib.import:SetPoint("TOPLEFT",10,-38)
+        lib.package=Theme.CreateButton(foot,T("LIB_SHARE_PACKAGE"),111,22,"default",function() S.ExportWorkspace() end)
+        lib.package:SetPoint("TOPLEFT",10,-68)
+        lib.share=Theme.CreateButton(foot,T("LIB_SHARE"),111,22,"default",function() S.ExportWorkspaceLayout() end)
+        lib.share:SetPoint("LEFT",lib.package,"RIGHT",6,0)
+        lib.spec=Theme.CreateButton(foot,T("LIB_SPEC"),228,20,"ghost",function()
             if ns.UI.ExportFrame and ns.UI.ExportFrame.ShowText then ns.UI.ExportFrame:ShowText(Spec.describe(lang()),T("LIB_SPEC_TITLE")) end
         end)
-        lib.spec:SetPoint("LEFT",lib.import,"RIGHT",8,0)
-        lib.package=Theme.CreateButton(lib,T("LIB_PACKAGE"),276,22,"default",function() S.ExportWorkspace() end)
-        lib.package:SetPoint("TOPLEFT",10,-60)
-        local hint=Theme.CreateText(lib,"GameFontHighlightSmall","muted")
-        hint:SetPoint("TOPLEFT",12,-88); hint:SetPoint("RIGHT",-12,0); hint:SetText(T("LIB_HINT"))
+        lib.spec:SetPoint("TOPLEFT",10,-96)
         local scroll=CreateFrame("ScrollFrame",nil,lib,"UIPanelScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT",6,-126); scroll:SetPoint("BOTTOMRIGHT",-26,8)
+        scroll:SetPoint("TOPLEFT",6,-82); scroll:SetPoint("BOTTOMRIGHT",-26,126)
         local content=CreateFrame("Frame",nil,scroll)
-        content:SetSize(260,1)
+        content:SetSize(218,1)
         scroll:SetScrollChild(content)
         lib.content,lib.rows=content,{}
         for i=1,LIB_ROWS do
-            local r=CreateFrame("Frame",nil,content)
-            r:SetSize(260,30); r:SetPoint("TOPLEFT",0,-(i-1)*32)
-            r.name=Theme.CreateText(r,"GameFontHighlight","text")
-            r.name:SetPoint("TOPLEFT",4,-2); r.name:SetPoint("RIGHT",-64,0); r.name:SetWordWrap(false)
-            r.kind=Theme.CreateText(r,"GameFontHighlightSmall","muted")
-            r.kind:SetPoint("TOPLEFT",4,-16)
-            r.add=Theme.CreateButton(r,"+",26,22,"primary",function()
+            local r=CreateFrame("Frame",nil,content,Theme.BACKDROP_TEMPLATE)
+            Theme.ApplyBackdrop(r,"none","none")
+            r:SetSize(218,42); r:SetPoint("TOPLEFT",0,-(i-1)*44)
+            r:EnableMouse(true)
+            r:SetScript("OnEnter",function(self) Theme.SetBackgroundColor(self,"highlight"); Theme.SetBorderColor(self,"edge") end)
+            r:SetScript("OnLeave",function(self) Theme.SetBackgroundColor(self,"none"); Theme.SetBorderColor(self,"none") end)
+            r.icon=Theme.CreatePanel(r,"highlight","none")
+            r.icon:SetSize(30,30); r.icon:SetPoint("LEFT",6,0)
+            r.glyph=C.text(r.icon,"meta","accent")
+            r.glyph:SetPoint("CENTER",0,0); r.glyph:SetJustifyH("CENTER"); r.glyph:SetJustifyV("MIDDLE")
+            r.name=C.text(r,"small","text")
+            r.name:SetPoint("TOPLEFT",44,-7); r.name:SetPoint("RIGHT",-56,0); r.name:SetWordWrap(false)
+            r.kind=C.text(r,"meta","muted")
+            r.kind:SetPoint("TOPLEFT",44,-23); r.kind:SetPoint("RIGHT",-56,0); r.kind:SetWordWrap(false)
+            r.add=Theme.CreateButton(r,"+",24,22,"ghost",function()
                 if r.id and Spec.addItem(workspaceSettings(),r.id) then refreshWorkspace() end
             end)
-            r.add:SetPoint("RIGHT",0,0)
-            r.remove=Theme.CreateButton(r,"×",26,22,"default",function()
+            r.add.label:SetTextColor(Theme.Color("accent"))
+            r.add:SetPoint("RIGHT",-2,0)
+            r.remove=Theme.CreateButton(r,"×",24,22,"ghost",function()
                 if r.id and r.origin~="builtin" then Spec.remove(r.id); S.ToggleLibrary(true); refreshWorkspace() end
             end)
-            r.remove:SetPoint("RIGHT",r.add,"LEFT",-4,0)
+            r.remove:SetPoint("RIGHT",r.add,"LEFT",-2,0)
             r:Hide()
             lib.rows[i]=r
         end
         S.libraryPanel=lib
         lib:Hide()
     end
-    if force==nil and lib:IsShown() then lib:Hide(); return lib end
-    local list=Spec.list()
+    if force==nil and lib:IsShown() then lib:Hide(); dockLibrary(view,false); return lib end
+    lib.seg:SetValue(lib.filter)
+    local list={}
+    for _,e in ipairs(Spec.list()) do
+        if lib.filter=="all" or (lib.filter=="builtin")==(e.origin=="builtin") then list[#list+1]=e end
+    end
     for i,r in ipairs(lib.rows) do
         local e=list[i]
         if e then
             r.id,r.origin=e.id or e.def.id,e.origin
             r.name:SetText(Spec.titleOf(e.def,nil,lang()))
             r.kind:SetText(T(VIEW_NAMES[e.def.view] or "V_METRIC").." · "..T("ORIGIN_"..e.origin))
+            r.glyph:SetText(KIND_GLYPH[e.def.view] or "123")
             if e.origin=="builtin" then r.remove:Hide() else r.remove:Show() end
             r:Show()
         else r.id=nil; r:Hide() end
     end
-    lib.content:SetHeight(math.max(1,math.min(#list,LIB_ROWS)*32))
+    lib.content:SetHeight(math.max(1,math.min(#list,LIB_ROWS)*44))
     lib:Show()
+    dockLibrary(view,true)
     return lib
 end
 

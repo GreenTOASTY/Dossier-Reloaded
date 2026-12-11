@@ -15,8 +15,9 @@ local L={COLS=12,ROW=46,GAP=8,MAX_PAGES=8,MAX_NOTES=32,MAX_NOTE_TEXT=400,FORMAT=
 ns.NexusLayout=L
 
 L.SIZE={metric={3,2},list={6,4},bar={6,4}}
-L.MIN={metric={2,2},list={3,3},bar={3,3}}
-L.MAX={metric={12,4},list={12,10},bar={12,10}}
+-- 1x1 shows a metric as the bare number (owner, 11.12.2026); heights are free up to 40 rows
+L.MIN={metric={1,1},list={2,2},bar={2,2}}
+L.MAX={metric={12,40},list={12,40},bar={12,40}}
 L.MAX_Y=200
 L.MAX_PX=4000
 L.ICONS={"star","circle","diamond","triangle","moon","square","cross","skull","coin","quest","flag","info"}

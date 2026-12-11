@@ -3,7 +3,8 @@ local _,ns=...
 -- workspace tabs, colour orbs and recording state; navigation workspace, HUD, recording, storage, export, options.
 -- Opened by /dossier and the minimap button. The previous window stays reachable through
 -- "Classic view" until the new interface is complete (decision of the owner, 11.12.2026).
-local S={WIDTH=940,HEIGHT=620,NAV=176,pages={},order={}}
+-- M4d: sizes of the prototype frame (title bar 48, rail 72, footer 27); the window can be resized.
+local S={WIDTH=1060,HEIGHT=680,NAV=72,TITLE=48,FOOT=27,MIN_W=860,MIN_H=560,pages={},order={}}
 ns.UI=ns.UI or {}
 ns.UI.Standalone=S
 
@@ -81,33 +82,7 @@ function S.selectWorkspace(id)
 end
 
 local function topTab(parent,label,onClick)
-    local Theme=ns.Theme
-    local tab=CreateFrame("Button",nil,parent)
-    tab:SetHeight(30)
-    local text=Theme.CreateText(tab,"GameFontHighlight","muted")
-    text:SetPoint("CENTER",0,1); text:SetJustifyH("CENTER"); text:SetJustifyV("MIDDLE")
-    local bar=tab:CreateTexture(nil,"ARTWORK")
-    bar:SetTexture("Interface\\Buttons\\WHITE8x8")
-    bar:SetPoint("BOTTOMLEFT",6,0); bar:SetPoint("BOTTOMRIGHT",-6,0); bar:SetHeight(2)
-    bar:SetVertexColor(Theme.Color("accent"))
-    bar:Hide()
-    tab.label=text
-    function tab:SetLabel(v)
-        text:SetText(v or "")
-        local w=text:GetStringWidth() or 60
-        self:SetWidth(math.max(48,math.min(150,w+24)))
-    end
-    function tab:SetSelected(on)
-        self.selected=on and true or false
-        if on then bar:Show() else bar:Hide() end
-        text:SetTextColor(Theme.Color(on and "text" or "muted"))
-    end
-    tab:SetScript("OnEnter",function(self) if not self.selected then text:SetTextColor(Theme.Color("text")) end end)
-    tab:SetScript("OnLeave",function(self) if not self.selected then text:SetTextColor(Theme.Color("muted")) end end)
-    tab:RegisterForClicks("LeftButtonUp","RightButtonUp")
-    tab:SetScript("OnClick",onClick)
-    tab:SetLabel(label)
-    return tab
+    return ns.NexusChrome.titleTab(parent,label,onClick)
 end
 
 -- A small round-looking colour swatch (the client has no circles without a texture: a square with
@@ -211,30 +186,32 @@ local function tabMenu(tab,ws,index)
 end
 
 local function header(frame)
-    local Theme=ns.Theme
-    local h=Theme.CreatePanel(frame,"header","border")
-    h:SetPoint("TOPLEFT",0,0); h:SetPoint("TOPRIGHT",0,0); h:SetHeight(Theme.HEADER_HEIGHT)
+    local Theme,C=ns.Theme,ns.NexusChrome
+    local h=Theme.CreatePanel(frame,"header","none")
+    h:SetPoint("TOPLEFT",1,-1); h:SetPoint("TOPRIGHT",-1,-1); h:SetHeight(S.TITLE)
     h:EnableMouse(true)
     h:SetScript("OnMouseDown",function(_,button) if button=="LeftButton" then frame:StartMoving() end end)
     h:SetScript("OnMouseUp",function() frame:StopMovingOrSizing(); S.SavePosition() end)
-    local logo=h:CreateTexture(nil,"ARTWORK")
-    logo:SetSize(30,30); logo:SetPoint("LEFT",14,0); logo:SetTexture(Theme.LogoPath())
-    local title=Theme.CreateText(h,"GameFontNormalLarge","text")
-    title:SetPoint("LEFT",logo,"RIGHT",10,0); title:SetJustifyV("MIDDLE")
-    title:SetText(string.upper(T("TITLE")))
-    h.title=title
+    local rule=C.rule(h,false,"border")
+    rule:SetPoint("BOTTOMLEFT"); rule:SetPoint("BOTTOMRIGHT")
+    local brand=C.text(h,"brand","text")
+    brand:SetPoint("LEFT",14,0); brand:SetJustifyV("MIDDLE")
+    brand:SetText("dossier"..Theme.ColorCode("accent")..".|r")
+    h.title=brand
+    h.sep=C.rule(h,true,"border")
+    h.sep:SetPoint("LEFT",brand,"RIGHT",14,0); h.sep:SetHeight(26)
     h.close=Theme.CreateCloseButton(h,function() frame:Hide() end)
     h.close:SetPoint("RIGHT",-12,0)
-    h.status=Theme.CreateText(h,"GameFontHighlightSmall","muted")
-    h.status:SetPoint("RIGHT",h.close,"LEFT",-16,0); h.status:SetJustifyH("RIGHT"); h.status:SetJustifyV("MIDDLE")
     local N=ns.NexusTheme
     h.accentOrb=orb(h,T("ORB_ACCENT"),function(self) pickColor(self,N.setAccent) end)
-    h.accentOrb:SetPoint("RIGHT",h.status,"LEFT",-16,0)
+    h.accentOrb:SetPoint("RIGHT",h.close,"LEFT",-14,0)
     h.mainOrb=orb(h,T("ORB_MAIN"),function(self) pickColor(self,N.setMain) end)
     h.mainOrb:SetPoint("RIGHT",h.accentOrb,"LEFT",-6,0)
+    h.status=C.text(h,"meta","good")
+    h.status:SetPoint("RIGHT",h.mainOrb,"LEFT",-14,0); h.status:SetJustifyH("RIGHT"); h.status:SetJustifyV("MIDDLE")
     h.tabs={}
     h.workspaceMenu=false
-    h.add=topTab(h,"+",function() if S.addWorkspace() then S.RefreshTabs(); S.Select("workspace") end end)
+    h.add=topTab(h,T("WS_ADD"),function() if S.addWorkspace() then S.RefreshTabs(); S.Select("workspace") end end)
     return h
 end
 
@@ -242,7 +219,7 @@ function S.RefreshTabs()
     local h=S.header
     if not h then return end
     local n=S.nexus()
-    local x=14+30+10+(h.title:GetStringWidth() or 80)+28
+    local x=14+(h.title:GetStringWidth() or 80)+14+10
     for i,ws in ipairs(n.workspaces) do
         local tab=h.tabs[i]
         if not tab then
@@ -261,13 +238,13 @@ function S.RefreshTabs()
         tab:SetLabel(S.workspaceName(ws,i))
         tab:SetSelected(ws.id==n.active and S.active=="workspace")
         tab:ClearAllPoints()
-        tab:SetPoint("BOTTOMLEFT",h,"BOTTOMLEFT",x,0)
+        tab:SetPoint("LEFT",h,"LEFT",x,0)
         tab:Show()
         x=x+tab:GetWidth()+2
     end
     for i=#n.workspaces+1,#h.tabs do h.tabs[i]:Hide() end
     h.add:ClearAllPoints()
-    h.add:SetPoint("BOTTOMLEFT",h,"BOTTOMLEFT",x,0)
+    h.add:SetPoint("LEFT",h,"LEFT",x+2,0)
     if #n.workspaces>=S.MAX_WORKSPACES then h.add:Hide() else h.add:Show() end
 end
 
@@ -284,7 +261,7 @@ function S.RefreshHeader()
     elseif R and R.settings().all==false then
         text=ns.Theme.ColorCode("danger").."● |r"..T("REC_OFF")
     else
-        text=ns.Theme.ColorCode("accent").."● |r"..T("REC_ACTIVE")
+        text=ns.Theme.ColorCode("good").."● |r"..T("REC_ACTIVE")
     end
     h.status:SetText(text)
     S.RefreshTabs()
@@ -304,36 +281,97 @@ local function restorePosition(frame)
     end
 end
 
+-- Window glyphs of the side rail (prototype order: workspace, HUD | recording, storage, export ... options).
+S.RAIL={workspace="workspace",hud="hud",recording="recording",storage="storage",export="export",options="options"}
+
+local function footer(frame)
+    local Theme,C=ns.Theme,ns.NexusChrome
+    local f=Theme.CreatePanel(frame,"header","none")
+    f:SetPoint("BOTTOMLEFT",1,1); f:SetPoint("BOTTOMRIGHT",-1,1); f:SetHeight(S.FOOT)
+    local rule=C.rule(f,false,"border")
+    rule:SetPoint("TOPLEFT"); rule:SetPoint("TOPRIGHT")
+    f.left=C.text(f,"meta","muted")
+    f.left:SetPoint("LEFT",12,0); f.left:SetJustifyV("MIDDLE")
+    f.right=C.text(f,"meta","muted")
+    f.right:SetPoint("RIGHT",-26,0); f.right:SetJustifyH("RIGHT"); f.right:SetJustifyV("MIDDLE")
+    return f
+end
+-- Footer line of the active page (left) and a hint (right); the version when a page sets nothing.
+function S.SetFooter(left,right)
+    local f=S.footer
+    if not f then return end
+    f.left:SetText(left or "")
+    f.right:SetText(right or ("v"..tostring(ns.constants and ns.constants.VERSION or "")))
+end
+
+local function sizeGrip(frame)
+    if type(frame.SetResizable)~="function" then return end
+    frame:SetResizable(true)
+    if frame.SetResizeBounds then frame:SetResizeBounds(S.MIN_W,S.MIN_H)
+    elseif frame.SetMinResize then frame:SetMinResize(S.MIN_W,S.MIN_H) end
+    local grip=CreateFrame("Button",nil,frame)
+    grip:SetSize(16,16); grip:SetPoint("BOTTOMRIGHT",-2,2)
+    grip:SetFrameLevel((frame:GetFrameLevel() or 1)+20)
+    local C=ns.NexusChrome
+    for i=1,2 do
+        local l=C.rule(grip,false,"muted")
+        l:SetSize(i*6,1); l:SetPoint("BOTTOMRIGHT",-2,2+i*3)
+    end
+    grip:SetScript("OnMouseDown",function() frame:StartSizing("BOTTOMRIGHT") end)
+    grip:SetScript("OnMouseUp",function()
+        frame:StopMovingOrSizing()
+        local w,h=frame:GetWidth(),frame:GetHeight()
+        if type(w)=="number" and type(h)=="number" then ui().size={math.floor(w),math.floor(h)} end
+        S.SavePosition()
+    end)
+end
+
 local function build()
-    local Theme=ns.Theme
+    local Theme,C=ns.Theme,ns.NexusChrome
     if ns.NexusTheme then ns.NexusTheme.apply() end
-    local frame=Theme.CreateWindow("DossierStandaloneFrame",S.WIDTH,S.HEIGHT)
+    local size=ui().size
+    local w,h=S.WIDTH,S.HEIGHT
+    if type(size)=="table" and type(size[1])=="number" and type(size[2])=="number" then
+        w,h=math.max(S.MIN_W,size[1]),math.max(S.MIN_H,size[2])
+    end
+    local frame=Theme.CreateWindow("DossierStandaloneFrame",w,h)
+    Theme.ApplyBackdrop(frame,"panel","edge")
     S.frame=frame
     restorePosition(frame)
     S.header=header(frame)
-    local nav=Theme.CreatePanel(frame,"header","border")
-    nav:SetPoint("TOPLEFT",0,-Theme.HEADER_HEIGHT)
-    nav:SetPoint("BOTTOMLEFT",0,0)
+    S.footer=footer(frame)
+    local nav=Theme.CreatePanel(frame,"header","none")
+    nav:SetPoint("TOPLEFT",1,-S.TITLE-1)
+    nav:SetPoint("BOTTOMLEFT",1,S.FOOT+1)
     nav:SetWidth(S.NAV)
+    local navRule=C.rule(nav,true,"border")
+    navRule:SetPoint("TOPRIGHT"); navRule:SetPoint("BOTTOMRIGHT")
     local body=CreateFrame("Frame",nil,frame)
-    body:SetPoint("TOPLEFT",S.NAV+12,-Theme.HEADER_HEIGHT-12)
-    body:SetPoint("BOTTOMRIGHT",-12,12)
+    body:SetPoint("TOPLEFT",S.NAV+1,-S.TITLE-1)
+    body:SetPoint("BOTTOMRIGHT",-1,S.FOOT+1)
     S.body=body
     S.tabs,S.views={},{}
-    local i=0
+    local y=-10
     for _,id in ipairs(S.NAV_ORDER) do
         local page=S.pages[id]
         if page then
-            i=i+1
-            local tab=Theme.CreateTab(nav,T(page.label),function() S.Select(id) end)
-            tab:SetPoint("TOPLEFT",0,-10-(i-1)*34)
-            tab:SetPoint("RIGHT",nav,"RIGHT",0,0)
+            local tab=C.railButton(nav,S.RAIL[id] or "workspace",T(page.label),function() S.Select(id) end)
+            if id=="options" then
+                tab:SetPoint("BOTTOM",nav,"BOTTOM",0,10)
+            else
+                tab:SetPoint("TOP",nav,"TOP",0,y)
+                y=y-59
+                if id=="hud" then
+                    local sep=C.rule(nav,false,"border")
+                    sep:SetPoint("TOPLEFT",nav,"TOPLEFT",8,y+2); sep:SetPoint("TOPRIGHT",nav,"TOPRIGHT",-8,y+2)
+                    y=y-6
+                end
+            end
             S.tabs[id]=tab
         end
     end
-    local version=Theme.CreateText(nav,"GameFontDisableSmall","muted")
-    version:SetPoint("BOTTOMLEFT",14,10)
-    version:SetText("v"..tostring(ns.constants and ns.constants.VERSION or ""))
+    sizeGrip(frame)
+    S.SetFooter()
 end
 
 function S.Select(id)
@@ -346,11 +384,13 @@ function S.Select(id)
     local view=S.views[id]
     if not view then
         view=CreateFrame("Frame",nil,S.body)
-        view:SetAllPoints()
+        if page.full then view:SetAllPoints()
+        else view:SetPoint("TOPLEFT",16,-14); view:SetPoint("BOTTOMRIGHT",-16,12) end
         page.build(view)
         S.views[id]=view
     end
     view:Show()
+    if not page.full then S.SetFooter(T(page.label)) end
     if page.refresh then page.refresh(view) end
     S.RefreshHeader()
     if ns.Diag then ns.Diag.info("ui","page %s",id) end
@@ -367,9 +407,17 @@ function S.Toggle()
     if S.IsShown() then S.Hide() else S.Show() end
 end
 -- Language or colour change: rebuild the window with the new texts and colours.
+-- Menus, dialogs and the library are made once and hang on the window; the new window needs new ones
+-- (otherwise they would open on the hidden old window and stay invisible).
+S.WINDOW_CHILDREN={"boardMenu","noteEditor","itemMenu","importDialog","exportDialog","libraryPanel","builder"}
 function S.Rebuild()
     local active=S.active
     if S.frame then S.SavePosition(); S.frame:Hide() end
+    for _,key in ipairs(S.WINDOW_CHILDREN) do
+        local f=rawget(S,key)
+        if f and f.Hide then f:Hide() end
+        S[key]=nil
+    end
     S.frame=nil
     S.Show(active)
 end
