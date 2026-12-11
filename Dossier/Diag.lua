@@ -230,8 +230,7 @@ function D.report(comment,at)
 end
 
 -- Hand-over to the Companion: kept in DossierDB.reportJobs, written by the game at reload or logout.
--- The Companion adds a pseudonymized journal excerpt of the minutes before (from, to) and offers the
--- GitHub issue page. Nothing leaves the game otherwise.
+-- The Companion adds a pseudonymized journal excerpt of the preceding time window to its local report.
 function D.queueReport(comment,at)
     at=at or now()
     local text=D.report(comment,at)
@@ -367,7 +366,7 @@ D.checkLine=checkLine
 function D.queuedText(job)
     local de=type(GetLocale)=="function" and GetLocale()=="deDE"
     if de then
-        return "Fehlerbericht "..job.id.." angelegt. Nach /reload oder Ausloggen findet ihn der Companion (Fehlerberichte) und bietet „Auf GitHub melden“ an."
+        return "Fehlerbericht "..job.id.." angelegt. Nach /reload oder Ausloggen findest du ihn im Companion unter Fehlerberichte."
     end
     return "Error report "..job.id.." created. After /reload or logout the Companion finds it (error reports) and offers \"Report on GitHub\"."
 end

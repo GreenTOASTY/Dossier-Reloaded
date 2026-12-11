@@ -9,7 +9,7 @@ local Loc=ns.Locale
 local function T(key,...) return Loc.get(key,...) end
 
 local TEXT={
-    de={PARTS_EDIT="Inhalt gestalten",PARTS_DONE="Fertig",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elemente",PARTS_SHAPE="Form",
+    de={PARTS_EDIT="Inhalt gestalten",PARTS_DONE="Fertig",PARTS_MOVE_BLOCK="Block ziehen",PARTS_SIZE_BLOCK="Blockgröße ziehen",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elemente",PARTS_SHAPE="Form",
         PARTS_SHOW="Einblenden: %s",PARTS_RESET="Standardanordnung",PARTS_HIDE="Ausblenden",PARTS_DELETE="Löschen",PARTS_RENAME="Text ändern",
         PARTS_LEFT="Links ausrichten",PARTS_CENTER="Mittig ausrichten",PARTS_RIGHT="Rechts ausrichten",PARTS_ASK="Text für dieses Element",
         PART_title="Titel",PART_meta="Zeitraum und Art",PART_value="Kennzahl",PART_chart="Diagramm",PART_caption="Beschriftung",PART_axis="Diagrammachsen",PART_EXTRA="Kennzahl %d",PARTS_ARROW="+ Pfeil",ARROW_right="Nach rechts",ARROW_left="Nach links",ARROW_up="Nach oben",ARROW_down="Nach unten",
@@ -34,7 +34,7 @@ local TEXT={
         E_PAGES="Seitenliste fehlt oder ist zu lang",E_PAGE="Ungültige Seite",E_ITEMS="Ungültige Komponentenliste",
         E_REF="Komponente unbekannt",E_NOTES="Ungültige Anmerkungsliste",E_NOTE="Ungültige Anmerkung",E_COMPONENTS="Ungültige Definitionsliste",
         E_COMPONENT="Ungültige Definition"},
-    en={PARTS_EDIT="Design content",PARTS_DONE="Done",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elements",PARTS_SHAPE="Shape",
+    en={PARTS_EDIT="Design content",PARTS_DONE="Done",PARTS_MOVE_BLOCK="Drag block",PARTS_SIZE_BLOCK="Drag block size",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elements",PARTS_SHAPE="Shape",
         PARTS_SHOW="Show: %s",PARTS_RESET="Default arrangement",PARTS_HIDE="Hide",PARTS_DELETE="Delete",PARTS_RENAME="Change text",
         PARTS_LEFT="Align left",PARTS_CENTER="Align centre",PARTS_RIGHT="Align right",PARTS_ASK="Text for this element",
         PART_title="Title",PART_meta="Period and kind",PART_value="Value",PART_chart="Chart",PART_caption="Caption",PART_axis="Chart axes",PART_EXTRA="Value %d",PARTS_ARROW="+ Arrow",ARROW_right="Right",ARROW_left="Left",ARROW_up="Up",ARROW_down="Down",
@@ -356,14 +356,26 @@ local function editOverlay(view,card)
     o.grip.tex=o.grip:CreateTexture(nil,"OVERLAY")
     o.grip.tex:SetAllPoints(); o.grip.tex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
     local function items() return ns.NexusSpec.items(ws()) end
-    o:SetScript("OnMouseDown",function(_,button)
+    local function drawGeometry(x,y,w,h,resize)
+        card:ClearAllPoints()
+        card:SetPoint("TOPLEFT",view.content,"TOPLEFT",x,-y)
+        if resize then
+            card:SetSize(w,h)
+            S.DrawCardForSize(card,w,h,ws())
+        end
+        if rawget(view,"partCard")==card then
+            card.anchor={x=x,y=y,w=w,h=h}
+            S.LayoutPartEditor(view,card)
+        end
+    end
+    local function moveBlock(_,button)
         if button~="LeftButton" then return end
         local w=ws()
         local mode=L().page(w).layout
         local a=card.anchor
         local item=items()[card.index]
         startDrag(view,function(dx,dy,cx,cy)
-            if S.AddHUDCard and not contains(S.frame,cx,cy) then
+            if rawget(view,"partCard")~=card and S.AddHUDCard and not contains(S.frame,cx,cy) then
                 view.preview:Hide()
                 local rootScale=UIParent:GetEffectiveScale() or 1
                 local scale=(view.content:GetEffectiveScale() or 1)/rootScale
@@ -388,18 +400,22 @@ local function editOverlay(view,card)
                 local gx,gy=L().snap(x,y,view.cell)
                 local pos=items()[card.index].pos
                 local px,py,pw,ph=L().rect({x=math.max(0,math.min(gx,L().COLS-pos.w)),y=math.max(0,gy),w=pos.w,h=pos.h},view.cell)
+                drawGeometry(px,py,pw,ph,false)
                 place(view.preview,view.content,px,py,pw,ph); view.preview:Show()
                 return function() L().move(items(),card.index,gx,gy) end
             end
+            drawGeometry(x,y,a.w,a.h,false)
             place(view.preview,view.content,x,y,a.w,a.h)
             view.preview:Show()
             return function() L().moveFree(items(),card.index,x,y) end
         end)
-    end)
+    end
+    o.startMove=moveBlock
+    o:SetScript("OnMouseDown",moveBlock)
     o:SetScript("OnMouseUp",function(_,button)
         if button=="RightButton" then S.OpenItemMenu(card) elseif view.drag and view.drag.finish then view.drag.finish() end
     end)
-    o.grip:SetScript("OnMouseDown",function(_,button)
+    local function resizeBlock(_,button)
         if button~="LeftButton" then return end
         local mode=L().page(ws()).layout
         local a=card.anchor
@@ -410,17 +426,17 @@ local function editOverlay(view,card)
                 local gw=math.max(1,math.min(L().COLS-pos.x,math.floor((w+L().GAP)/(view.cell+L().GAP)+0.5)))
                 local gh=math.max(1,math.min(120,math.floor((h+L().GAP)/(L().ROW+L().GAP)+0.5)))
                 local px,py,pw,ph=L().rect({x=pos.x,y=pos.y,w=gw,h=gh},view.cell)
-                card:SetSize(pw,ph)
-                S.DrawCardForSize(card,pw,ph,ws())
+                drawGeometry(px,py,pw,ph,true)
                 place(view.preview,view.content,px,py,pw,ph); view.preview:Show()
                 return function() L().resize(items(),card.index,gw,gh,kindOf(items()[card.index])) end
             end
             w,h=math.max(40,w),math.max(24,h)
-            card:SetSize(w,h)
-            S.DrawCardForSize(card,w,h,ws())
+            drawGeometry(a.x,a.y,w,h,true)
             return function() L().resizeFree(items(),card.index,w,h) end
         end)
-    end)
+    end
+    o.startResize=resizeBlock
+    o.grip:SetScript("OnMouseDown",resizeBlock)
     o.grip:SetScript("OnMouseUp",function(_,button)
         if button=="RightButton" then S.OpenItemMenu(card)
         elseif view.drag and view.drag.finish then view.drag.finish() end
@@ -893,12 +909,12 @@ local function partBar(view)
     local bar=rawget(view,"partBar")
     if bar then return bar end
     bar=Theme.CreatePanel(view.content,"header","accent")
-    bar:SetSize(330,30)
+    bar:SetSize(330,57)
     bar:SetFrameLevel((view.content:GetFrameLevel() or 1)+60)
     local x=4
     local function add(key,width,style,fn)
         local b=Theme.CreateButton(bar,T(key),width,22,style,fn)
-        b:SetPoint("LEFT",x,0)
+        b:SetPoint("TOPLEFT",x,-4)
         x=x+width+4
         return b
     end
@@ -913,6 +929,24 @@ local function partBar(view)
     bar.shape=add("PARTS_SHAPE",64,"default",function(self) S.OpenPartShapes(view.partCard,self) end)
     bar.done=add("PARTS_DONE",98,"primary",function() S.EditParts(nil) end)
     bar:SetWidth(x)
+    local function handle(key,xPos,width,action)
+        local button=Theme.CreateButton(bar,T(key),width,22,"default")
+        button:SetPoint("TOPLEFT",xPos,-30)
+        button:SetScript("OnMouseDown",function(self,mouseButton)
+            local card=rawget(view,"partCard")
+            if card and mouseButton=="LeftButton" then
+                local edit=editOverlay(view,card)
+                edit[action](self,mouseButton)
+            end
+        end)
+        button:SetScript("OnMouseUp",function()
+            local drag=rawget(view,"drag")
+            if drag then drag.finish() end
+        end)
+        return button
+    end
+    bar.move=handle("PARTS_MOVE_BLOCK",4,123,"startMove")
+    bar.resize=handle("PARTS_SIZE_BLOCK",131,142,"startResize")
     view.partBar=bar
     return bar
 end

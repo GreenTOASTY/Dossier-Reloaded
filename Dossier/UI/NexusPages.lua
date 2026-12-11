@@ -61,7 +61,7 @@ local TEXT={
         OPT_LOOK_HINT="Presets setzen Haupt- und Akzentfarbe. Die Kugeln oben rechts öffnen denselben Farbwähler.",
         OPT_VIEW="Sprache und Ansicht",OPT_CLASSIC_HINT="Die alte Ansicht bleibt erreichbar, bis Nexus alles abdeckt.",
         REP_TITLE="Fehler melden oder Vorschlag machen",REP_HINT="Was ist passiert? (optional, kurz)",
-        REP_TEXT="Der Bericht enthält das Protokoll der letzten Aktionen und Fehler von Dossier, Versionen und Speicherzustand, ohne Namen. Der Companion legt einen Ausschnitt deines Journals bei (pseudonymisiert) und öffnet auf Wunsch die Meldeseite.",
+        REP_TEXT="Der Bericht enthält das Protokoll der letzten Aktionen und Fehler von Dossier, Versionen und Speicherzustand, ohne Namen. Der Companion speichert den Bericht mit einem pseudonymisierten Journalausschnitt lokal.",
         REP_COPY="Bericht kopieren",REP_QUEUE="An Companion übergeben",REP_QUEUE_RELOAD="Übergeben und neu laden",
         REP_STATE="Protokoll: %d Einträge, davon %d Fehler und %d Warnungen.",REP_DONE="Bericht %s angelegt. Nach dem Neuladen findet ihn der Companion unter „Fehlerberichte“.",
         REP_WINDOW="Dossier Fehlerbericht",
