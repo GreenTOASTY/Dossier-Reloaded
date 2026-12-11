@@ -35,6 +35,7 @@ function P.step(store,max)
         if store:Pack(index) then n=n+1 else break end
     end
     P.packed=(P.packed or 0)+n
+    if n>0 and ns.Diag then ns.Diag.info("pack","packed %d segment(s), %d packed bytes",n,store.packedBytes or 0) end
     return n
 end
 

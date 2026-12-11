@@ -2115,6 +2115,11 @@ SlashCmdList[
             ns.CombatLogConsent.command(combatLog)
         elseif verb == "on" or verb == "off" then
             Commands:SetFeature(featureName, verb == "on")
+        elseif (argument == "report" or string.match(argument, "^report%s")) and ns.Diag then
+            -- /dossier report [what happened]: error report for the Companion (written at reload or logout)
+            local comment = string.match(U.SafeString(message, ""), "^%s*%S+%s*(.-)%s*$")
+            local job = ns.Diag.queueReport(comment)
+            PrintLine(ns.Diag.queuedText(job))
         elseif (argument == "pack on" or argument == "pack off") and ns.JournalPacking then
             PrintLine(ns.JournalPacking.command(argument == "pack on"))
         elseif argument == "journal" and ns.ReloadedJournal then

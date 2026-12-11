@@ -38,6 +38,8 @@ local function checkRange(r)
     return true
 end
 
+Q.checkRange=checkRange
+
 -- Returns the unit of the query result or nil, err.
 function Q.checkQuery(q)
     if type(q)~="table" then return nil,"query" end

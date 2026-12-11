@@ -109,6 +109,12 @@ end
 -- 11.12.2026: a delayed line came after a kill that was recorded under the new setting).
 local function changed()
     journal("changed")
+    if ns.Diag then
+        local s=R.settings()
+        local off=0
+        for _ in pairs(s.off or {}) do off=off+1 end
+        ns.Diag.info("recording","changed: all=%s, %d type(s) off",tostring(s.all~=false),off)
+    end
 end
 
 -- Switch types on or off. Returns the types that are now off only because of this change

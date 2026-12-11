@@ -15,7 +15,7 @@ P.sources={
     kills={types={"combat.kill@1"},label={"Kills","Kills"},unit="count",
         fields={npc={"int"},name={"text"},map={"int"},x={"number"},y={"number"},killer={"text"},signal={"text"},actor={"int"}}},
     money={types={"economy.delta@1"},label={"Goldänderungen","Money changes"},unit="count",
-        fields={amount={"int","copper"},income={"int","copper"},expense={"int","copper"},trigger={"text"},cause={"text"},actor={"int"}}},
+        fields={amount={"int","copper"},income={"int","copper"},expense={"int","copper"},trigger={"text"},cause={"text"},actor={"int"},session={"int"}}},
     xp={types={"player.xp@1"},label={"Erfahrung","Experience"},unit="count",
         fields={amount={"int","xp"},level={"int"},actor={"int"}}},
     zones={types={"world.zone@1"},label={"Gebietswechsel","Zone changes"},unit="count",
@@ -27,7 +27,7 @@ P.sources={
 
 local function fresh()
     local s={upto=0,first=nil,last=nil,version=0,records={},seen={},npcNames={},sessions={},spans={},
-        xp={},interactions={},building=false,ready=false}
+        xp={},interactions={},windows={},claims={},pending={},offers={},mails={},evidence={},signals={},building=false,ready=false}
     for id in pairs(P.sources) do s.records[id]={} end
     return s
 end
@@ -36,6 +36,17 @@ P.state=fresh()
 local function store()
     local J=ns.ReloadedJournal
     return J and J.store
+end
+
+-- evidence: the session recorded loot money messages; signals: loot windows and kills per session
+local function evidence(session)
+    if session then P.state.evidence[session]=true end
+end
+local function signal(session,at)
+    if not session then return end
+    local list=P.state.signals[session]
+    if not list then list={}; P.state.signals[session]=list end
+    list[#list+1]=at
 end
 
 local function push(id,rec)
@@ -65,8 +76,9 @@ local function unitName(st,ref)
 end
 
 local readers={}
-readers["combat.kill@1"]=function(seq,f,at,st)
+readers["combat.kill@1"]=function(seq,f,at,st,session)
     local s=P.state
+    signal(session,at)
     local guid=f.guid
     if guid then
         local prev=s.seen[guid]
@@ -83,26 +95,139 @@ readers["combat.kill@1"]=function(seq,f,at,st)
     end
     push("kills",{t=at,seq=seq,npc=f.npc,name=name,map=f.map,x=num(f.x),y=num(f.y),killer=f.killer,signal=f.signal})
 end
--- The cause of a money change is the open interaction it happened in (merchant, mail, ...): the
--- trigger is only the client signal. Without an interaction the cause is "other" (quests, ...).
-P.CAUSES={"merchant","auction","mail","trade","trainer","taxi","loot"}
+-- Cause of a money change (rule of the owner, 11.12.2026: no gain may stay unknown). Evidence in
+-- this order, as in tools/history_views.py:
+--  1. the interaction open while the client reported the change (contexts of the delta row),
+--  2. a receipt with the same signed amount within CLAIM seconds before or after (loot money message,
+--     quest reward, repair, flight, trainer, buyback, vendor purchase, trade, mail money, auction),
+--  3. an interaction window closed at most GRACE seconds before (loot money arriving after the window).
+-- What is still open waits CLAIM seconds for a later receipt. Sessions recorded before Dossier wrote the
+-- client's loot money messages (no such receipt in the whole session) are closed when the next session
+-- starts: a gain within MODEL seconds of a loot window or kill becomes "loot-model" (inferred from the
+-- pattern, labelled as such), any other change "early" (no evidence was recorded). Only a change in a
+-- session with full evidence and without any match stays "unknown".
+P.CAUSES={"merchant","auction","mail","trade","trainer","taxi","quest","loot"}
+P.CLAIM,P.GRACE,P.MODEL=5,3,10
 local CAUSE_RANK={}
 for i,c in ipairs(P.CAUSES) do CAUSE_RANK[c]=i end
-readers["economy.interaction@1"]=function(seq,f)
-    if f.state=="open" and type(f.kind)=="string" then P.state.interactions[seq]=f.kind end
+local RECEIPTS={["loot-money-message"]={1,"loot"},["loot-money-share"]={1,"loot"},["quest-reward"]={1,"quest"},
+    ["repair-request"]={-1,"merchant"},["taxi-request"]={-1,"taxi"},["trainer-request"]={-1,"trainer"},
+    ["vendor-buyback-added"]={1,"merchant"},["vendor-buyback-request"]={-1,"merchant"}}
+
+local function trim(list,keep) while #list>keep do table.remove(list,1) end end
+
+-- A receipt or completed transfer claims a money change of exactly this signed amount.
+local function claim(at,amount,cause,session)
+    local s=P.state
+    if type(amount)~="number" or amount==0 then return end
+    for _,rec in ipairs(s.pending) do
+        if rec.cause=="unknown" and rec.amount==amount and math.abs(rec.t-at)<=P.CLAIM then
+            rec.cause=cause
+            s.version=s.version+1
+            return
+        end
+    end
+    local list=s.claims
+    list[#list+1]={t=at,amount=amount,cause=cause}
+    trim(list,64)
 end
-readers["economy.delta@1"]=function(seq,f,at)
+
+readers["economy.interaction@1"]=function(seq,f,at,_,session)
+    local s=P.state
+    if f.state=="open" and f.kind=="loot" then signal(session,at) end
+    if f.state=="open" and type(f.kind)=="string" then
+        s.interactions[seq]={kind=f.kind,open=at}
+    elseif f.state=="close" and f.parent and s.interactions[f.parent] then
+        local w=s.interactions[f.parent]
+        w.close=at
+        s.windows[#s.windows+1]=w
+        trim(s.windows,16)
+        -- changes reported shortly before the window closed but after it opened
+        for _,rec in ipairs(s.pending) do
+            if rec.cause=="unknown" and rec.t>=w.open-1 and rec.t<=at then rec.cause=w.kind; s.version=s.version+1 end
+        end
+    end
+end
+readers["economy.receipt@1"]=function(seq,f,at,_,session)
+    if f.kind=="loot-money-message" or f.kind=="loot-money-share" then evidence(session) end
+    local spec=RECEIPTS[f.kind]
+    if spec and type(f.amount)=="number" then
+        claim(at,spec[1]*f.amount,spec[2],session)
+    elseif f.kind=="vendor-purchase-request" and type(f.amount)=="number" then
+        claim(at,-f.amount*(tonumber(f.quantity) or 1),"merchant",session)
+    end
+end
+readers["economy.trade@1"]=function(seq,f,at,_,session)
+    local s=P.state
+    if type(f.incoming)=="number" or type(f.outgoing)=="number" then
+        s.offers[seq]=(tonumber(f.incoming) or 0)-(tonumber(f.outgoing) or 0)
+    end
+    if f.state=="completed" and f.offer and s.offers[f.offer] then claim(at,s.offers[f.offer],"trade",session) end
+end
+readers["economy.mail@1"]=function(seq,f,at,_,session)
+    local s=P.state
+    if type(f.amount)=="number" and f.amount>0 then s.mails[seq]=f.amount end
+    if (f.state=="take-money-request" or f.state=="take-all-request") and f.basis and s.mails[f.basis] then
+        claim(at,s.mails[f.basis],"mail",session)
+    elseif f.state=="send-request" and type(f.amount)=="number" then
+        claim(at,-(f.amount+(tonumber(f.postage) or 0)),"mail",session)
+    end
+end
+readers["economy.auction@1"]=function(seq,f,at,_,session)
+    local amount=(f.state=="post-request" and f.depositQuote) or (f.state=="bid-request" and f.bid)
+        or (f.state=="commodity-quote" and f.buyout)
+    if type(amount)=="number" then claim(at,-amount,"auction",session) end
+end
+readers["economy.delta@1"]=function(seq,f,at,_,session)
+    local s=P.state
     local d=num(f.delta)
     if not d then return end
     local cause,best
     if type(f.contexts)=="table" then
         for _,ref in ipairs(f.contexts) do
-            local kind=P.state.interactions[ref]
+            local w=s.interactions[ref]
+            local kind=w and w.kind
             local rank=kind and (CAUSE_RANK[kind] or #P.CAUSES+1)
-            if rank and (not best or rank<best) then cause,best=kind,rank end
+            -- a loot window cannot explain a loss (repair while looting is the merchant)
+            if rank and not (kind=="loot" and d<0) and (not best or rank<best) then cause,best=kind,rank end
         end
     end
-    push("money",{t=at,seq=seq,amount=d,income=d>0 and d or 0,expense=d<0 and -d or 0,trigger=f.trigger,cause=cause or "other"})
+    if not cause then
+        for i,c in ipairs(s.claims) do
+            if c.amount==d and math.abs(c.t-at)<=P.CLAIM then cause=c.cause; table.remove(s.claims,i); break end
+        end
+    end
+    if not cause then
+        for i=#s.windows,1,-1 do
+            local w=s.windows[i]
+            if w.close and at>=w.close and at-w.close<=P.GRACE and not (w.kind=="loot" and d<0) then cause=w.kind; break end
+        end
+    end
+    local rec={t=at,seq=seq,amount=d,income=d>0 and d or 0,expense=d<0 and -d or 0,trigger=f.trigger,
+        cause=cause or "unknown",session=session}
+    push("money",rec)
+    if not cause then
+        local pending=s.pending
+        pending[#pending+1]=rec
+        while pending[1] and at-pending[1].t>P.CLAIM do table.remove(pending,1) end
+    end
+end
+-- A new session closes the previous one (see above: loot-model and early).
+local function closeSession(previous)
+    local s=P.state
+    if not previous or s.evidence[previous] then return end
+    local signals=s.signals[previous] or {}
+    for _,rec in ipairs(s.records.money) do
+        if rec.session==previous and rec.cause=="unknown" then
+            local near=false
+            if rec.amount>0 then
+                for _,at in ipairs(signals) do if math.abs(at-rec.t)<=P.MODEL then near=true; break end end
+            end
+            rec.cause=near and "loot-model" or "early"
+            s.version=s.version+1
+        end
+    end
+    s.signals[previous]=nil
 end
 readers["player.xp@1"]=function(seq,f,at)
     local s=P.state
@@ -129,7 +254,9 @@ end
 readers["movement.block@1"]=block
 readers["movement.block@2"]=block
 readers["session.started@1"]=function(seq,f,at)
-    P.state.sessions[#P.state.sessions+1]={seq=seq,start=at}
+    local list=P.state.sessions
+    if list[#list] then closeSession(list[#list].seq) end
+    list[#list+1]={seq=seq,start=at}
 end
 
 local function index(seq,kind,fields,at,session,st,actor)
@@ -142,7 +269,7 @@ local function index(seq,kind,fields,at,session,st,actor)
     if not s.last or at>s.last then s.last=at end
     if session and kind~="session.ended@1" then activity(at,session) end
     local reader=readers[kind]
-    if reader then reader(seq,fields or {},at,st) end
+    if reader then reader(seq,fields or {},at,st,session) end
     s.version=s.version+1
 end
 
@@ -163,6 +290,7 @@ function P.ensure()
     if s.ready and s.upto>=st.size then return true end
     if s.building then return false end
     s.building=true
+    local started=type(debugprofilestop)=="function" and debugprofilestop() or nil
     if s.upto<st.base then s.upto=st.base; s.archived=st.base>0 end
     local timer=C_Timer and C_Timer.After
     local function step()
@@ -177,6 +305,9 @@ function P.ensure()
             if timer then timer(0,step) else step() end
         else
             s.building=false; s.ready=true
+            if started then P.buildMs=math.floor(debugprofilestop()-started) end
+            if ns.Diag then ns.Diag.info("provider","index ready upto=%d kills=%d money=%d ms=%s",s.upto,
+                #s.records.kills,#s.records.money,tostring(P.buildMs)) end
         end
     end
     step()

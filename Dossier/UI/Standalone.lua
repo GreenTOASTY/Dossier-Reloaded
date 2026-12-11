@@ -299,6 +299,7 @@ function S.Select(id)
     view:Show()
     if page.refresh then page.refresh(view) end
     S.RefreshHeader()
+    if ns.Diag then ns.Diag.info("ui","page %s",id) end
 end
 
 function S.Show(id)

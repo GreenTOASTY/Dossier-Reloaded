@@ -49,6 +49,7 @@ function E.emit(key, fields)
 end
 
 local listeners, metrics = {}, {}
+E.metrics = metrics
 E.type("performance", {"signal:text","calls:int","totalUs:int","maxUs:int"})
 function E.on(signal, fn)
     if not listeners[signal] then

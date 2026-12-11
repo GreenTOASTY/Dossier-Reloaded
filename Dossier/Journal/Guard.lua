@@ -133,6 +133,10 @@ function G.evaluate()
     local R=ns.Recording
     local level=G.GUARD[st.stage]
     if R and R.setGuard then R.setGuard(level,st.stage) end
+    if ns.Diag and G.loggedStage~=st.stage then
+        G.loggedStage=st.stage
+        ns.Diag.log(st.stage=="ok" and "info" or "warn","guard","stage %s, %.1f%% of the load limit",st.stage,st.share*100)
+    end
     local rank={ok=0,notice=1,warning=2,protect=3,emergency=4}
     if rank[st.stage]>=2 and (not shown or rank[st.stage]>rank[shown]) then
         shown=st.stage

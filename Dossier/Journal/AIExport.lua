@@ -483,6 +483,7 @@ function X.run(options)
             s.ratio=math.floor(((s.ratio or X.RATIO)*0.5+measured*0.5)*1000+0.5)/1000
         end
         local info={rows=rows,bytes=#text,types=aliasCount,from=first,to=last,pseudonymized=pseudo,dictionary=w.dictCount}
+        if ns.Diag then ns.Diag.info("export","AI export rows=%d bytes=%d profile=%s pseudonymized=%s",rows,#text,s.profile,tostring(pseudo)) end
         if options.onDone then options.onDone(text,info) end
         return text,info
     end
@@ -552,5 +553,6 @@ function X.queueJob(now)
     local jobs=DossierDB.exportJobs
     jobs[#jobs+1]=job
     while #jobs>10 do table.remove(jobs,1) end
+    if ns.Diag then ns.Diag.info("export","companion order %s queued (%d types)",job.id,#include) end
     return job
 end

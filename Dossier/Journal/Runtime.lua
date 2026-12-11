@@ -65,6 +65,7 @@ end
 local function fail(self, reason)
     self.errors = self.errors + 1
     self.lastError = reason
+    if ns.Diag and reason ~= "adapter-error" then ns.Diag.error("journal", tostring(reason)) end
 end
 
 -- Modules may declare their type during TOC loading, before SavedVariables
@@ -202,6 +203,7 @@ function Runtime:Open()
         end
         for key, def in pairs(self.types) do journal:Register(key,def.source,def.fields) end
         self.store, self.status = journal, "ready"
+        if ns.Diag then ns.Diag.info("journal", "ready size=%s base=%s version=%s", tostring(journal.size), tostring(journal.base), tostring(journal.data and journal.data.version)) end
         if ns.JournalStats then pcall(ns.JournalStats.attach,journal) end
         if ns.JournalPacking then pcall(ns.JournalPacking.schedule) end
         if self.pending then
@@ -255,6 +257,11 @@ function Runtime:Dispatch(event, ...)
                         table.insert(self.errorKeys,key); self.errorDetails[key] = 0
                     end
                     if self.errorDetails[key] then self.errorDetails[key] = self.errorDetails[key] + 1 end
+                    -- diagnostic log: first time, then every 10th and 100th repetition
+                    local n = self.errorDetails[key] or 1
+                    if ns.Diag and (n == 1 or n == 10 or n == 100 or n % 1000 == 0) then
+                        ns.Diag.error("adapter", "%s | %s | %s (x%d)", event, sub.name, tostring(err):match("[^\n]*") or "", n)
+                    end
                 end
             end
         end

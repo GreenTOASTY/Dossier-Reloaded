@@ -33,7 +33,12 @@ function O.check(receipt,store)
 end
 
 local running
-local function finish(f) running=nil; emit(f) end
+local function finish(f)
+    running=nil
+    if ns.Diag then ns.Diag.log(f.state=="done" and "info" or "warn","offload","%s through=%s removed=%s reason=%s",
+        tostring(f.state),tostring(f.through),tostring(f.removed),tostring(f.reason)) end
+    emit(f)
+end
 local function step()
     local r=running
     if not r then return end
