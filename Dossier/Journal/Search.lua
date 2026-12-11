@@ -1,8 +1,8 @@
 local _,ns=...
 -- P6.4 Catalog search for the recording and export trees. Local, no network. Finds types and
 -- categories by name, English name, description, keywords and type key; case-insensitive, umlauts
--- folded, partial words, several words (all must match), related terms (Catalog.concepts) and small
--- typos. The search only filters the view; it never changes a selection.
+-- folded, partial words, several words (all must match), related terms (Catalog.concepts) and, only
+-- when nothing else matches, small typos. The search only filters the view; it never changes a selection.
 local K=ns.Catalog
 local Q={RELEVANCE=0.4}
 ns.CatalogSearch=Q
@@ -45,16 +45,29 @@ local function distance(a,b,max)
 end
 Q.distance=distance
 
--- Does query word q match haystack word w? Exact, prefix, part of the word, or a small typo.
-local function wordMatch(q,w)
+-- Simplified 11.12.2026 (ingame: "Reise" found price types through a typo match, typing lagged).
+-- Step 1 is strict: whole word, word start, or part of a longer word. Related terms join only
+-- through an exact word or word start. Typos are a fallback for queries without any strict hit,
+-- keep the first letter and only look at names and keywords. Results are cached per query.
+local function strict(q,w)
     if w==q then return 3 end
     if #q>=2 and w:sub(1,#q)==q then return 2 end
-    if #q>=3 and w:find(q,1,true) then return 2 end
-    -- two typos from six letters on: swapped letters ("Psoiton") count as one (ingame test 11.12.2026)
-    local allowed=#q>=6 and 2 or (#q>=4 and 1 or 0)
-    if allowed>0 and distance(q,w,allowed)<=allowed then return 1 end
+    -- part of a compound word ("stufe" in "gegenstandsstufe"), but only behind a real word part:
+    -- "reise" must not hit "preise"
+    if #q>=4 then
+        local at=w:find(q,4,true)
+        if at then return 1 end
+    end
     return 0
 end
+local function typo(q,w)
+    if #q<4 or w:sub(1,1)~=q:sub(1,1) then return 0 end
+    local allowed=#q>=7 and 2 or 1
+    -- a typo inside the beginning of a longer word ("Gegenstandstufe" for "gegenstandsstufe…")
+    if #w>#q+allowed then w=w:sub(1,#q+1) end
+    return distance(q,w,allowed)<=allowed and 1 or 0
+end
+Q.strict,Q.typo=strict,typo
 
 local index
 local function build()
@@ -76,13 +89,14 @@ local function build()
     end
 end
 
--- Terms for one query word: the word itself plus all words of related-term groups it matches.
-local function expand(q)
+-- Terms for one query word: the word itself plus the words of a related-term group that holds the
+-- query word or a word starting with it (from four letters on), or a word the query starts with.
+local function expand(q,fuzzy)
     local out={{q,1}}
+    if fuzzy then return out end
     for _,group in ipairs(index.concepts) do
         for _,w in ipairs(group) do
-            -- related terms only through a close word: one typo at most ("kosten" must not reach "looten")
-            if wordMatch(q,w)>=2 or (#q>=4 and distance(q,w,1)<=1) then
+            if w==q or (#q>=4 and w:sub(1,#q)==q) or (#w>=4 and q:sub(1,#w)==w) then
                 for _,x in ipairs(group) do if x~=q then out[#out+1]={x,0.6} end end
                 break
             end
@@ -91,16 +105,18 @@ local function expand(q)
     return out
 end
 
-local function score(entry,terms)
+local FIELDS={{"name",3},{"tags",2},{"desc",1}}
+local function score(entry,terms,fuzzy)
     local best=0
     for _,term in ipairs(terms) do
         local q,weight=term[1],term[2]
-        for field,factor in pairs({name=3,tags=2,desc=1}) do
-            for _,w in ipairs(entry[field] or {}) do
-                local m=wordMatch(q,w)
-                if m>0 then
-                    -- related terms only count as whole words or prefixes, not as fragments
-                    if weight==1 or m>=2 and w:sub(1,#q)==q or m==3 then
+        for _,f in ipairs(FIELDS) do
+            local field,factor=f[1],f[2]
+            if not (fuzzy and field=="desc") then
+                for _,w in ipairs(entry[field] or {}) do
+                    local m=fuzzy and typo(q,w) or strict(q,w)
+                    -- descriptions and related terms count only as whole words or word starts
+                    if m>0 and (m>=2 or (weight==1 and field~="desc")) then
                         local s=m*factor*weight
                         if s>best then best=s end
                     end
@@ -111,27 +127,19 @@ local function score(entry,terms)
     return best
 end
 
--- Returns {types={kind=score}, categories={id=score}, visible={id=true}} where visible contains every
--- matching category and the ancestors of every hit. Empty query returns nil (show the full tree).
-function Q.match(query)
-    local qs=words(query)
-    if #qs==0 then return nil end
-    if not index then build() end
+local function search(qs,fuzzy)
     local expanded={}
-    for i,q in ipairs(qs) do expanded[i]=expand(q) end
-    local result={types={},categories={},visible={}}
+    for i,q in ipairs(qs) do expanded[i]=expand(q,fuzzy) end
     local function all(entry,extra)
         local total=0
         for _,terms in ipairs(expanded) do
-            local s=score(entry,terms)
-            if s==0 and extra then s=score(extra,terms)*0.5 end
+            local s=score(entry,terms,fuzzy)
+            if s==0 and extra then s=score(extra,terms,fuzzy)*0.5 end
             if s==0 then return 0 end
             total=total+s
         end
         return total
     end
-    -- Weak side hits (a related term in a description, a typo) are dropped when much better hits
-    -- exist: only hits of at least RELEVANCE of the best score stay.
     local types,cats,best={},{},0
     for kind,entry in pairs(index.types) do
         local s=all(entry,index.categories[K.types[kind].category])
@@ -141,6 +149,22 @@ function Q.match(query)
         local s=all(entry)
         if s>0 then cats[id]=s; if s>best then best=s end end
     end
+    return types,cats,best
+end
+
+-- Returns {types={kind=score}, categories={id=score}, visible={id=true}} where visible contains every
+-- matching category and the ancestors of every hit. Empty query returns nil (show the full tree).
+local cache,cached={},0
+function Q.match(query)
+    local qs=words(query)
+    if #qs==0 then return nil end
+    if not index then build() end
+    local key=table.concat(qs," ")
+    if cache[key] then return cache[key] end
+    local types,cats,best=search(qs,false)
+    if best==0 then types,cats,best=search(qs,true) end
+    -- weak side hits are dropped when much better hits exist
+    local result={types={},categories={},visible={}}
     local cut=best*Q.RELEVANCE
     for kind,s in pairs(types) do
         if s>=cut then
@@ -154,5 +178,7 @@ function Q.match(query)
             for _,a in ipairs(K.path(id)) do result.visible[a]=true end
         end
     end
+    if cached>=200 then cache,cached={},0 end
+    cache[key],cached=result,cached+1
     return result
 end

@@ -148,7 +148,7 @@ X.NAME_FIELDS={["combat.player@1"]={"name"},["combat.killer@1"]={"name"},["group
     ["inspect.gear@1"]={"name"},["ignore.list@1"]={"names"},["auction.seen@1"]={"sellers"},
     ["loot.rollresult@1"]={"winner","players"},["group.listing@1"]={"leaders"},
     ["loot.rollresult@2"]={"winner","players"},["loot.message@2"]={"player"},["craft.seen@2"]={"player"},
-    ["group.readycheck@1"]={"name"},["duel.state@1"]={"opponent"},["player.casttarget@1"]={"target"},
+    ["group.readycheck@1"]={"name"},["duel.state@1"]={"opponent"},
     ["economy.mail@1"]={"sender","recipient"},["economy.trade@1"]={"partner"},
     ["identity.observed@1"]={"name"},["pvp.match@1"]={"names"}}
 X.DROP_FIELDS={["character.macros@1"]={bodies=true},["friend.member@1"]={note=true}}
@@ -157,9 +157,20 @@ X.NOTICE_NAMES={RANDOM_ROLL_RESULT={1},DUEL_WINNER={1,2},DUEL_WINNER_RETREAT={1,
     ERR_DECLINE_GROUP_S={1},ERR_NEW_LEADER_S={1},ERR_INVITED_TO_GROUP_SS={1,2},ERR_RAID_MEMBER_ADDED_S={1},
     ERR_RAID_MEMBER_REMOVED_S={1},ERR_INITIATE_TRADE_S={1},ERR_PLAYER_DIED_S={1},ERR_FRIEND_ADDED_S={1},
     ERR_FRIEND_REMOVED_S={1},ERR_FRIEND_ONLINE_SS={1,2},ERR_FRIEND_OFFLINE_S={1},ERR_IGNORE_ADDED_S={1},
-    ERR_IGNORE_REMOVED_S={1},ERR_DUEL_REQUESTED_S={1},ERR_TRADE_REQUEST_S={1},READY_CHECK_MESSAGE={1}}
+    ERR_IGNORE_REMOVED_S={1},ERR_DUEL_REQUESTED_S={1},ERR_TRADE_REQUEST_S={1},READY_CHECK_MESSAGE={1},
+    -- finding 11.12.2026 (export enhanced.46): names of strangers in these lines stayed readable
+    ERR_INVITED_ALREADY_IN_GROUP_SS={1,2},OPEN_LOCK_OTHER={1},SPELLDISMISSPETOTHER={1,2},
+    FEEDPET_LOG_THIRDPERSON={1,2},ERR_PLAYER_BUSY_S={1},ERR_SUGGEST_INVITE_PLAYER_S={1},
+    ERR_CHAT_PLAYER_NOT_FOUND_S={1},DRUNK_MESSAGE_OTHER1={1},DRUNK_MESSAGE_OTHER2={1},
+    DRUNK_MESSAGE_OTHER3={1},DRUNK_MESSAGE_OTHER4={1}}
+-- Targets of own casts are players, creatures or objects: known players become their label, known
+-- creatures stay, anything else becomes "Ziel-N". They never feed the free-text replacement, which
+-- turned creature names inside NPC lines into "Spieler-N" (finding 11.12.2026).
+X.TARGET_FIELDS={["player.casttarget@1"]="target"}
+-- Words of the game world that are never replaced inside texts, even if a unit carried that name.
+X.WORLD_WORDS={Horde=1,Allianz=1,Alliance=1}
 -- Fields that describe the game world; an exact coincidence with a player name stays there.
-X.STRUCTURAL={race=1,races=1,realm=1,realms=1,class=1,classes=1,zone=1,zones=1,subzone=1,instanceName=1,
+X.STRUCTURAL={race=1,races=1,realm=1,realms=1,faction=1,class=1,classes=1,zone=1,zones=1,subzone=1,instanceName=1,
     creatureType=1,family=1,spell_name=1,extra_name=1,item=1,items=1,atlas=1,format=1,channel=1,kind=1,
     state=1,event=1,type=1,src_role=1,dst_role=1,miss=1}
 X.GUILD_FIELDS={guild=1,guilds=1}
@@ -171,7 +182,8 @@ X.CONTENT_TEXT={title=1,questTitles=1,text=1,objective=1,objectives=1,itemName=1
 X.PERSON_REALM={realm=1,realms=1}
 
 local function newPseudonyms()
-    local p={names={},guilds={},guids={},realms={},count={player=0,own=0,guild=0,guid=0,realm=0}}
+    local p={names={},guilds={},guids={},realms={},npcs={},targets={},
+        count={player=0,own=0,guild=0,guid=0,realm=0,target=0}}
     function p.own(name)
         if type(name)=="string" and name~="" and not p.names[name] then
             p.count.own=p.count.own+1
@@ -180,8 +192,8 @@ local function newPseudonyms()
     end
     function p.player(name)
         if type(name)=="string" and name~="" and not p.names[name] then
-            -- "Name-Realm" and "Name" are the same person
-            local base=name:match("^([^%-]+)%-")
+            -- "Name-Realm", "Name Surname" (Forever) and "Name" are the same person
+            local base=name:match("^([^%-%s]+)[%-%s]")
             if base and p.names[base] then p.names[name]=p.names[base]; return end
             p.count.player=p.count.player+1
             p.names[name]="Spieler-"..p.count.player
@@ -199,6 +211,15 @@ local function newPseudonyms()
         return p.guids[g]
     end
     local function wordChar(c) return c~="" and (c:find("[%w_]")~=nil or c:byte()>=128) end
+    function p.alias(name,label)
+        if type(name)=="string" and name~="" and not p.names[name] then p.names[name]=label end
+    end
+    function p.target(value)
+        if p.names[value] then return p.names[value] end
+        if p.npcs[value] then return value end
+        if not p.targets[value] then p.count.target=p.count.target+1; p.targets[value]="Ziel-"..p.count.target end
+        return p.targets[value]
+    end
     function p.realm(value)
         if not p.realms[value] then p.count.realm=p.count.realm+1; p.realms[value]="Realm-"..p.count.realm end
         return p.realms[value]
@@ -209,7 +230,7 @@ local function newPseudonyms()
         if not p.sorted then
             local list,own={},{}
             for name,label in pairs(p.names) do
-                if #name>=3 then
+                if #name>=3 and not X.WORLD_WORDS[name] and not (p.npcs[name] and label:find("^Spieler%-")) then
                     list[#list+1]=name
                     if label:find("^Charakter%-") then own[#own+1]=name end
                 end
@@ -241,6 +262,7 @@ local function newPseudonyms()
             return out
         end
         if type(value)~="string" or value=="" then return value end
+        if kind and X.TARGET_FIELDS[kind]==field then return p.target(value) end
         if kind and X.NAME_FIELDS[kind] and X.PERSON_REALM[field] then return p.realm(value) end
         if X.GUILD_FIELDS[field] and p.guilds[value] then return p.guilds[value] end
         if X.CONTENT_TEXT[field] then return p.text(value,true) end
@@ -258,6 +280,13 @@ local function collect(p,row)
         local v=f[field]
         if type(v)=="table" then for i=1,#v do p.player(v[i]) end else p.player(v) end
     end
+    -- Forever shows "Name Surname" in client lines; the surname arrives as `realm`
+    if X.NAME_FIELDS[row.type] and type(f.name)=="string" and type(f.realm)=="string" and f.realm~="" then
+        p.alias(f.name.." "..f.realm,p.names[f.name])
+    end
+    if row.type=="combat.kill@1" and type(f.name)=="string" then p.npcs[f.name]=true end
+    if (row.type=="game.notice@2" or row.type=="game.notice@1") and type(f.channel)=="string"
+        and f.channel:find("^monster") and type(f.sender)=="string" then p.npcs[f.sender]=true end
     if row.type=="game.notice@2" and type(f.values)=="table" then
         for _,i in ipairs(X.NOTICE_NAMES[f.format] or {}) do p.player(f.values[i]) end
     end
@@ -412,7 +441,9 @@ function X.run(options)
         for _,f in ipairs(store.schemas[key].fields) do
             if not (drop and drop[f.name]) then
                 local v=row.fields[f.name]
-                if p then
+                if p and f.name=="sender" and type(row.fields.channel)=="string" and row.fields.channel:find("^monster") then
+                    -- speakers of creature lines are creatures, even if a player carries the same name
+                elseif p then
                     v=p.value(f.name,v,key)
                     if key=="game.notice@2" and f.name=="values" and type(v)=="table" then
                         for _,i in ipairs(X.NOTICE_NAMES[row.fields.format] or {}) do

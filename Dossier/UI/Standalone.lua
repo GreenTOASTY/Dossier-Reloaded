@@ -228,13 +228,19 @@ function S.SearchBox(parent,width,onChange)
     local hint=Theme.CreateText(box,"GameFontHighlightSmall","disabled")
     hint:SetPoint("LEFT",8,0)
     hint:SetText(T("REC_SEARCH"))
+    -- Typing stays fluid: the tree is filtered once typing pauses for a moment (ingame test
+    -- 11.12.2026: letters appeared late because every key press rebuilt the tree).
+    local pending=0
     box:SetScript("OnTextChanged",function(self)
         local text=self:GetText() or ""
         if text=="" then hint:Show() else hint:Hide() end
-        onChange(text)
+        pending=pending+1
+        local mine=pending
+        if text=="" or not (C_Timer and C_Timer.After) then onChange(text); return end
+        C_Timer.After(0.25,function() if mine==pending then onChange(self:GetText() or "") end end)
     end)
     box:SetScript("OnEscapePressed",function(self) self:SetText(""); self:ClearFocus() end)
-    box:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+    box:SetScript("OnEnterPressed",function(self) pending=pending+1; onChange(self:GetText() or ""); self:ClearFocus() end)
     return box
 end
 

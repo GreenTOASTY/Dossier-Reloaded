@@ -159,6 +159,7 @@ end
 
 function Runtime:Finish()
     self.pending = nil
+    if ns.JournalPacking and self.store then ns.JournalPacking.logout(self.store) end
     if not self.active then self.loggingOut = true; return end
     local at = now()
     if self:Emit("session.ended@1",{reason="logout-or-reload"},at,self.active,self.actor) then
@@ -201,6 +202,7 @@ function Runtime:Open()
         for key, def in pairs(self.types) do journal:Register(key,def.source,def.fields) end
         self.store, self.status = journal, "ready"
         if ns.JournalStats then pcall(ns.JournalStats.attach,journal) end
+        if ns.JournalPacking then pcall(ns.JournalPacking.schedule) end
         if self.pending then
             local pending = self.pending
             self.pending = nil

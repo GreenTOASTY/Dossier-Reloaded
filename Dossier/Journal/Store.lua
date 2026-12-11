@@ -102,7 +102,7 @@ Store.SEGMENT = SEGMENT
 local function rowAt(store, seq)
     if seq <= store.base then return store.pinned[seq] end
     local offset = seq - store.base - 1
-    local segment = store.data.segments[math.floor(offset / SEGMENT) + 1]
+    local segment = store:SegmentRows(math.floor(offset / SEGMENT) + 1)
     return segment and segment[offset % SEGMENT + 1]
 end
 
@@ -153,6 +153,23 @@ local function checkRow(self, row, previous)
     return true
 end
 
+-- Packed segments (P6.8) are decoded by unpackRows, defined with the canonical encoding below.
+local unpackRows
+
+-- Segment list: tables, and from version 3 on also packed strings (never restricted values).
+local function rawSegments(segments, version)
+    if not plain(segments) then return nil end
+    local max, count = 0, 0
+    for key, value in pairs(segments) do
+        if not integer(key) or key < 1 then return nil end
+        if type(value) == "string" then
+            if version ~= 3 or restricted(value) then return nil end
+        elseif not plain(value) then return nil end
+        max, count = math.max(max, key), count + 1
+    end
+    if max == count then return count end
+end
+
 -- Migration of the real Enhanced layout is additive. Publish a new namespace
 -- only after validation. Unknown versions and invalid rows stay untouched.
 function Store.Open(account, stream, progress)
@@ -162,22 +179,24 @@ function Store.Open(account, stream, progress)
     if data == nil then
         data = {version=1, stream=stream, catalog={}, segments={}}
     end
-    if not plain(data) or restricted(data.version) or (data.version ~= 1 and data.version ~= 2) then return nil, "version" end
+    -- version 3 (P6.8): like version 2, full older segments may be packed strings
+    if not plain(data) or restricted(data.version)
+        or (data.version ~= 1 and data.version ~= 2 and data.version ~= 3) then return nil, "version" end
     local header = data.version == 1 and {version=true,stream=true,catalog=true,segments=true}
         or {version=true,stream=true,catalog=true,segments=true,base=true,pinned=true}
     if not only(data, header)
         or not stringValue(data.stream, 120) or not data.stream:match("^[%w_%-]+$")
         or not plain(data.catalog) then return nil, "header" end
-    local base = data.version == 2 and data.base or 0
+    local base = data.version >= 2 and data.base or 0
     if not integer(base) or base < 0 or base % SEGMENT ~= 0 then return nil, "header" end
     local self = setmetatable({data=data, schemas={}, counts={}, contextKinds={}, size=0, bytes=0,
-        base=base, pinned={}}, Store)
+        base=base, pinned={}, cache={}, cacheOrder={}, packedBytes=0}, Store)
     for key, definition in pairs(data.catalog) do
         local schema = compile(key, definition)
         if not schema then return nil, "catalog" end
         self.schemas[key] = schema
     end
-    if data.version == 2 then
+    if data.version >= 2 then
         local count = arraySize(data.pinned, MAX_INT)
         if not count then return nil, "pinned" end
         local last = 0
@@ -194,10 +213,16 @@ function Store.Open(account, stream, progress)
         end
         self.size = base
     end
-    local segments = arraySize(data.segments, MAX_INT)
+    local segments = rawSegments(data.segments, data.version)
     if not segments then return nil, "segments" end
     for index = 1, segments do
         local segment = data.segments[index]
+        if type(segment) == "string" then
+            if index == segments then return nil, "segments" end
+            self.packedBytes = self.packedBytes + #segment
+            segment = self:SegmentRows(index)
+            if not segment then return nil, "packed" end
+        end
         local count = arraySize(segment, SEGMENT)
         if not count or count == 0 or (index < segments and count ~= SEGMENT) then return nil, "segments" end
         for i = 1, count do
@@ -330,8 +355,8 @@ function Store:Offload(through)
     local pinned, removed = {}, 0
     for _, entry in ipairs(self.data.pinned or {}) do pinned[#pinned+1] = entry end
     for index = 1, count do
-        local segment = segments[index]
-        if #segment ~= SEGMENT then return nil, "segment" end
+        local segment = self:SegmentRows(index)
+        if not segment or #segment ~= SEGMENT then return nil, "segment" end
         local first = self.base + (index - 1) * SEGMENT
         for i = 1, SEGMENT do
             local row = segment[i]
@@ -342,8 +367,163 @@ function Store:Offload(through)
     local rest = {}
     for index = count + 1, #segments do rest[#rest+1] = segments[index] end
     local data = self.data
-    data.version, data.base, data.pinned, data.segments = 2, through, pinned, rest
+    data.version, data.base, data.pinned, data.segments = data.version == 3 and 3 or 2, through, pinned, rest
     for _, entry in ipairs(pinned) do self.pinned[entry[1]] = entry[2] end
     self.base, self.bytes = through, self.bytes - removed
+    self:ForgetCache()
+    self.packedBytes = 0
+    for _, segment in ipairs(rest) do if type(segment) == "string" then self.packedBytes = self.packedBytes + #segment end end
     return count * SEGMENT, #pinned
+end
+
+-- P6.8 packed segments ----------------------------------------------------------------------------
+-- The client counts every distinct value of a save file against its load limit (262,143, finding
+-- V1 11.12.2026). A full older segment is therefore stored as ONE string in the canonical row
+-- encoding above (the bytes the archive checksum reads): one value instead of tens of thousands.
+-- The rows stay in the game and are decoded on demand (a few segments are kept decoded).
+local PACK_TAG = "DRP1:"
+Store.PACK_TAG = PACK_TAG
+Store.CACHE = 4
+local byte, sub, find = string.byte, string.sub, string.find
+local B_N, B_F, B_T, B_D, B_S, B_L, B_BAR = byte("n"), byte("f"), byte("t"), byte("d"), byte("s"), byte("l"), byte("|")
+
+local function decodeValue(s, pos, depth)
+    local c = byte(s, pos)
+    if c == B_N then return nil, pos + 1 end
+    if c == B_F then return false, pos + 1 end
+    if c == B_T then return true, pos + 1 end
+    if c == B_D then
+        local stop = find(s, ";", pos + 1, true)
+        local value = stop and tonumber(sub(s, pos + 1, stop - 1))
+        if not value then error("pack") end
+        return value, stop + 1
+    end
+    if c == B_S or c == B_L then
+        local colon = find(s, ":", pos + 1, true)
+        local n = colon and tonumber(sub(s, pos + 1, colon - 1))
+        if not n or n < 0 or n ~= math.floor(n) then error("pack") end
+        if c == B_S then
+            local stop = colon + n
+            if stop > #s then error("pack") end
+            return sub(s, colon + 1, stop), stop + 1
+        end
+        if depth > 0 or n > 512 then error("pack") end
+        local list, p = {}, colon + 1
+        for i = 1, n do list[i], p = decodeValue(s, p, 1) end
+        return list, p
+    end
+    error("pack")
+end
+
+local function decodeAll(s)
+    if sub(s, 1, #PACK_TAG) ~= PACK_TAG then error("pack") end
+    local rows, pos, len = {}, #PACK_TAG + 1, #s
+    while pos <= len do
+        local row, k = {}, 0
+        while byte(s, pos) ~= B_BAR do
+            k = k + 1
+            if k > 68 or pos > len then error("pack") end
+            row[k], pos = decodeValue(s, pos, 0)
+        end
+        pos = pos + 1
+        rows[#rows + 1] = row
+        if #rows > SEGMENT then error("pack") end
+    end
+    return rows
+end
+
+unpackRows = function(s)
+    local ok, rows = pcall(decodeAll, s)
+    if ok then return rows end
+end
+Store.unpackRows = function(s) return unpackRows(s) end
+
+local function packRows(self, rows)
+    local out = {PACK_TAG}
+    for i = 1, #rows do
+        local row = rows[i]
+        for k = 1, 4 + #self.schemas[row[1]].fields do encode(row[k], out) end
+        out[#out + 1] = "|"
+    end
+    return table.concat(out)
+end
+
+local function same(a, b, width)
+    for k = 1, width do
+        local x, y = a[k], b[k]
+        if type(x) == "table" and type(y) == "table" then
+            if #x ~= #y then return false end
+            for i = 1, #x do if x[i] ~= y[i] then return false end end
+        elseif x ~= y then return false end
+    end
+    return true
+end
+
+-- Rows of segment `index` (decoded and cached when packed).
+function Store:SegmentRows(index)
+    local segment = self.data.segments[index]
+    if type(segment) ~= "string" then return segment end
+    local rows = self.cache[index]
+    if rows then return rows end
+    rows = unpackRows(segment)
+    if not rows then return nil end
+    self.cache[index] = rows
+    local order = self.cacheOrder
+    order[#order + 1] = index
+    while #order > Store.CACHE do
+        local old = table.remove(order, 1)
+        self.cache[old] = nil
+    end
+    return rows
+end
+
+function Store:ForgetCache()
+    self.cache, self.cacheOrder = {}, {}
+end
+
+function Store:IsPacked(index)
+    return type(self.data.segments[index]) == "string"
+end
+
+-- Packs the full segment `index` (never the last one). Checked before the switch: the string must
+-- decode to exactly the stored rows. Returns the string length.
+function Store:Pack(index)
+    local segments = self.data.segments
+    local segment = segments[index]
+    if type(segment) ~= "table" or index >= #segments or #segment ~= SEGMENT then return nil, "segment" end
+    local text = packRows(self, segment)
+    local rows = unpackRows(text)
+    if not rows or #rows ~= SEGMENT then return nil, "verify" end
+    for i = 1, SEGMENT do
+        if not same(rows[i], segment[i], 4 + #self.schemas[segment[i][1]].fields) then return nil, "verify" end
+    end
+    local data = self.data
+    if data.version == 1 then data.base, data.pinned = 0, {} end
+    data.version = 3
+    segments[index] = text
+    self.packedBytes = self.packedBytes + #text
+    return #text
+end
+
+-- Back to plain tables (rollback before installing an older version, see MIGRATION.md).
+function Store:UnpackAll()
+    local data, count = self.data, 0
+    for index, segment in ipairs(data.segments) do
+        if type(segment) == "string" then
+            local rows = unpackRows(segment)
+            if not rows then return nil, "packed" end
+            data.segments[index] = rows
+            count = count + 1
+        end
+    end
+    if data.version == 3 then
+        if data.base == 0 and #data.pinned == 0 then
+            data.version, data.base, data.pinned = 1, nil, nil
+        else
+            data.version = 2
+        end
+    end
+    self:ForgetCache()
+    self.packedBytes = 0
+    return count
 end

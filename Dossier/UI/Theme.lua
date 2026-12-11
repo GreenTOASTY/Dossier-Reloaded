@@ -252,9 +252,12 @@ local BUTTON_STYLES = {
     },
 }
 
-function Theme.CreateButton(parent, label, width, height, style, onClick)
+-- `template` adds a client template (e.g. SecureActionButtonTemplate for the reload button).
+function Theme.CreateButton(parent, label, width, height, style, onClick, template)
     local palette = BUTTON_STYLES[style or "default"] or BUTTON_STYLES.default
-    local button = CreateFrame("Button", nil, parent, BACKDROP_TEMPLATE)
+    local templates = template and (BACKDROP_TEMPLATE and (template .. "," .. BACKDROP_TEMPLATE) or template)
+        or BACKDROP_TEMPLATE
+    local button = CreateFrame("Button", nil, parent, templates)
 
     button:SetSize(width or 100, height or 22)
     Theme.ApplyBackdrop(button, palette.background, palette.border)

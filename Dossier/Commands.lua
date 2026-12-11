@@ -2115,6 +2115,8 @@ SlashCmdList[
             ns.CombatLogConsent.command(combatLog)
         elseif verb == "on" or verb == "off" then
             Commands:SetFeature(featureName, verb == "on")
+        elseif (argument == "pack on" or argument == "pack off") and ns.JournalPacking then
+            PrintLine(ns.JournalPacking.command(argument == "pack on"))
         elseif argument == "journal" and ns.ReloadedJournal then
             PrintLine(ns.ReloadedJournal:Summary())
         elseif argument == "options"
