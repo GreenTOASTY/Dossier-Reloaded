@@ -128,3 +128,42 @@ function F.largest(limit,now)
     for i=1,math.min(limit or 6,#list) do out[i]=list[i] end
     return out
 end
+
+-- P6.9 Retention: how much stays in the game file once the Companion has archived it. Only archived
+-- data ever leaves the game (decision of the owner, 11.12.2026): the Companion reads this setting and
+-- names only verified archive segments in its receipt; Journal/Offload.lua checks every checksum.
+F.RETENTION={{mode="default"},{mode="days",days=30},{mode="days",days=90},{mode="days",days=180},
+    {mode="days",days=365},{mode="events",events=50000},{mode="events",events=200000}}
+F.DEFAULT_KEEP=100000 -- tools/journal_offload.py KEEP
+function F.retention()
+    local r=type(DossierDB)=="table" and DossierDB.retention
+    if type(r)=="table" and (r.mode=="days" or r.mode=="events") then return r end
+    return {mode="default"}
+end
+local function same(a,b) return a.mode==b.mode and a.days==b.days and a.events==b.events end
+function F.cycleRetention()
+    local current=F.retention()
+    local idx=1
+    for i,r in ipairs(F.RETENTION) do if same(r,current) then idx=i end end
+    local nextR=F.RETENTION[idx%#F.RETENTION+1]
+    DossierDB=DossierDB or {}
+    DossierDB.retention=nextR.mode~="default" and {mode=nextR.mode,days=nextR.days,events=nextR.events} or nil
+    return F.retention()
+end
+-- Size the game file settles at with regular archiving under the current rule (bytes).
+function F.steady(model)
+    local St=ns.JournalStats
+    local rows,bytes=St.total()
+    local perEvent=rows>0 and bytes/rows or 230
+    local r=F.retention()
+    if r.mode=="days" then return model.bytesPerDay*r.days end
+    return (r.mode=="events" and r.events or F.DEFAULT_KEEP)*perEvent
+end
+-- What the archive has taken over so far (from the store and the Companion's receipt).
+function F.archived()
+    local J=ns.ReloadedJournal
+    local store=J and J.store
+    local receipt=type(ns.ArchiveReceipt)=="table" and ns.ArchiveReceipt or nil
+    return {removed=store and store.base or 0,pending=receipt and receipt.through and store and math.max(receipt.through-store.base,0) or 0,
+        archive=receipt and type(receipt.archive)=="string" and receipt.archive:sub(1,8) or nil}
+end

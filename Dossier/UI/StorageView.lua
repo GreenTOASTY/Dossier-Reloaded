@@ -23,7 +23,11 @@ local TEXT={
         ST_ADVICE_warning="Empfehlung: Ältere Daten mit dem Companion archivieren oder große Datentypen in „Aufzeichnung“ abschalten.",
         ST_ADVICE_critical="Dringend: Die gespeicherten Daten sind sehr groß. Mit dem Companion archivieren oder große Datentypen abschalten.",
         ST_TO_RECORDING="Aufzeichnung anpassen",ST_TO_COMPANION="Companion …",
-        ST_NOTE="Schwellen sind vorläufig (Ladezeitmessung steht aus) und lassen sich später anpassen."},
+        ST_NOTE="Schwellen sind vorläufig (Ladezeitmessung steht aus) und lassen sich später anpassen.",
+        ST_KEEP="Im Spiel behalten: %s",KEEP_default="neueste 100.000 Ereignisse (Standard)",KEEP_days="letzte %d Tage",
+        KEEP_events="neueste %s Ereignisse",ST_STEADY="Mit regelmäßigem Archivieren durch den Companion pendelt sich die Spieldatei bei ≈ %s ein.",
+        ST_ARCHIVED="Archiviert und aus dem Spiel entfernt: %s Ereignisse%s. Entfernt wird nur, was im Archiv geprüft gesichert ist.",
+        ST_ARCHIVE_ID=" (Archiv %s)"},
     en={ST_NOW="Current state",ST_GROWTH="Your growth",ST_FORECAST="Forecast (preliminary)",ST_LARGEST="Largest data types, last 30 days",
         ST_SIZE="Stored in the game: ≈ %s · %s events · %s archived",ST_STAGE="Stage: %s",
         STAGE_ok="fine",STAGE_notice="notice",STAGE_warning="warning",STAGE_critical="critical",
@@ -40,7 +44,11 @@ local TEXT={
         ST_ADVICE_warning="Recommendation: archive older data with the Companion or switch off large data types in \"Recording\".",
         ST_ADVICE_critical="Urgent: the stored data is very large. Archive with the Companion or switch off large data types.",
         ST_TO_RECORDING="Adjust recording",ST_TO_COMPANION="Companion …",
-        ST_NOTE="Thresholds are preliminary (load time measurement pending) and can be adjusted later."},
+        ST_NOTE="Thresholds are preliminary (load time measurement pending) and can be adjusted later.",
+        ST_KEEP="Keep in the game: %s",KEEP_default="newest 100,000 events (default)",KEEP_days="last %d days",
+        KEEP_events="newest %s events",ST_STEADY="With regular archiving by the Companion the save file settles at about %s.",
+        ST_ARCHIVED="Archived and removed from the game: %s events%s. Only data verified in the archive is removed.",
+        ST_ARCHIVE_ID=" (archive %s)"},
 }
 for lang,t in pairs(TEXT) do for k,v in pairs(t) do L.TEXT[lang][k]=v end end
 
@@ -99,6 +107,13 @@ local function build(view)
     end
     view.advice=Theme.CreateText(view,"GameFontHighlightSmall","text")
     view.advice:SetPoint("TOPLEFT",largest,"BOTTOMLEFT",0,-12); view.advice:SetPoint("RIGHT"); view.advice:SetJustifyH("LEFT")
+    view.archived=Theme.CreateText(view,"GameFontHighlightSmall","muted")
+    view.archived:SetPoint("TOPLEFT",view.advice,"BOTTOMLEFT",0,-8); view.archived:SetPoint("RIGHT"); view.archived:SetJustifyH("LEFT")
+    view.steady=Theme.CreateText(view,"GameFontHighlightSmall","text")
+    view.steady:SetPoint("TOPLEFT",view.archived,"BOTTOMLEFT",0,-6); view.steady:SetPoint("RIGHT"); view.steady:SetJustifyH("LEFT")
+    local keep=Theme.CreateButton(view,"",320,26,"default",function() F.cycleRetention(); view.refresh() end)
+    keep:SetPoint("BOTTOMRIGHT",0,4)
+    view.keep=keep
     local toRecording=Theme.CreateButton(view,T("ST_TO_RECORDING"),180,26,"default",function() S.Select("recording") end)
     toRecording:SetPoint("BOTTOMLEFT",0,4)
     local toCompanion=Theme.CreateButton(view,T("ST_TO_COMPANION"),150,26,"default",function() S.ShowCompanionDialog() end)
@@ -132,6 +147,12 @@ local function build(view)
         local worst=f.stage
         for _,row in ipairs(f.rows) do if row.days<=90 and row.stage~="ok" and worst=="ok" then worst="notice" end end
         view.advice:SetText(T("ST_ADVICE_"..worst))
+        local r=F.retention()
+        local keepText=r.mode=="days" and T("KEEP_days",r.days) or (r.mode=="events" and T("KEEP_events",L.number(r.events)) or T("KEEP_default"))
+        view.keep:SetLabel(T("ST_KEEP",keepText))
+        view.steady:SetText(T("ST_STEADY",L.bytes(F.steady(m))))
+        local a=F.archived()
+        view.archived:SetText(T("ST_ARCHIVED",L.number(a.removed),a.archive and T("ST_ARCHIVE_ID",a.archive) or ""))
     end
 end
 
