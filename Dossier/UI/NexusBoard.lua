@@ -9,11 +9,17 @@ local Loc=ns.Locale
 local function T(key,...) return Loc.get(key,...) end
 
 local TEXT={
-    de={BOARD_EDIT="Layout bearbeiten",BOARD_DONE="Bearbeitung beenden",BOARD_GRID="Raster",BOARD_CANVAS="Frei",
+    de={PARTS_EDIT="Inhalt gestalten",PARTS_DONE="Fertig",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elemente",PARTS_SHAPE="Form",
+        PARTS_SHOW="Einblenden: %s",PARTS_RESET="Standardanordnung",PARTS_HIDE="Ausblenden",PARTS_DELETE="Löschen",PARTS_RENAME="Text ändern",
+        PARTS_LEFT="Links ausrichten",PARTS_CENTER="Mittig ausrichten",PARTS_RIGHT="Rechts ausrichten",PARTS_ASK="Text für dieses Element",
+        PART_title="Titel",PART_meta="Zeitraum und Art",PART_value="Kennzahl",PART_chart="Diagramm",PART_caption="Beschriftung",PART_axis="Diagrammachsen",PART_EXTRA="Kennzahl %d",PARTS_ARROW="+ Pfeil",ARROW_right="Nach rechts",ARROW_left="Nach links",ARROW_up="Nach oben",ARROW_down="Nach unten",
+        SHAPE_rect="Rechteck",SHAPE_round="Rund",SHAPE_diamond="Raute",SHAPE_triangle="Dreieck",SHAPE_none="Ohne Fläche",
+        PARTS_HINT="Elemente ziehen, an der Ecke skalieren, Rechtsklick für Ausrichten und Ausblenden. „Fertig“ fixiert sie.",
+        BOARD_EDIT="Layout bearbeiten",BOARD_DONE="Bearbeitung beenden",BOARD_GRID="Raster",BOARD_CANVAS="Frei",
         BOARD_PAGE="Seite: %s",BOARD_PAGE_N="Seite %d",BOARD_NEW_PAGE="+ Neue Seite",BOARD_RENAME_PAGE="Seite umbenennen",
         BOARD_REMOVE_PAGE="Seite löschen",BOARD_REMOVE_PAGE_Q="Diese Seite mit ihren Komponenten und Anmerkungen löschen?",
         BOARD_DESIGN="Gestaltung",BOARD_ADD_TEXT="+ Text",BOARD_ADD_ARROW="+ Pfeil",BOARD_ADD_ICON="+ Symbol",
-        BOARD_FOOT_GRID="Raster · 12 Spalten · %d Komponenten · %d Anmerkungen",BOARD_FOOT_CANVAS="Frei platziert · %d Komponenten · %d Anmerkungen",
+        BOARD_FOOT_GRID="Raster · 24 Spalten · %d Komponenten · %d Anmerkungen",BOARD_FOOT_CANVAS="Frei platziert · %d Komponenten · %d Anmerkungen",
         BOARD_EDIT_HINT="Ziehen verschiebt, die Ecke unten rechts ändert die Größe, Rechtsklick öffnet das Menü. Pfeile: Enden einzeln ziehen.",
         BOARD_NEW_TEXT="Text",NOTE_TITLE="Anmerkung bearbeiten",NOTE_TEXT="Text (mehrzeilig)",NOTE_SIZE="Größe",
         NOTE_ALIGN_H="Waagrecht",NOTE_ALIGN_V="Senkrecht",NOTE_ROT="Drehung %d°",NOTE_COLOR="Farbe",NOTE_PICK="Farbwähler …",
@@ -28,11 +34,17 @@ local TEXT={
         E_PAGES="Seitenliste fehlt oder ist zu lang",E_PAGE="Ungültige Seite",E_ITEMS="Ungültige Komponentenliste",
         E_REF="Komponente unbekannt",E_NOTES="Ungültige Anmerkungsliste",E_NOTE="Ungültige Anmerkung",E_COMPONENTS="Ungültige Definitionsliste",
         E_COMPONENT="Ungültige Definition"},
-    en={BOARD_EDIT="Edit layout",BOARD_DONE="Finish editing",BOARD_GRID="Grid",BOARD_CANVAS="Free",
+    en={PARTS_EDIT="Design content",PARTS_DONE="Done",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elements",PARTS_SHAPE="Shape",
+        PARTS_SHOW="Show: %s",PARTS_RESET="Default arrangement",PARTS_HIDE="Hide",PARTS_DELETE="Delete",PARTS_RENAME="Change text",
+        PARTS_LEFT="Align left",PARTS_CENTER="Align centre",PARTS_RIGHT="Align right",PARTS_ASK="Text for this element",
+        PART_title="Title",PART_meta="Period and kind",PART_value="Value",PART_chart="Chart",PART_caption="Caption",PART_axis="Chart axes",PART_EXTRA="Value %d",PARTS_ARROW="+ Arrow",ARROW_right="Right",ARROW_left="Left",ARROW_up="Up",ARROW_down="Down",
+        SHAPE_rect="Rectangle",SHAPE_round="Round",SHAPE_diamond="Diamond",SHAPE_triangle="Triangle",SHAPE_none="No surface",
+        PARTS_HINT="Drag elements, resize at the corner, right-click to align or hide. \"Done\" fixes them.",
+        BOARD_EDIT="Edit layout",BOARD_DONE="Finish editing",BOARD_GRID="Grid",BOARD_CANVAS="Free",
         BOARD_PAGE="Page: %s",BOARD_PAGE_N="Page %d",BOARD_NEW_PAGE="+ New page",BOARD_RENAME_PAGE="Rename page",
         BOARD_REMOVE_PAGE="Delete page",BOARD_REMOVE_PAGE_Q="Delete this page with its components and annotations?",
         BOARD_DESIGN="Design",BOARD_ADD_TEXT="+ Text",BOARD_ADD_ARROW="+ Arrow",BOARD_ADD_ICON="+ Icon",
-        BOARD_FOOT_GRID="Grid · 12 columns · %d components · %d annotations",BOARD_FOOT_CANVAS="Free placement · %d components · %d annotations",
+        BOARD_FOOT_GRID="Grid · 24 columns · %d components · %d annotations",BOARD_FOOT_CANVAS="Free placement · %d components · %d annotations",
         BOARD_EDIT_HINT="Drag to move, the bottom right corner resizes, right click opens the menu. Arrows: drag each end.",
         BOARD_NEW_TEXT="Text",NOTE_TITLE="Edit annotation",NOTE_TEXT="Text (multi-line)",NOTE_SIZE="Size",
         NOTE_ALIGN_H="Horizontal",NOTE_ALIGN_V="Vertical",NOTE_ROT="Rotation %d°",NOTE_COLOR="Colour",NOTE_PICK="Colour picker …",
@@ -83,7 +95,8 @@ local function popup(anchor,entries)
     if not m then
         m=CreateFrame("Frame",nil,S.frame or UIParent,Theme.BACKDROP_TEMPLATE)
         Theme.ApplyBackdrop(m,"header","edge")
-        m:SetFrameStrata("DIALOG"); m:EnableMouse(true)
+        m:SetFrameStrata("FULLSCREEN_DIALOG"); m:EnableMouse(true)
+        m:SetClampedToScreen(true)
         m.buttons={}
         S.boardMenu=m
     end
@@ -99,9 +112,15 @@ local function popup(anchor,entries)
         if e[3]==false then b:Disable() else b:Enable() end
         b:Show()
     end
-    m:SetSize(200,10+#entries*26)
+    local height=10+#entries*26
+    m:SetSize(200,height)
     m:ClearAllPoints()
-    m:SetPoint("TOPLEFT",anchor,"BOTTOMLEFT",0,-2)
+    local below=anchor:GetBottom()
+    if type(below)=="number" and below<height+2 then
+        m:SetPoint("BOTTOMLEFT",anchor,"TOPLEFT",0,2)
+    else
+        m:SetPoint("TOPLEFT",anchor,"BOTTOMLEFT",0,-2)
+    end
     m:Show()
     m.entries=entries
     return m
@@ -114,9 +133,9 @@ local function confirm(key,text,onAccept)
         hideOnEscape=true,preferredIndex=3,OnAccept=onAccept}
     StaticPopup_Show(key)
 end
-local function ask(key,title,value,onAccept)
+local function ask(key,title,value,onAccept,maxLetters)
     if type(StaticPopup_Show)~="function" or type(StaticPopupDialogs)~="table" then return end
-    StaticPopupDialogs[key]={text=title,button1=OKAY or "OK",button2=CANCEL or T("CANCEL"),hasEditBox=true,maxLetters=24,
+    StaticPopupDialogs[key]={text=title,button1=OKAY or "OK",button2=CANCEL or T("CANCEL"),hasEditBox=true,maxLetters=maxLetters or 24,
         timeout=0,whileDead=true,hideOnEscape=true,preferredIndex=3,
         OnShow=function(self) local box=self.editBox or self.EditBox; if box then box:SetText(value or ""); box:HighlightText() end end,
         OnAccept=function(self) local box=self.editBox or self.EditBox; onAccept(box and box:GetText()) end,
@@ -173,7 +192,7 @@ function S.ToggleEdit(on)
     local view=S.views.workspace
     if on==nil then on=not view.editing end
     view.editing=on and true or false
-    if not view.editing then view.drag=nil end
+    if not view.editing then view.drag=nil; view.partCard=nil end
     refresh()
     return view.editing
 end
@@ -223,27 +242,42 @@ local function cursor(frame)
     local s=frame:GetEffectiveScale() or 1
     return x/s,y/s
 end
-local function finishDrag(view)
-    local d=view.drag
+local function finishDrag(view,cancel)
+    local d=rawget(view,"drag")
+    if not d then return end
+    if not cancel and d.moved then d:update() end
     view.drag=nil
     view.preview:Hide()
+    if rawget(view,"hudPreview") then view.hudPreview:Hide() end
     view.content:SetScript("OnUpdate",nil)
-    if not d or not d.commit then return end
+    if cancel or not d.commit then
+        if d.moved then refresh() end
+        return
+    end
     d.commit()
     refresh()
 end
-local function startDrag(view,update,commit)
-    if not view.editing or type(GetCursorPosition)~="function" then return end
+local function startDrag(view,update,allowInView)
+    if (not view.editing and not allowInView) or type(GetCursorPosition)~="function" then return end
+    if rawget(view,"drag") then finishDrag(view,true) end
     local cx,cy=cursor(view.content)
     local d={cx=cx,cy=cy}
     view.drag=d
-    view.content:SetScript("OnUpdate",function()
-        if type(IsMouseButtonDown)=="function" and not IsMouseButtonDown("LeftButton") then finishDrag(view); return end
+    function d:update()
         local x,y=cursor(view.content)
-        d.commit=update(x-d.cx,d.cy-y)
+        local dx,dy=x-self.cx,self.cy-y
+        self.moved=self.moved or math.abs(dx)+math.abs(dy)>=4
+        if self.moved then self.commit=update(dx,dy,x,y) end
+    end
+    view.content:SetScript("OnUpdate",function()
+        d:update()
+        if type(IsMouseButtonDown)=="function" and not IsMouseButtonDown("LeftButton") then finishDrag(view) end
     end)
-    d.finish=function() finishDrag(view) end
+    d.finish=function() d:update(); finishDrag(view) end
     return d
+end
+function S.CancelBoardDrag(view)
+    if view and rawget(view,"drag") then finishDrag(view,true) end
 end
 S.FinishBoardDrag=function() local v=S.views.workspace; if v then finishDrag(v) end end
 
@@ -254,6 +288,55 @@ local function place(frame,content,x,y,w,h)
     frame:SetSize(w,h)
     frame.anchor={x=x,y=y,w=w,h=h}
     if S.AdaptCard then S.AdaptCard(frame,w,h) end
+end
+
+local function contains(frame,x,y)
+    local l,b,w,h=frame:GetRect()
+    return type(l)=="number" and x>=l and x<=l+w and y>=b and y<=b+h
+end
+
+function S.AddLibraryCardAt(view,id,x,y)
+    local w=ws()
+    local Spec,Layout=ns.NexusSpec,L()
+    local index=Spec.addItem(w,id)
+    if not index then return end
+    local items=Spec.items(w)
+    local size=Layout.SIZE[kindOf(items[index])]
+    if Layout.page(w).layout=="grid" then
+        local gx,gy=Layout.snap(x,y,view.cell)
+        items[index].pos={x=0,y=0,w=size[1],h=size[2]}
+        Layout.move(items,index,gx,gy)
+    else
+        local _,_,width,height=Layout.rect({x=0,y=0,w=size[1],h=size[2]},view.cell)
+        items[index].free={x=0,y=0,w=width,h=height}
+        Layout.moveFree(items,index,x,y)
+    end
+    return index
+end
+
+function S.StartLibraryDrag(view,id)
+    local w=ws()
+    local page=L().page(w)
+    return startDrag(view,function(_,_,x,y)
+        local Spec,Layout=ns.NexusSpec,L()
+        local def=Spec.get(id)
+        if not (def and w==ws() and page==Layout.page(w) and contains(view.scroll,x,y) and #Spec.items(w)<Spec.MAX_ITEMS) then
+            view.preview:Hide()
+            return
+        end
+        local left,top=view.content:GetLeft(),view.content:GetTop()
+        if not (left and top) then return end
+        local px,py=math.max(0,x-left),math.max(0,top-y)
+        local size=Layout.SIZE[Layout.kindOf(def)]
+        local _,_,width,height=Layout.rect({x=0,y=0,w=size[1],h=size[2]},view.cell)
+        if page.layout=="grid" then
+            local gx,gy=Layout.snap(px,py,view.cell)
+            px,py=Layout.rect({x=math.min(gx,Layout.COLS-size[1]),y=math.min(gy,Layout.MAX_Y),w=size[1],h=size[2]},view.cell)
+        end
+        place(view.preview,view.content,px,py,width,height)
+        view.preview:Show()
+        return function() S.AddLibraryCardAt(view,id,px,py) end
+    end,true)
 end
 
 local function editOverlay(view,card)
@@ -277,9 +360,29 @@ local function editOverlay(view,card)
         local w=ws()
         local mode=L().page(w).layout
         local a=card.anchor
-        startDrag(view,function(dx,dy)
+        local item=items()[card.index]
+        startDrag(view,function(dx,dy,cx,cy)
+            if S.AddHUDCard and not contains(S.frame,cx,cy) then
+                view.preview:Hide()
+                local rootScale=UIParent:GetEffectiveScale() or 1
+                local scale=(view.content:GetEffectiveScale() or 1)/rootScale
+                local x=(view.content:GetLeft()+a.x+dx)*scale
+                local y=(view.content:GetTop()-a.y-dy)*scale
+                local width,height=a.w*scale,a.h*scale
+                if not rawget(view,"hudPreview") then
+                    local ghost=Theme.CreatePanel(S.frame,"none","accent")
+                    ghost:SetFrameStrata("TOOLTIP")
+                    view.hudPreview=ghost
+                end
+                local ghost=view.hudPreview
+                ghost:ClearAllPoints()
+                ghost:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",x,y)
+                ghost:SetSize(width,height)
+                ghost:Show()
+                return function() S.AddHUDCard(item,w,width,height,x,y) end
+            end
+            if rawget(view,"hudPreview") then view.hudPreview:Hide() end
             local x,y=math.max(0,a.x+dx),math.max(0,a.y+dy)
-            card:ClearAllPoints(); card:SetPoint("TOPLEFT",view.content,"TOPLEFT",x,-y)
             if mode=="grid" then
                 local gx,gy=L().snap(x,y,view.cell)
                 local pos=items()[card.index].pos
@@ -287,6 +390,8 @@ local function editOverlay(view,card)
                 place(view.preview,view.content,px,py,pw,ph); view.preview:Show()
                 return function() L().move(items(),card.index,gx,gy) end
             end
+            place(view.preview,view.content,x,y,a.w,a.h)
+            view.preview:Show()
             return function() L().moveFree(items(),card.index,x,y) end
         end)
     end)
@@ -311,7 +416,10 @@ local function editOverlay(view,card)
             return function() L().resizeFree(items(),card.index,w,h) end
         end)
     end)
-    o.grip:SetScript("OnMouseUp",function() if view.drag and view.drag.finish then view.drag.finish() end end)
+    o.grip:SetScript("OnMouseUp",function(_,button)
+        if button=="RightButton" then S.OpenItemMenu(card)
+        elseif view.drag and view.drag.finish then view.drag.finish() end
+    end)
     card.edit=o
     return o
 end
@@ -635,7 +743,8 @@ function S.LayoutBoard(view)
             if mode=="canvas" then local f=it.free; place(card,view.content,f.x,f.y,f.w,f.h)
             else place(card,view.content,L().rect(it.pos,cell)) end
             local o=editOverlay(view,card)
-            if view.editing then o:Show() else o:Hide() end
+            if view.editing and rawget(view,"partCard")~=card then o:Show() else o:Hide() end
+            S.LayoutPartEditor(view,card)
         end
     end
     -- guides: columns and rows of the grid while editing
@@ -673,19 +782,222 @@ function S.LayoutBoard(view)
     local notes=layoutNotes(view,w)
     local bottom=L().bottom(items,mode,cell)
     for _,n in ipairs(page.notes) do bottom=math.max(bottom,(n.y2 or n.y)+(n.h or n.w or 0),n.y+(n.h or n.w or 0)) end
-    view.content:SetHeight(math.max(bottom+(view.editing and 200 or 20),1))
+    local visibleHeight=view.scroll and view.scroll:GetHeight() or 1
+    view.content:SetHeight(math.max(bottom+(view.editing and 200 or 20),visibleHeight,1))
     -- toolbar
     view.pageButton:SetLabel(S.PageName(w,w.page))
     view.modeSeg:SetValue(mode)
     if view.editing then view.editButton:Hide(); view.doneButton:Show() else view.doneButton:Hide(); view.editButton:Show() end
+    local partCard=rawget(view,"partCard")
+    if rawget(view,"partBar") and not (view.editing and partCard and partCard:IsShown()) then view.partBar:Hide(); view.partCard=nil end
     if S.active=="workspace" and S.SetFooter then
-        S.SetFooter(view.editing and T("BOARD_EDIT_HINT") or T(mode=="grid" and "BOARD_FOOT_GRID" or "BOARD_FOOT_CANVAS",#items,notes),
+        S.SetFooter(rawget(view,"partCard") and view.editing and T("PARTS_HINT") or view.editing and T("BOARD_EDIT_HINT") or T(mode=="grid" and "BOARD_FOOT_GRID" or "BOARD_FOOT_CANVAS",#items,notes),
             not view.editing and T("FOOT_TIP") or nil)
     end
     if view.empty then if #view.cards==0 and notes==0 then view.empty:Show() else view.empty:Hide() end end
 end
 
--- Workspace sharing (workspace/1) ---------------------------------------------------------------------------
+-- Elements inside a block (M4e) -------------------------------------------------------------------------
+-- "Inhalt gestalten" puts one card into element mode: every visible element gets a frame to drag and a
+-- corner to resize, right-click aligns, hides, renames or deletes; a bar below the card adds texts,
+-- shows hidden elements, picks the shape and fixes everything ("Fertig"). Data: Nexus/Parts.lua.
+local function P() return ns.NexusParts end
+local function cardItem(card) return ns.NexusSpec.items(ws())[card.index] end
+local function partIds(card)
+    local ids={}
+    for _,id in ipairs(P().KINDS[card.kind] or P().KINDS.metric) do ids[#ids+1]=id end
+    local item=cardItem(card)
+    local a=card.anchor
+    local parts=P().resolve(item,card.kind,a.w,a.h,rawget(card,"def"))
+    for i in ipairs(parts.labels) do ids[#ids+1]=i end
+    for i in ipairs(parts.values) do ids[#ids+1]="v"..i end
+    for i in ipairs(parts.arrows) do ids[#ids+1]="a"..i end
+    return ids
+end
+local function partRect(card,id)
+    local item=cardItem(card)
+    local a=card.anchor
+    local r=P().resolve(item,card.kind,a.w,a.h,rawget(card,"def"))
+    if type(id)=="number" then return r.labels[id] end
+    local v=P().valueIndex(id)
+    if v then return r.values[v] end
+    local arrow=P().arrowIndex(id)
+    if arrow then return r.arrows[arrow] end
+    return r[id]
+end
+local function partFrame(view,card,n)
+    local Theme=ns.Theme
+    card.partFrames=rawget(card,"partFrames") or {}
+    local f=card.partFrames[n]
+    if f then return f end
+    f=CreateFrame("Frame",nil,card,Theme.BACKDROP_TEMPLATE)
+    Theme.ApplyBackdrop(f,"none","accent")
+    f:SetFrameLevel((card:GetFrameLevel() or 1)+8)
+    f:EnableMouse(true)
+    f.grip=CreateFrame("Frame",nil,f)
+    f.grip:SetSize(10,10); f.grip:SetPoint("BOTTOMRIGHT",0,0); f.grip:EnableMouse(true)
+    f.grip.tex=f.grip:CreateTexture(nil,"OVERLAY"); f.grip.tex:SetAllPoints()
+    f.grip.tex:SetColorTexture(ns.Theme.Color("accent"))
+    local function commit(x,y,w,h)
+        local a=card.anchor
+        P().set(cardItem(card),card.kind,a.w,a.h,f.id,x,y,w,h,rawget(card,"def"))
+    end
+    f:SetScript("OnMouseDown",function(_,button)
+        if button~="LeftButton" then return end
+        local r=partRect(card,f.id)
+        if not r then return end
+        startDrag(view,function(dx,dy)
+            local a=card.anchor
+            local x=math.max(0,math.min(a.w-r.w,r.x+dx))
+            local y=math.max(0,math.min(a.h-r.h,r.y+dy))
+            f:ClearAllPoints(); f:SetPoint("TOPLEFT",card,"TOPLEFT",x,-y)
+            return function() commit(x,y,r.w,r.h) end
+        end)
+    end)
+    f:SetScript("OnMouseUp",function(_,button)
+        if button=="RightButton" then S.OpenPartMenu(card,f.id,f)
+        elseif view.drag and view.drag.finish then view.drag.finish() end
+    end)
+    f.grip:SetScript("OnMouseDown",function(_,button)
+        if button~="LeftButton" then return end
+        local r=partRect(card,f.id)
+        if not r then return end
+        startDrag(view,function(dx,dy)
+            local a=card.anchor
+            local w=math.max(1,math.min(a.w-r.x,r.w+dx))
+            local h=math.max(1,math.min(a.h-r.y,r.h+dy))
+            f:SetSize(w,h)
+            return function() commit(r.x,r.y,w,h) end
+        end)
+    end)
+    f.grip:SetScript("OnMouseUp",function() if view.drag and view.drag.finish then view.drag.finish() end end)
+    card.partFrames[n]=f
+    return f
+end
+local function partBar(view)
+    local Theme=ns.Theme
+    local bar=rawget(view,"partBar")
+    if bar then return bar end
+    bar=Theme.CreatePanel(view.content,"header","accent")
+    bar:SetSize(330,30)
+    bar:SetFrameLevel((view.content:GetFrameLevel() or 1)+60)
+    local x=4
+    local function add(key,width,style,fn)
+        local b=Theme.CreateButton(bar,T(key),width,22,style,fn)
+        b:SetPoint("LEFT",x,0)
+        x=x+width+4
+        return b
+    end
+    bar.text=add("PARTS_TEXT",62,"default",function() S.AddPartLabel(view.partCard) end)
+    bar.arrow=add("PARTS_ARROW",65,"default",function()
+        local card=view.partCard
+        if not card then return end
+        local a=card.anchor
+        if P().addArrow(cardItem(card),card.kind,a.w,a.h,rawget(card,"def")) then refresh() end
+    end)
+    bar.elements=add("PARTS_ELEMENTS",80,"default",function(self) S.OpenPartElements(view.partCard,self) end)
+    bar.shape=add("PARTS_SHAPE",64,"default",function(self) S.OpenPartShapes(view.partCard,self) end)
+    bar.done=add("PARTS_DONE",98,"primary",function() S.EditParts(nil) end)
+    bar:SetWidth(x)
+    view.partBar=bar
+    return bar
+end
+-- Shows or hides the element frames of one card (called for every card by LayoutBoard).
+function S.LayoutPartEditor(view,card)
+    local frames=rawget(card,"partFrames") or {}
+    local active=view.editing and rawget(view,"partCard")==card
+    if not active then
+        for _,f in ipairs(frames) do f:Hide() end
+        return
+    end
+    local ids=partIds(card)
+    for n,id in ipairs(ids) do
+        local f=partFrame(view,card,n)
+        local r=partRect(card,id)
+        f.id=id
+        if r and not r.hide then
+            f:ClearAllPoints(); f:SetPoint("TOPLEFT",card,"TOPLEFT",r.x,-r.y); f:SetSize(math.max(4,r.w),math.max(4,r.h)); f:Show()
+        else f:Hide() end
+    end
+    for n=#ids+1,#(rawget(card,"partFrames") or {}) do card.partFrames[n]:Hide() end
+    local bar=partBar(view)
+    local a=card.anchor
+    local left=math.max(0,math.min(a.x,view.content:GetWidth()-bar:GetWidth()))
+    bar:ClearAllPoints(); bar:SetPoint("TOPLEFT",view.content,"TOPLEFT",left,-a.y-a.h-4); bar:Show()
+    if S.SetFooter then S.SetFooter(T("PARTS_HINT")) end
+end
+function S.EditParts(card)
+    local view=S.views.workspace
+    if card and not view.editing then view.editing=true end
+    view.partCard=card
+    if not card and rawget(view,"partBar") then view.partBar:Hide() end
+    refresh()
+    return card
+end
+local function cardSize(card) local a=card.anchor; return a.w,a.h end
+local function changed() refresh() end
+function S.OpenPartMenu(card,id,anchor)
+    local item=cardItem(card)
+    local w,h=cardSize(card)
+    local def=rawget(card,"def")
+    local arrow=P().arrowIndex(id)
+    local entries={}
+    for _,al in ipairs({{"PARTS_LEFT","LEFT"},{"PARTS_CENTER","CENTER"},{"PARTS_RIGHT","RIGHT"}}) do
+        if not arrow and id~="chart" and id~="axis" then entries[#entries+1]={T(al[1]),function() P().setAlign(item,card.kind,w,h,id,al[2],def); changed() end} end
+    end
+    if arrow then
+        P().ensure(item,card.kind,w,h,def)
+        for _,direction in ipairs(P().DIRECTIONS) do
+            entries[#entries+1]={T("ARROW_"..direction),function() P().setArrow(item,arrow,direction); changed() end}
+        end
+        entries[#entries+1]={T("PARTS_DELETE"),function() P().removeArrow(item,arrow); changed() end}
+    elseif type(id)=="number" then
+        P().ensure(item,card.kind,w,h,def)
+        entries[#entries+1]={T("PARTS_RENAME"),function()
+            ask("DOSSIER_NEXUS_PART",T("PARTS_ASK"),item.parts.labels[id].text,function(text) P().setLabel(item,id,text); changed() end,P().MAX_LABEL_TEXT)
+        end}
+        entries[#entries+1]={T("PARTS_DELETE"),function() P().removeLabel(item,id); changed() end}
+    else
+        entries[#entries+1]={T("PARTS_HIDE"),function() P().setHidden(item,card.kind,w,h,id,true,def); changed() end}
+    end
+    entries[#entries+1]={T("CANCEL"),function() end}
+    return popup(anchor or card,entries)
+end
+function S.OpenPartElements(card,anchor)
+    if not card then return end
+    local item=cardItem(card)
+    local w,h=cardSize(card)
+    local def=rawget(card,"def")
+    P().ensure(item,card.kind,w,h,def)
+    local entries={}
+    for _,id in ipairs(P().hidden(item)) do
+        local v=P().valueIndex(id)
+        local name=v and T("PART_EXTRA",v) or T("PART_"..id)
+        entries[#entries+1]={T("PARTS_SHOW",name),function() P().setHidden(item,card.kind,w,h,id,false,def); changed() end}
+    end
+    entries[#entries+1]={T("PARTS_RESET"),function() P().reset(item); changed() end}
+    entries[#entries+1]={T("CANCEL"),function() end}
+    return popup(anchor or card,entries)
+end
+function S.OpenPartShapes(card,anchor)
+    if not card then return end
+    local item=cardItem(card)
+    local entries={}
+    for _,shape in ipairs(P().SHAPES) do
+        entries[#entries+1]={(P().shapeOf(item,rawget(card,"def"))==shape and "» " or "   ")..T("SHAPE_"..shape),function() P().setShape(item,shape); changed() end}
+    end
+    return popup(anchor or card,entries)
+end
+function S.AddPartLabel(card,text)
+    if not card then return end
+    local item=cardItem(card)
+    local w,h=cardSize(card)
+    local def=rawget(card,"def")
+    if text then local i=P().addLabel(item,card.kind,w,h,text,def); changed(); return i end
+    ask("DOSSIER_NEXUS_PART",T("PARTS_ASK"),"",function(value) P().addLabel(item,card.kind,w,h,value,def); changed() end,P().MAX_LABEL_TEXT)
+end
+
+-- Workspace sharing (workspace/2, imports workspace/1) -----------------------------------------------------------------------
 function S.ExportWorkspaceLayout(w)
     w=w or ws()
     local index=1
@@ -698,7 +1010,7 @@ end
 local baseCheck,baseSave=S.CheckImport,S.SaveImport
 function S.CheckImport(text)
     local value=ns.NexusJson.decode(text)
-    if type(value)~="table" or value.dossier~=L().FORMAT then return baseCheck(text) end
+    if type(value)~="table" or not L().FORMATS[value.dossier] then return baseCheck(text) end
     local clean,detail=L().validate(value)
     if not clean then
         local errs=detail

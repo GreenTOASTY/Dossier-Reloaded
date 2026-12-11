@@ -2,7 +2,10 @@ local _,ns=...
 -- Nexus M4 - layout of a workspace: pages, magnetic grid, free canvas and annotations.
 -- Pure data and arithmetic; the UI (UI/NexusPages.lua) only draws what this module computes.
 --
--- Grid: 12 columns, rows of ROW pixels; an item's grid place is item.pos={x,y,w,h} in cells.
+-- Grid: 24 columns, rows of ROW pixels; an item's grid place is item.pos={x,y,w,h} in cells.
+-- M4e (owner 11.12.2026: finer grid, tiny sizes allowed): the grid was 12 columns x 46 px rows until
+-- enhanced.52. Stored places of older workspaces are doubled once (ws.grid=2), workspace/1 texts are
+-- doubled on import; exports are workspace/2.
 -- Canvas: item.free={x,y,w,h} in pixels from the top left of the page. Each mode keeps its own
 -- place, so switching never loses one. Conversion rule (Abnahme 3): the first time an item is shown
 -- in the other mode, its place is derived once - grid -> canvas exactly (the drawn rectangle at the
@@ -11,14 +14,14 @@ local _,ns=...
 -- and edit mode never do.
 -- Annotations (text, arrow, icon) have no data source. They lie above the components, always in
 -- free pixel coordinates, take no part in collision and are kept per page.
-local L={COLS=12,ROW=46,GAP=8,MAX_PAGES=8,MAX_NOTES=32,MAX_NOTE_TEXT=400,FORMAT="workspace/1"}
+local L={COLS=24,ROW=20,GAP=4,GRID=2,MAX_PAGES=8,MAX_NOTES=32,MAX_NOTE_TEXT=400,FORMAT="workspace/2",FORMATS={["workspace/1"]=2,["workspace/2"]=1}}
 ns.NexusLayout=L
 
-L.SIZE={metric={3,2},list={6,4},bar={6,4}}
--- 1x1 shows a metric as the bare number (owner, 11.12.2026); heights are free up to 40 rows
-L.MIN={metric={1,1},list={2,2},bar={2,2}}
-L.MAX={metric={12,40},list={12,40},bar={12,40}}
-L.MAX_Y=200
+L.SIZE={metric={6,4},list={12,8},bar={12,8}}
+-- every block may be as small as one cell, even if unreadable (owner, 11.12.2026)
+L.MIN={metric={1,1},list={1,1},bar={1,1}}
+L.MAX={metric={24,120},list={24,120},bar={24,120}}
+L.MAX_Y=400
 L.MAX_PX=4000
 L.ICONS={"star","circle","diamond","triangle","moon","square","cross","skull","coin","quest","flag","info"}
 local ICON={}
@@ -37,8 +40,23 @@ end
 -- Pages ------------------------------------------------------------------------------------------
 -- ws.pages[p] = {name=?, layout="grid"|"canvas", notes={...}, items={...} (p>1)}; the items of the
 -- first page stay in ws.items so older versions keep reading them.
+-- Doubles every grid place once: old 12-column places become the same rectangle on the 24 grid.
+local function double(items)
+    for _,it in ipairs(items or {}) do
+        local p=it.pos
+        if type(p)=="table" then
+            for _,k in ipairs({"x","y","w","h"}) do if type(p[k])=="number" then p[k]=p[k]*2 end end
+        end
+    end
+end
+L.double=double
 function L.pages(ws)
     if type(ws.pages)~="table" or #ws.pages==0 then ws.pages={{layout="grid"}} end
+    if ws.grid~=L.GRID then
+        double(ws.items)
+        for p=2,#ws.pages do if type(ws.pages[p])=="table" then double(ws.pages[p].items) end end
+        ws.grid=L.GRID
+    end
     for _,p in ipairs(ws.pages) do
         if p.layout~="canvas" then p.layout="grid" end
         if type(p.notes)~="table" then p.notes={} end
@@ -202,7 +220,7 @@ local function freeRect(f)
     if type(f)~="table" then return nil end
     local x,y,w,h=int(f.x),int(f.y),int(f.w),int(f.h)
     if not (x and y and w and h) then return nil end
-    return {x=clamp(x,0,L.MAX_PX),y=clamp(y,0,L.MAX_PX),w=clamp(w,40,L.MAX_PX),h=clamp(h,24,L.MAX_PX)}
+    return {x=clamp(x,0,L.MAX_PX),y=clamp(y,0,L.MAX_PX),w=clamp(w,8,L.MAX_PX),h=clamp(h,8,L.MAX_PX)}
 end
 L.freeRect=freeRect
 
@@ -254,7 +272,7 @@ function L.resizeFree(items,index,w,h)
     local it=items[index]
     local f=it and freeRect(it.free)
     if not f then return false end
-    f.w,f.h=clamp(int(w) or f.w,40,L.MAX_PX),clamp(int(h) or f.h,24,L.MAX_PX)
+    f.w,f.h=clamp(int(w) or f.w,8,L.MAX_PX),clamp(int(h) or f.h,8,L.MAX_PX)
     it.free=f
     return true
 end
@@ -357,9 +375,10 @@ end
 -- Workspace export and import (workspace/1) ---------------------------------------------------------
 -- Definitions only: pages, layout modes, places, instance settings, annotations and the player's own
 -- components the workspace uses. Never recorded data.
-local ITEM_KEYS={ref=true,title=true,range=true,scope=true,pos=true,free=true}
+local ITEM_KEYS={ref=true,title=true,range=true,scope=true,pos=true,free=true,parts=true,shape=true}
 function L.export(ws,name)
     local Spec=ns.NexusSpec
+    L.pages(ws)
     local out={dossier=L.FORMAT,name=Spec.plain(name,24) or "Workspace",range=ws.range,scope=ws.scope,pages={},components={}}
     local seen={}
     local savedPage=ws.page
@@ -392,7 +411,8 @@ function L.validate(t)
     local Spec=ns.NexusSpec
     local errors={}
     local function err(code,detail) errors[#errors+1]={code=code,detail=detail} end
-    if type(t)~="table" or t.dossier~=L.FORMAT then return nil,{{code="format",detail=tostring(type(t)=="table" and t.dossier)}} end
+    local factor=type(t)=="table" and L.FORMATS[t.dossier]
+    if not factor then return nil,{{code="format",detail=tostring(type(t)=="table" and t.dossier)}} end
     for k in pairs(t) do
         if k~="dossier" and k~="name" and k~="range" and k~="scope" and k~="pages" and k~="components" then err("unknown-key",tostring(k)) end
     end
@@ -425,8 +445,13 @@ function L.validate(t)
                             local clean={ref=it.ref,title=it.title~=nil and Spec.plain(it.title,Spec.MAX_TITLE) or nil,
                                 range=Spec.ITEM_RANGES[it.range] and it.range or nil,
                                 scope=(it.scope=="all" or it.scope=="character") and it.scope or nil}
-                            if type(it.pos)=="table" then clean.pos={x=int(it.pos.x),y=int(it.pos.y),w=int(it.pos.w),h=int(it.pos.h)} end
+                            if type(it.pos)=="table" then
+                                local function cell(v) v=int(v); return v and v*factor end
+                                clean.pos={x=cell(it.pos.x),y=cell(it.pos.y),w=cell(it.pos.w),h=cell(it.pos.h)}
+                            end
                             clean.free=freeRect(it.free)
+                            if it.parts~=nil then clean.parts=ns.NexusParts.validate(it.parts) end
+                            clean.shape=ns.NexusParts.validShape(it.shape)
                             items[#items+1]=clean
                         end
                     end
@@ -445,6 +470,7 @@ function L.validate(t)
         end
     end
     if #errors>0 then return nil,errors end
+    ws.grid=L.GRID
     -- page 1 items live in ws.items
     ws.items=ws.pages[1].items
     ws.pages[1].items=nil

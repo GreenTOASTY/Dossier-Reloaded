@@ -25,6 +25,8 @@ local TEXT={
         LIB_OPEN="Bibliothek",LIB_SUB="Hinzufügen · teilen · importieren",LIB_ALL="Alle",LIB_STD="Standard",LIB_OWN="Eigene",LIB_SHARE_PACKAGE="Komponenten teilen",LIB_SHARE="Workspace teilen",FILTER="Filter",PILL_LIVE="Live · alle 2 s",FOOT_TIP="Tipp: Layout bearbeiten, dann Ecken ziehen",LIB_TITLE="Komponentenbibliothek",LIB_IMPORT="Importieren",LIB_SPEC="Spezifikation für KI",LIB_PACKAGE="Komponenten dieses Workspace als Paket exportieren",EXPORT_PACKAGE_TITLE="Komponentenpaket als Text (zum Teilen oder Importieren)",
         LIB_SPEC_TITLE="Dossier Component Specification (für ChatGPT, Claude usw.)",
         LIB_HINT="„+“ fügt die Komponente dem Workspace hinzu. Eigene Komponenten: Spezifikation kopieren, deiner KI beschreiben, was du willst, Antwort importieren.",
+        LIB_CREATE="+ Komponente erstellen",CREATE_TEMPLATE="Vorlage",CREATE_VALUES="Weitere Kennzahlen",CREATE_ADD_VALUE="+ Kennzahl",CREATE_CLEAR="Leeren",
+        CREATE_CARD_MENU="Als eigene Komponente speichern",CREATE_DONE="„%s“ gespeichert.",CREATE_BAD="Komponente konnte nicht gespeichert werden.",
         ORIGIN_builtin="eingebaut",ORIGIN_own="eigene",ORIGIN_import="importiert",
         V_METRIC="Kennzahl",V_LIST="Liste",V_BAR="Balken",
         MENU_EDIT="Bearbeiten",MENU_EXPORT="Als Text exportieren",MENU_LEFT="Nach vorn",MENU_RIGHT="Nach hinten",MENU_REMOVE="Aus Workspace entfernen",
@@ -35,19 +37,21 @@ local TEXT={
         IMP_CHECK="Prüfen",IMP_SAVE="Speichern und hinzufügen",IMP_DONE="%d Komponente(n) gespeichert und hinzugefügt.",
         IMP_PACKAGE="Paket „%s“ mit %d Komponente(n):",IMP_ROWS="%d Zeilen",
         E_IN_PACKAGE="Komponente %d",E_JSON_AT="Zeile %d, Spalte %d: %s",E_NOT_OBJECT="Kein JSON-Objekt",
-        E_UNKNOWN_KEY="Unbekannter Schlüssel",E_FORMAT="„dossier“ muss „component/1“ oder „package/1“ sein",
+        E_UNKNOWN_KEY="Unbekannter Schlüssel",E_FORMAT="„dossier“ muss „component/1“, „component/2“ oder „package/1“ sein",
         E_ID="Ungültige id (a–z, 0–9, - und _, höchstens 40)",E_TITLE="Titel fehlt, ist zu lang oder enthält „|“",
         E_VIEW="Unbekannte Ansicht (metric, list, bar)",E_TEXT="Text zu lang oder mit „|“",E_UNIT="Unbekannte Einheit",
         E_LABELS="Unbekannte Beschriftung",E_RANGE="Ungültiger Zeitraum",E_STYLE="Ungültiger Stil",
         E_METRIC_QUERY="Kennzahl braucht „formula“, nicht „query“",E_DEFS="Ungültige „defs“",E_FORMULA="Formel ungültig",
         E_ROWS_FORMULA="Liste und Balken brauchen „query“, keine Formel",E_QUERY="Abfrage ungültig",E_PACKAGE="Paket ohne gültige Komponentenliste",
-        E_DUPLICATE_ID="Doppelte id im Paket",E_LIBRARY_FULL="Bibliothek voll",
+        E_DUPLICATE_ID="Doppelte id im Paket",E_LIBRARY_FULL="Bibliothek voll",E_PARTS="Ungültige Elemente",E_SHAPE="Ungültige Form",E_VALUE="Ungültige Kennzahl",
         J_UNTERMINATED_STRING="Text ohne schließendes Anführungszeichen",J_BAD_ESCAPE="Ungültiges Escape",J_CONTROL_CHARACTER="Steuerzeichen im Text",
         J_TOO_DEEP="Zu tief verschachtelt",J_TOO_MANY_VALUES="Zu viele Werte",J_EXPECTED_KEY="Schlüssel in Anführungszeichen erwartet",
         J_DUPLICATE_KEY="Schlüssel doppelt",J_EXPECTED_COLON="Doppelpunkt erwartet",J_EXPECTED_COMMA="Komma oder Klammer erwartet",
         J_NULL="null ist nicht erlaubt",J_UNEXPECTED="Unerwartetes Zeichen",J_BAD_NUMBER="Ungültige Zahl",J_TRAILING_TEXT="Text nach dem Ende",
         J_TOO_LARGE="Zu groß",
-        HUD_TITLE="HUD",HUD_TEXT="Hier verwaltest du bald Anzeigen, die du aus einem Workspace auf den Bildschirm ziehst: frei platzierbar, im Kampf sichtbar, ohne das Fenster offen zu halten.",
+        HUD_TITLE="HUD",HUD_TEXT="Ziehe im Bearbeitungsmodus eine Karte aus dem Dossier-Fenster oder wähle im Kartenmenü „Auf HUD anzeigen“.",
+        HUD_ADD="Auf HUD anzeigen",HUD_EMPTY="Keine Anzeigen auf dem HUD.",HUD_LOCK="Position fixieren",HUD_UNLOCK="Position bearbeiten",
+        HUD_REMOVE="Vom HUD entfernen",HUD_STATE_LOCKED="fixiert",HUD_STATE_FREE="verschiebbar",HUD_MAX="Das HUD enthält bereits %d Anzeigen.",
         OPT_LOOK="Erscheinungsbild",OPT_MAIN="Hauptfarbe wählen",OPT_ACCENT="Akzentfarbe wählen",WS_DUP="Duplizieren",WS_COPY="%s · Kopie",WS_DELETE="Workspace löschen?",WS_PACKAGE="Komponenten exportieren",
         OPT_LOOK_HINT="Presets setzen Haupt- und Akzentfarbe. Die Kugeln oben rechts öffnen denselben Farbwähler.",
         OPT_VIEW="Sprache und Ansicht",OPT_CLASSIC_HINT="Die alte Ansicht bleibt erreichbar, bis Nexus alles abdeckt.",
@@ -77,6 +81,8 @@ local TEXT={
         LIB_OPEN="Library",LIB_SUB="Add · share · import",LIB_ALL="All",LIB_STD="Standard",LIB_OWN="Own",LIB_SHARE_PACKAGE="Share components",LIB_SHARE="Share workspace",FILTER="Filter",PILL_LIVE="Live · every 2 s",FOOT_TIP="Tip: edit the layout, then drag the corners",LIB_TITLE="Component library",LIB_IMPORT="Import",LIB_SPEC="Specification for AI",LIB_PACKAGE="Export this workspace's components as a package",EXPORT_PACKAGE_TITLE="Component package as text (to share or import)",
         LIB_SPEC_TITLE="Dossier Component Specification (for ChatGPT, Claude etc.)",
         LIB_HINT="\"+\" adds the component to the workspace. Your own: copy the specification, tell your AI what you want, import the answer.",
+        LIB_CREATE="+ Create component",CREATE_TEMPLATE="Template",CREATE_VALUES="Additional values",CREATE_ADD_VALUE="+ Value",CREATE_CLEAR="Clear",
+        CREATE_CARD_MENU="Save as own component",CREATE_DONE="Saved “%s”.",CREATE_BAD="Could not save component.",
         ORIGIN_builtin="built-in",ORIGIN_own="own",ORIGIN_import="imported",
         V_METRIC="Figure",V_LIST="List",V_BAR="Bars",
         MENU_EDIT="Edit",MENU_EXPORT="Export as text",MENU_LEFT="Move forward",MENU_RIGHT="Move back",MENU_REMOVE="Remove from workspace",
@@ -87,19 +93,21 @@ local TEXT={
         IMP_CHECK="Check",IMP_SAVE="Save and add",IMP_DONE="%d component(s) saved and added.",
         IMP_PACKAGE="Package \"%s\" with %d component(s):",IMP_ROWS="%d rows",
         E_IN_PACKAGE="Component %d",E_JSON_AT="Line %d, column %d: %s",E_NOT_OBJECT="Not a JSON object",
-        E_UNKNOWN_KEY="Unknown key",E_FORMAT="\"dossier\" must be \"component/1\" or \"package/1\"",
+        E_UNKNOWN_KEY="Unknown key",E_FORMAT="\"dossier\" must be \"component/1\", \"component/2\" or \"package/1\"",
         E_ID="Invalid id (a-z, 0-9, - and _, at most 40)",E_TITLE="Title missing, too long or containing \"|\"",
         E_VIEW="Unknown view (metric, list, bar)",E_TEXT="Text too long or containing \"|\"",E_UNIT="Unknown unit",
         E_LABELS="Unknown labels",E_RANGE="Invalid period",E_STYLE="Invalid style",
         E_METRIC_QUERY="A figure needs \"formula\", not \"query\"",E_DEFS="Invalid \"defs\"",E_FORMULA="Invalid formula",
         E_ROWS_FORMULA="Lists and bars need \"query\", no formula",E_QUERY="Invalid query",E_PACKAGE="Package without a valid component list",
-        E_DUPLICATE_ID="Duplicate id in package",E_LIBRARY_FULL="Library full",
+        E_DUPLICATE_ID="Duplicate id in package",E_LIBRARY_FULL="Library full",E_PARTS="Invalid parts",E_SHAPE="Invalid shape",E_VALUE="Invalid value",
         J_UNTERMINATED_STRING="Text without closing quote",J_BAD_ESCAPE="Invalid escape",J_CONTROL_CHARACTER="Control character in text",
         J_TOO_DEEP="Nested too deeply",J_TOO_MANY_VALUES="Too many values",J_EXPECTED_KEY="Key in quotes expected",
         J_DUPLICATE_KEY="Duplicate key",J_EXPECTED_COLON="Colon expected",J_EXPECTED_COMMA="Comma or bracket expected",
         J_NULL="null is not allowed",J_UNEXPECTED="Unexpected character",J_BAD_NUMBER="Invalid number",J_TRAILING_TEXT="Text after the end",
         J_TOO_LARGE="Too large",
-        HUD_TITLE="HUD",HUD_TEXT="Soon you manage displays here that you drag from a workspace onto the screen: freely placed, visible in combat, without keeping the window open.",
+        HUD_TITLE="HUD",HUD_TEXT="In layout edit mode, drag a card out of the Dossier window or choose “Show on HUD” from its menu.",
+        HUD_ADD="Show on HUD",HUD_EMPTY="No displays on the HUD.",HUD_LOCK="Lock position",HUD_UNLOCK="Edit position",
+        HUD_REMOVE="Remove from HUD",HUD_STATE_LOCKED="locked",HUD_STATE_FREE="movable",HUD_MAX="The HUD already has %d displays.",
         OPT_LOOK="Appearance",OPT_MAIN="Choose main colour",OPT_ACCENT="Choose accent colour",WS_DUP="Duplicate",WS_COPY="%s · Copy",WS_DELETE="Delete workspace?",WS_PACKAGE="Export components",
         OPT_LOOK_HINT="Presets set main and accent colour. The orbs at the top right open the same colour picker.",
         OPT_VIEW="Language and view",OPT_CLASSIC_HINT="The classic view stays available until Nexus covers everything.",
@@ -193,61 +201,83 @@ local function defCaption(def)
 end
 
 -- Evaluates one item: {kind="metric", value, unit, status} or {kind="rows", rows, unit, status}.
-function S.evaluateItem(item,ws)
+function S.evaluateItem(item,ws,definition)
     local Spec,Q=ns.NexusSpec,ns.NexusQuery
-    local def=Spec.get(item.ref)
+    local def=definition or Spec.get(item.ref)
     if not def then return {missing=true} end
     local range=item.range and Spec.ITEM_RANGES[item.range] or def.range or rangeOf(ws)
     local J=ns.ReloadedJournal
     local scopeId=item.scope or ws.scope
     local scope=scopeId=="character" and J and J.actor and {actor=J.actor} or nil
+    local values={}
+    for i,part in ipairs(def.parts and def.parts.values or {}) do
+        local r=Q.evaluate(part.formula,def.defs,range,scope)
+        values[i]={value=r.value,unit=part.unit or r.unit,status=r.status}
+    end
     if def.view=="metric" then
         local r=Q.evaluate(def.formula,def.defs,range,scope)
-        return {def=def,kind="metric",value=r.value,unit=def.unit or r.unit,status=r.status}
+        return {def=def,kind="metric",values=values,value=r.value,unit=def.unit or r.unit,status=r.status}
     end
     local r=Q.run(def.query,range,scope)
-    return {def=def,kind="rows",rows=r.rows or {},unit=def.unit or r.unit,status=r.coverage and r.coverage.status or r.status}
+    return {def=def,kind="rows",values=values,rows=r.rows or {},unit=def.unit or r.unit,status=r.coverage and r.coverage.status or r.status}
 end
 
 local ROWS,BARS=6,24
--- M4d: card of the prototype: title, menu dots, meta line (range · view), value in the accent colour.
+-- M4d/M4e: card of the prototype. Every element (title, meta line, value or chart, caption, own texts)
+-- sits in its own box, so the player can move, resize, hide and align it (Nexus/Parts.lua, edited in
+-- UI/NexusBoard.lua). The menu dots stay in the top right corner.
+local FLAT="Interface\\Buttons\\WHITE8x8"
+local function box(card)
+    local b=CreateFrame("Frame",nil,card)
+    b:SetSize(10,10)
+    return b
+end
+local function boxText(card,b,key,color)
+    local t=ns.NexusChrome.text(b,key,color)
+    t:SetAllPoints(b); t:SetJustifyV("MIDDLE"); t:SetWordWrap(false)
+    return t
+end
 local function newCard(content,kind)
     local Theme,C=ns.Theme,ns.NexusChrome
     local card=Theme.CreatePanel(content,"card","border")
     card.kind=kind
     card:EnableMouse(true)
-    card.title=C.text(card,"title","text")
-    card.title:SetPoint("TOPLEFT",10,-8); card.title:SetPoint("RIGHT",-30,0); card.title:SetWordWrap(false)
+    card.box={}
+    -- shape layer (round, diamond, triangle) under the content; the rectangle is the backdrop itself
+    card.shape=card:CreateTexture(nil,"BACKGROUND")
+    card.shape:SetTexture(FLAT); card.shape:Hide()
+    card.edges={}
+    for _,id in ipairs({"title","meta","caption"}) do card.box[id]=box(card) end
+    card.title=boxText(card,card.box.title,"title","text")
+    card.meta=boxText(card,card.box.meta,"meta","muted")
+    card.caption=boxText(card,card.box.caption,"meta","muted")
     card.menu=CreateFrame("Button",nil,card)
     card.menu:SetSize(22,16); card.menu:SetPoint("TOPRIGHT",-5,-6)
     card.menu.glyph=C.glyph(card.menu,"dots",16); card.menu.glyph:SetPoint("CENTER")
     card.menu:SetScript("OnClick",function() if S.OpenItemMenu then S.OpenItemMenu(card) end end)
     card.menu:SetScript("OnEnter",function(self) self.glyph:SetColor("text") end)
     card.menu:SetScript("OnLeave",function(self) self.glyph:SetColor("muted") end)
-    card.meta=C.text(card,"meta","muted")
-    card.meta:SetPoint("TOPLEFT",10,-25); card.meta:SetPoint("RIGHT",-10,0); card.meta:SetWordWrap(false)
     if kind=="metric" then
-        card.value=C.text(card,"value","accent")
-        card.value:SetPoint("TOPLEFT",10,-42)
-    elseif kind=="rows" then
+        card.box.value=box(card)
+        card.value=boxText(card,card.box.value,"value","accent")
+    else
+        card.box.chart=box(card)
+    end
+    local chart=card.box.chart
+    if kind=="rows" then
         card.lines={}
         for n=1,ROWS do
-            local name=C.text(card,"small","text")
-            name:SetPoint("TOPLEFT",10,-44-(n-1)*20); name:SetWordWrap(false)
-            local value=C.text(card,"small","muted")
-            value:SetPoint("TOPRIGHT",-10,-44-(n-1)*20); value:SetJustifyH("RIGHT")
-            name:SetPoint("RIGHT",value,"LEFT",-8,0)
+            local name=C.text(chart,"small","text")
+            name:SetWordWrap(false)
+            local value=C.text(chart,"small","muted")
+            value:SetJustifyH("RIGHT")
             card.lines[n]={name=name,value=value}
         end
-    end
-    card.caption=C.text(card,"meta","muted")
-    card.caption:SetPoint("BOTTOMLEFT",10,8); card.caption:SetPoint("RIGHT",-10,0)
-    card.caption:SetWordWrap(false)
-    if kind=="bars" then
+    elseif kind=="bars" then
         -- column chart: one thin column per row (up to BARS), value on hover, first and last key below
         card.columns={}
         for n=1,BARS do
-            local col=CreateFrame("Frame",nil,card)
+            local col=CreateFrame("Frame",nil,chart)
             col:EnableMouse(true)
             col.fill=col:CreateTexture(nil,"ARTWORK")
             col.fill:SetPoint("BOTTOMLEFT"); col.fill:SetPoint("BOTTOMRIGHT")
@@ -264,13 +294,16 @@ local function newCard(content,kind)
             col:Hide()
             card.columns[n]=col
         end
-        card.top=C.text(card,"meta","muted")
-        card.top:SetPoint("TOPRIGHT",-10,-25)
-        card.first=C.text(card,"meta","muted")
-        card.first:SetPoint("BOTTOMLEFT",10,24)
-        card.last=C.text(card,"meta","muted")
-        card.last:SetPoint("BOTTOMRIGHT",-10,24)
+        local axis=box(card)
+        card.box.axis=axis
+        card.top=C.text(axis,"meta","muted")
+        card.top:SetPoint("CENTER",0,0)
+        card.first=C.text(axis,"meta","muted")
+        card.first:SetPoint("BOTTOMLEFT",0,0)
+        card.last=C.text(axis,"meta","muted")
+        card.last:SetPoint("BOTTOMRIGHT",0,0)
     end
+    card.labels,card.extraValues,card.arrows={},{},{}
     card:SetScript("OnMouseUp",function(self,button)
         if button=="RightButton" and S.OpenItemMenu then S.OpenItemMenu(self) end
     end)
@@ -296,7 +329,7 @@ local function syncCards(view)
         used[kind]=used[kind]+1
         local card=view.pool[kind][used[kind]]
         if not card then card=newCard(view.content,kind); view.pool[kind][used[kind]]=card end
-        card.index,card.item=index,item
+        card.index,card.item,card.def=index,item,def
         card.title:SetText(def and Spec.titleOf(def,item,lang()) or T("WS_MISSING"))
         card.meta:SetText(def and (S.RangeLabel(item.range or ws.range).." · "..T(VIEW_NAMES[def.view] or "V_METRIC")) or "")
         card:Show()
@@ -307,27 +340,185 @@ local function syncCards(view)
     layoutCards(view)
 end
 
--- Small metric cards show only the number, centred (down to one grid cell).
-function S.AdaptCard(card,w,h)
-    if card.kind~="metric" or not card.value then return end
-    local bare=h<92 or w<130
-    local C=ns.NexusChrome
-    local font=_G[C.font((h<50 or w<90) and "valueSmall" or "value")]
-    if card.bare==bare and card.font==font then return end
-    card.bare,card.font=bare,font
-    if font and card.value.SetFontObject then card.value:SetFontObject(font) end
-    card.value:ClearAllPoints()
-    for _,part in ipairs({card.title,card.meta,card.menu,card.caption}) do
-        if bare then part:Hide() else part:Show() end
+-- Draws the shape of a card: the rectangle is the backdrop, other shapes a texture (round: masked,
+-- diamond: a rotated square) or three lines (triangle); "none" shows only the content.
+local function applyShape(card,shape,w,h)
+    local Theme=ns.Theme
+    local t=card.shape
+    for _,l in ipairs(card.edges) do l:Hide() end
+    local mask=rawget(card,"roundMask")
+    if shape~="round" and mask and rawget(card,"roundMasked") then
+        t:RemoveMaskTexture(mask)
+        card.roundMasked=false
     end
-    if bare then card.value:SetPoint("CENTER",card,"CENTER",0,0)
-    else card.value:SetPoint("TOPLEFT",10,-42) end
+    if shape=="rect" then
+        Theme.SetBackdropAlpha(card,"card","border",1)
+        t:Hide()
+        return
+    end
+    Theme.SetBackdropAlpha(card,"card","border",0)
+    t:ClearAllPoints()
+    if t.SetRotation then t:SetRotation(0) end
+    if shape=="round" then
+        t:SetAllPoints(card)
+        if not rawget(card,"roundMask") and card.CreateMaskTexture and t.AddMaskTexture then
+            local m=card:CreateMaskTexture()
+            m:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask","CLAMPTOBLACKADDITIVE","CLAMPTOBLACKADDITIVE")
+            m:SetAllPoints(card)
+            card.roundMask=m
+        end
+        if rawget(card,"roundMask") and not rawget(card,"roundMasked") then
+            t:AddMaskTexture(card.roundMask)
+            card.roundMasked=true
+        end
+        t:SetVertexColor(Theme.Color("card")); t:Show()
+    elseif shape=="diamond" then
+        local side=math.min(w,h)/math.sqrt(2)
+        t:SetSize(side,side); t:SetPoint("CENTER",card,"CENTER",0,0)
+        if t.SetRotation then t:SetRotation(math.pi/4) end
+        t:SetVertexColor(Theme.Color("card")); t:Show()
+    elseif shape=="triangle" then
+        t:Hide()
+        if #card.edges==0 and card.CreateLine then
+            for i=1,3 do card.edges[i]=card:CreateLine(nil,"BORDER") end
+        end
+        local pts={{w/2,0},{w,-h},{0,-h}}
+        for i,l in ipairs(card.edges) do
+            local a,b=pts[i],pts[i%3+1]
+            l:SetThickness(2)
+            l:SetColorTexture(Theme.Color("edge"))
+            l:SetStartPoint("TOPLEFT",card,a[1],a[2]); l:SetEndPoint("TOPLEFT",card,b[1],b[2])
+            l:Show()
+        end
+    else
+        t:Hide()
+    end
+end
+
+local function textPart(card,pool,i,style,color)
+    local l=pool[i]
+    if l then return l end
+    l=box(card)
+    l.text=boxText(card,l,style,color)
+    pool[i]=l
+    return l
+end
+
+local function placePart(frame,card,e)
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT",card,"TOPLEFT",e.x,-e.y)
+    frame:SetSize(math.max(1,e.w),math.max(1,e.h))
+    frame:Show()
+end
+local ARROW_POINTS={right={0,0.5,1,0.5},left={1,0.5,0,0.5},up={0.5,1,0.5,0},down={0.5,0,0.5,1}}
+local function drawCardArrow(card,i,e)
+    local lines=card.arrows[i]
+    if not lines then
+        if not card.CreateLine then return end
+        lines={}
+        for n=1,3 do lines[n]=card:CreateLine(nil,"ARTWORK") end
+        card.arrows[i]=lines
+    end
+    local points=ARROW_POINTS[e.direction]
+    local x1,y1=e.x+e.w*points[1],e.y+e.h*points[2]
+    local x2,y2=e.x+e.w*points[3],e.y+e.h*points[4]
+    local dx,dy=points[3]-points[1],points[4]-points[2]
+    local length=math.max(e.w*math.abs(dx),e.h*math.abs(dy))
+    local head=math.min(10,length*0.4)
+    local spread=math.min(head*0.6,(dx==0 and e.w or e.h)*0.45)
+    local r,g,b=ns.Theme.Color("accent")
+    if e.color then r,g,b=ns.NexusTheme.rgb(e.color) end
+    local function line(n,x,y,u,v)
+        local l=lines[n]
+        l:SetStartPoint("TOPLEFT",card,x,-y)
+        l:SetEndPoint("TOPLEFT",card,u,-v)
+        l:SetColorTexture(r,g,b,1)
+        l:SetThickness(math.max(1,math.min(4,spread/2)))
+        l:Show()
+    end
+    line(1,x1,y1,x2,y2)
+    line(2,x2,y2,x2-dx*head+dy*spread,y2-dy*head-dx*spread)
+    line(3,x2,y2,x2-dx*head-dy*spread,y2-dy*head+dx*spread)
+end
+
+-- Places the elements of a card for its size w x h (default or the player's own arrangement).
+function S.AdaptCard(card,w,h)
+    local P,C=ns.NexusParts,ns.NexusChrome
+    -- place() also positions notes and the drop preview, which are no cards
+    if not (P and rawget(card,"box")) then return end
+    local item=rawget(card,"item")
+    local def=rawget(card,"def")
+    local r,own=P.resolve(item,card.kind,w,h,def)
+    local shown=0
+    for _,id in ipairs(P.KINDS[card.kind] or P.KINDS.metric) do
+        local b,e=card.box[id],r[id]
+        if b then
+            if e and not e.hide then
+                placePart(b,card,e)
+                shown=shown+1
+                local fs=P.TEXT[id] and card[id]
+                if fs then
+                    if fs.SetFont then fs:SetFont(id=="value" and C.FONT_HEAD or C.FONT_TEXT,P.fontSize(id,e.h),"") end
+                    fs:SetJustifyH(e.align or "LEFT")
+                end
+                if id=="axis" then
+                    for _,label in ipairs({card.top,card.first,card.last}) do
+                        if label.SetFont then label:SetFont(C.FONT_TEXT,P.fontSize("axis",e.h),"") end
+                    end
+                end
+            else b:Hide() end
+        end
+    end
+    for i=1,math.max(#r.labels,#card.labels) do
+        local e=r.labels[i]
+        if e then
+            local l=textPart(card,card.labels,i,"body","text")
+            placePart(l,card,e)
+            if l.text.SetFont then l.text:SetFont(C.FONT_TEXT,P.fontSize("label",e.h),"") end
+            l.text:SetJustifyH(e.align or "CENTER")
+            l.text:SetText(e.text or "")
+            if e.color then l.text:SetTextColor(ns.NexusTheme.rgb(e.color)) else l.text:SetTextColor(ns.Theme.Color("text")) end
+            l:Show()
+        elseif card.labels[i] then card.labels[i]:Hide() end
+    end
+    for i=1,math.max(#r.values,#card.extraValues) do
+        local e=r.values[i]
+        if e and not e.hide then
+            local l=textPart(card,card.extraValues,i,"value","accent")
+            placePart(l,card,e)
+            if l.text.SetFont then l.text:SetFont(C.FONT_HEAD,P.fontSize("value",e.h),"") end
+            l.text:SetJustifyH(e.align)
+            if e.color then l.text:SetTextColor(ns.NexusTheme.rgb(e.color))
+            else l.text:SetTextColor(ns.Theme.Color("accent")) end
+        elseif card.extraValues[i] then card.extraValues[i]:Hide() end
+    end
+    for i=1,math.max(#r.arrows,#card.arrows) do
+        if r.arrows[i] then drawCardArrow(card,i,r.arrows[i])
+        elseif card.arrows[i] then for _,line in ipairs(card.arrows[i]) do line:Hide() end end
+    end
+    card.bare=card.kind=="metric" and shown==1 and r.value and not r.value.hide and #r.labels==0 and #r.values==0 and #r.arrows==0 or false
+    card.own=own
+    if not rawget(card,"projection") and w>=60 and h>=28 then card.menu:Show() else card.menu:Hide() end
+    applyShape(card,P.shapeOf(item,def),w,h)
+    if r.chart then card.chartW,card.chartH=r.chart.w,r.chart.h end
 end
 
 local function fillCard(card,ws)
-    local r=S.evaluateItem(card.item,ws)
+    local r=S.evaluateItem(card.item,ws,rawget(card,"def"))
     if r.missing then
-        card.value:SetText("–"); card.caption:SetText(T("WS_MISSING_HINT")); return
+        if card.kind=="metric" then card.value:SetText("–")
+        elseif card.kind=="rows" then
+            for _,line in ipairs(card.lines) do line.name:SetText(""); line.value:SetText("") end
+        elseif card.kind=="bars" then
+            for _,col in ipairs(card.columns) do col.key=nil; col:Hide() end
+            card.top:SetText(""); card.first:SetText(""); card.last:SetText("")
+        end
+        card.caption:SetText(T("WS_MISSING_HINT"))
+        return
+    end
+    for i,extra in ipairs(card.extraValues) do
+        local v=r.values[i]
+        extra.text:SetText(v and format(v.unit,v.value) or "")
     end
     if r.kind=="metric" then
         card.value:SetText(format(r.unit,r.value))
@@ -339,15 +530,15 @@ local function fillCard(card,ws)
     local function keyText(row) return r.def.labels=="cause" and T("CAUSE_"..tostring(row.key)) or tostring(row.key) end
     if card.kind=="bars" then
         local n=math.min(#rows,BARS)
-        local w=(card:GetWidth() or 300)-20
-        local h=(card:GetHeight() or ROWS_H)-44-44
-        local gap=2
-        local cw=n>0 and math.max(2,(w-(n-1)*gap)/n) or 0
+        local w=rawget(card,"chartW") or (card:GetWidth() or 300)-20
+        local h=math.max(1,rawget(card,"chartH") or (card:GetHeight() or 200)-70)
+        local gap=n>0 and math.min(2,w/(n*3)) or 0
+        local cw=n>0 and (w-(n-1)*gap)/n or 0
         for i,col in ipairs(card.columns) do
             local row=rows[i]
             if row and i<=n and type(row.value)=="number" and max>0 then
                 col:ClearAllPoints()
-                col:SetPoint("BOTTOMLEFT",card,"BOTTOMLEFT",10+(i-1)*(cw+gap),40)
+                col:SetPoint("BOTTOMLEFT",card.box.chart,"BOTTOMLEFT",(i-1)*(cw+gap),0)
                 col:SetSize(cw,h)
                 col.fill:SetHeight(math.max(1,h*math.abs(row.value)/max))
                 col.key,col.label=keyText(row),format(r.unit,row.value)
@@ -360,9 +551,15 @@ local function fillCard(card,ws)
         card.caption:SetText(#rows==0 and caption(r.status,T("C_EMPTY_LIST")) or caption(r.status=="ok" and "" or r.status,defCaption(r.def)))
         return
     end
-    local fit=math.floor(((card:GetHeight() or ROWS*20+70)-70)/20)
+    local ch=rawget(card,"chartH") or (card:GetHeight() or ROWS*20+70)-70
+    local pitch=math.max(10,math.min(20,ch/math.max(1,math.min(#rows,ROWS))))
+    local fit=math.floor(ch/pitch)
     for n,line in ipairs(card.lines) do
         local row=n<=fit and rows[n] or nil
+        line.name:ClearAllPoints(); line.value:ClearAllPoints()
+        line.name:SetPoint("TOPLEFT",card.box.chart,"TOPLEFT",0,-(n-1)*pitch)
+        line.value:SetPoint("TOPRIGHT",card.box.chart,"TOPRIGHT",0,-(n-1)*pitch)
+        line.name:SetPoint("RIGHT",line.value,"LEFT",-8,0)
         line.name:SetText(row and keyText(row) or "")
         line.value:SetText(row and format(r.unit,row.value) or "")
     end
@@ -417,6 +614,7 @@ local function workspaceBuild(view)
     view.empty:SetText(T("WS_EMPTY"))
     view.cards={}
     view.editing=false
+    view:SetScript("OnHide",function(self) S.CancelBoardDrag(self) end)
     S.BuildBoardBar(view)
     syncCards(view)
     view.workspace=workspaceSettings()
@@ -484,7 +682,10 @@ S.Dialog=dialog
 
 -- Context menu of a card ---------------------------------------------------------------------------------
 local MENU={{"MENU_EDIT",function(c) S.OpenBuilder(c.index) end},
+    {"PARTS_EDIT",function(c) S.EditParts(c) end},
     {"MENU_EXPORT",function(c) S.ExportItem(c.index) end},
+    {"CREATE_CARD_MENU",function(c) S.SaveCardComponent(c) end},
+    {"HUD_ADD",function(c) S.AddHUDCard(c.item,workspaceSettings(),c:GetWidth(),c:GetHeight()) end},
     {"MENU_REMOVE",function(c) ns.NexusSpec.removeItem(workspaceSettings(),c.index); refreshWorkspace() end},
     {"CANCEL",function() end}}
 function S.OpenItemMenu(card)
@@ -518,9 +719,7 @@ function S.ExportItem(index)
     local item=Spec.items(workspaceSettings())[index]
     local def=item and Spec.get(item.ref)
     if not def then return nil end
-    local out=Spec.export(def,lang())
-    if item.title then out.title=item.title end
-    if item.range then out.range=Spec.copy(Spec.ITEM_RANGES[item.range]) end
+    local out=Spec.exportItem(def,item,lang())
     local text=Spec.encode(out,true)
     if ns.UI.ExportFrame and ns.UI.ExportFrame.ShowText then ns.UI.ExportFrame:ShowText(text,T("EXPORT_TITLE")) end
     return text
@@ -611,10 +810,150 @@ function S.OpenBuilder(index)
     return b
 end
 
+local function showOwnComponent(id)
+    local lib=S.libraryPanel or S.ToggleLibrary(true)
+    lib.filter="own"
+    S.ToggleLibrary(true)
+    refreshWorkspace()
+    S.SetFooter(T("CREATE_DONE",ns.NexusSpec.get(id).title))
+end
+
+function S.SaveCardComponent(card)
+    local Spec=ns.NexusSpec
+    local def=Spec.get(card.item.ref)
+    if not def then return end
+    local out=Spec.exportItem(def,card.item,lang())
+    local id,errors=Spec.store(out,"own")
+    if id then showOwnComponent(id)
+    else S.SetFooter(S.errorText(errors[1])) end
+    return id
+end
+
+function S.OpenComponentBuilder()
+    local Spec,Theme,C=ns.NexusSpec,ns.Theme,ns.NexusChrome
+    local b=S.componentBuilder
+    if not b then
+        b=dialog(T("LIB_CREATE"),490,260)
+        local function label(key,y)
+            local f=C.text(b,"small","muted")
+            f:SetPoint("TOPLEFT",14,y)
+            f:SetText(T(key))
+        end
+        label("B_NAME",-38)
+        b.name=CreateFrame("EditBox",nil,b,Theme.BACKDROP_TEMPLATE)
+        Theme.ApplyBackdrop(b.name,"dark","border")
+        b.name:SetPoint("TOPLEFT",14,-55); b.name:SetPoint("RIGHT",-14,0); b.name:SetHeight(25)
+        b.name:SetFontObject("GameFontHighlightSmall")
+        b.name:SetTextInsets(8,8,0,0); b.name:SetAutoFocus(false); b.name:SetMaxLetters(Spec.MAX_TITLE)
+        b.name:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+        b.name:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+
+        local function chooseTemplate(anchor,kind)
+            local entries={}
+            for _,def in ipairs(Spec.BUILTIN) do
+                local eligible=kind=="value" and def.view=="metric" or kind~="value" and def.view==b.view
+                if eligible then
+                    local name=Spec.titleOf(def,nil,lang())
+                    entries[#entries+1]={name,function()
+                        if kind=="value" then
+                            if #b.values<ns.NexusParts.MAX_VALUES then b.values[#b.values+1]=def end
+                            b:updateValues()
+                        else
+                            b.template=def
+                            anchor:SetLabel(name)
+                            if b.name:GetText()=="" then b.name:SetText(name) end
+                        end
+                    end}
+                end
+            end
+            S.BoardPopup(anchor,entries)
+        end
+        label("CREATE_TEMPLATE",-91)
+        b.kind=C.dropdown(b,110,function(self)
+            local entries={}
+            for _,kind in ipairs({"metric","list","bar"}) do
+                local name=T(VIEW_NAMES[kind])
+                entries[#entries+1]={name,function()
+                    b.view,b.template=kind,nil
+                    self:SetLabel(name)
+                    b.source:SetLabel(T("CREATE_TEMPLATE"))
+                end}
+            end
+            S.BoardPopup(self,entries)
+        end)
+        b.kind:SetPoint("TOPLEFT",14,-109)
+        b.source=C.dropdown(b,195,function(self) chooseTemplate(self,"base") end)
+        b.source:SetPoint("LEFT",b.kind,"RIGHT",8,0)
+        b.shape=C.dropdown(b,132,function(self)
+            local entries={}
+            for _,shape in ipairs(ns.NexusParts.SHAPES) do
+                entries[#entries+1]={T("SHAPE_"..shape),function() b.shapeId=shape; self:SetLabel(T("SHAPE_"..shape)) end}
+            end
+            S.BoardPopup(self,entries)
+        end)
+        b.shape:SetPoint("LEFT",b.source,"RIGHT",8,0)
+
+        label("CREATE_VALUES",-145)
+        b.valueText=C.text(b,"small","text")
+        b.valueText:SetPoint("TOPLEFT",14,-163); b.valueText:SetPoint("RIGHT",-190,0)
+        b.valueText:SetJustifyH("LEFT")
+        b.addValue=Theme.CreateButton(b,T("CREATE_ADD_VALUE"),96,22,"default",function(self) chooseTemplate(self,"value") end)
+        b.addValue:SetPoint("TOPRIGHT",-82,-151)
+        local clear=Theme.CreateButton(b,T("CREATE_CLEAR"),62,22,"ghost",function() b.values={}; b:updateValues() end)
+        clear:SetPoint("LEFT",b.addValue,"RIGHT",6,0)
+        function b:updateValues()
+            local names={}
+            for i,def in ipairs(self.values) do names[i]=Spec.titleOf(def,nil,lang()) end
+            self.valueText:SetText(table.concat(names," · "))
+            self.addValue:SetEnabled(#names<ns.NexusParts.MAX_VALUES)
+        end
+
+        b.message=C.text(b,"small","muted")
+        b.message:SetPoint("TOPLEFT",14,-202); b.message:SetPoint("RIGHT",-14,0)
+        b.save=Theme.CreateButton(b,T("B_SAVE"),132,24,"primary",function()
+            if not b.template then b.message:SetText(T("CREATE_TEMPLATE")); return end
+            local out=Spec.export(b.template,lang())
+            out.id,out.title,out.dossier,out.shape="own-component",b.name:GetText(),Spec.FORMAT2,b.shapeId
+            local count=#b.values
+            if count>0 then
+                local kind=out.view=="bar" and "bars" or out.view=="list" and "rows" or "metric"
+                local P=ns.NexusParts
+                out.parts={values={}}
+                for id,r in pairs(P.defaults(kind,320,150)) do
+                    local e=P.toMille(r.x,r.y,r.w,r.h,320,205)
+                    e.align=r.align
+                    out.parts[id]=e
+                end
+                for i,def in ipairs(b.values) do
+                    local col,row=(i-1)%3,math.floor((i-1)/3)
+                    out.parts.values[i]={x=25+col*320,y=740+row*125,w=310,h=120,
+                        formula=Spec.copy(def.formula),unit=def.unit,align="CENTER"}
+                end
+            end
+            local id,errors=Spec.store(out,"own")
+            if not id then b.message:SetText(errors and S.errorText(errors[1]) or T("CREATE_BAD")); return end
+            local index=Spec.addItem(workspaceSettings(),id)
+            b:Hide()
+            showOwnComponent(id)
+            if index then
+                local card=S.views.workspace.cards[index]
+                if card then S.EditParts(card) end
+            end
+        end)
+        b.save:SetPoint("BOTTOMRIGHT",-14,12)
+        S.componentBuilder=b
+    end
+    local def=Spec.get("kills")
+    b.view,b.template,b.shapeId,b.values="metric",def,"rect",{}
+    b.kind:SetLabel(T("V_METRIC")); b.source:SetLabel(Spec.titleOf(def,nil,lang())); b.shape:SetLabel(T("SHAPE_rect"))
+    b.name:SetText(""); b.message:SetText(""); b:updateValues()
+    b:Show()
+    return b
+end
+
 -- Library side bar ---------------------------------------------------------------------------------
-local LIB_ROWS=40
 S.LIB_W=252
-local KIND_GLYPH={metric="123",list="=",bar="|||"}
+local KIND_GLYPH={metric="123",list="=",bar="▮"}
 local function dockLibrary(view,open)
     view.main:ClearAllPoints()
     view.main:SetPoint("TOPLEFT")
@@ -644,6 +983,8 @@ function S.ToggleLibrary(force)
             lib.filter=id; S.ToggleLibrary(true)
         end)
         lib.seg:SetPoint("TOPLEFT",12,-50)
+        lib.create=Theme.CreateButton(lib,T("LIB_CREATE"),228,23,"primary",function() S.OpenComponentBuilder() end)
+        lib.create:SetPoint("TOPLEFT",10,-80)
         -- footer: annotations, import and sharing (prototype library footer)
         local foot=CreateFrame("Frame",nil,lib)
         foot:SetPoint("BOTTOMLEFT",1,0); foot:SetPoint("BOTTOMRIGHT",0,0); foot:SetHeight(122)
@@ -667,16 +1008,23 @@ function S.ToggleLibrary(force)
         end)
         lib.spec:SetPoint("TOPLEFT",10,-96)
         local scroll=CreateFrame("ScrollFrame",nil,lib,"UIPanelScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT",6,-82); scroll:SetPoint("BOTTOMRIGHT",-26,126)
+        scroll:SetPoint("TOPLEFT",6,-111); scroll:SetPoint("BOTTOMRIGHT",-26,126)
         local content=CreateFrame("Frame",nil,scroll)
         content:SetSize(218,1)
         scroll:SetScrollChild(content)
         lib.content,lib.rows=content,{}
-        for i=1,LIB_ROWS do
+        function lib:makeRow(i)
             local r=CreateFrame("Frame",nil,content,Theme.BACKDROP_TEMPLATE)
             Theme.ApplyBackdrop(r,"none","none")
             r:SetSize(218,42); r:SetPoint("TOPLEFT",0,-(i-1)*44)
             r:EnableMouse(true)
+            r:SetScript("OnMouseDown",function(self,button)
+                if button=="LeftButton" and self.id then self.libraryDrag=S.StartLibraryDrag(view,self.id) end
+            end)
+            r:SetScript("OnMouseUp",function(self,button)
+                if button=="LeftButton" and rawget(self,"libraryDrag")==rawget(view,"drag") then S.FinishBoardDrag() end
+                self.libraryDrag=nil
+            end)
             r:SetScript("OnEnter",function(self) Theme.SetBackgroundColor(self,"highlight"); Theme.SetBorderColor(self,"edge") end)
             r:SetScript("OnLeave",function(self) Theme.SetBackgroundColor(self,"none"); Theme.SetBorderColor(self,"none") end)
             r.icon=Theme.CreatePanel(r,"highlight","none")
@@ -697,7 +1045,8 @@ function S.ToggleLibrary(force)
             end)
             r.remove:SetPoint("RIGHT",r.add,"LEFT",-2,0)
             r:Hide()
-            lib.rows[i]=r
+            self.rows[i]=r
+            return r
         end
         S.libraryPanel=lib
         lib:Hide()
@@ -708,8 +1057,9 @@ function S.ToggleLibrary(force)
     for _,e in ipairs(Spec.list()) do
         if lib.filter=="all" or (lib.filter=="builtin")==(e.origin=="builtin") then list[#list+1]=e end
     end
-    for i,r in ipairs(lib.rows) do
+    for i=1,math.max(#lib.rows,#list) do
         local e=list[i]
+        local r=lib.rows[i] or lib:makeRow(i)
         if e then
             r.id,r.origin=e.id or e.def.id,e.origin
             r.name:SetText(Spec.titleOf(e.def,nil,lang()))
@@ -719,7 +1069,7 @@ function S.ToggleLibrary(force)
             r:Show()
         else r.id=nil; r:Hide() end
     end
-    lib.content:SetHeight(math.max(1,math.min(#list,LIB_ROWS)*44))
+    lib.content:SetHeight(math.max(1,#list*44))
     lib:Show()
     dockLibrary(view,true)
     return lib
@@ -826,16 +1176,154 @@ function S.OpenImport()
     return d
 end
 
--- HUD (M6) ----------------------------------------------------------------------------------------
+-- HUD projections use the same renderer as the workspace and a saved copy of the definition.
+local MAX_HUD=12
+local function hudEntries()
+    local state=S.nexus()
+    if type(state.hud)~="table" then state.hud={} end
+    return state.hud
+end
+local function positionProjection(card,entry)
+    local screenW,screenH=UIParent:GetWidth(),UIParent:GetHeight()
+    if not (screenW and screenH and screenW>0 and screenH>0) then return end
+    local w=math.min(screenW,math.max(1,tonumber(entry.w) or 150))
+    local h=math.min(screenH,math.max(1,tonumber(entry.h) or 70))
+    local x=math.max(0,math.min(screenW-w,tonumber(entry.x) or (screenW-w)/2))
+    local y=math.max(h,math.min(screenH,tonumber(entry.y) or (screenH+h)/2))
+    card:ClearAllPoints()
+    card:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",x,y)
+    card:SetSize(w,h)
+    S.AdaptCard(card,w,h)
+end
+local function refreshHUDView()
+    local view=S.views.hud
+    if view and S.active=="hud" then S.pages.hud.refresh(view) end
+end
+local function projectionFrame(root,entry)
+    local card=root.cards[entry]
+    if card then return card end
+    local view=entry.def.view
+    local kind=view=="bar" and "bars" or view=="list" and "rows" or "metric"
+    card=newCard(root,kind)
+    card.projection,card.def,card.item=true,entry.def,entry.item
+    card:SetMovable(true)
+    card:SetClampedToScreen(true)
+    card:RegisterForDrag("LeftButton")
+    card:SetScript("OnMouseUp",nil)
+    card:SetScript("OnDragStart",function(self)
+        if not entry.locked then self:StartMoving() end
+    end)
+    card:SetScript("OnDragStop",function(self)
+        self:StopMovingOrSizing()
+        local x,y=self:GetLeft(),self:GetTop()
+        if x and y then entry.x,entry.y=x,y end
+        positionProjection(self,entry)
+    end)
+    card.title:SetText(ns.NexusSpec.titleOf(entry.def,entry.item,lang()))
+    card.meta:SetText(S.RangeLabel(entry.item.range or entry.range).." · "..T(VIEW_NAMES[view]))
+    root.cards[entry]=card
+    return card
+end
+function S.RefreshHUD()
+    local entries=hudEntries()
+    local root=S.hudRoot
+    if not root then
+        if #entries==0 or not UIParent then return end
+        root=CreateFrame("Frame",nil,UIParent)
+        root:SetAllPoints(UIParent)
+        root:SetFrameStrata("MEDIUM")
+        root.cards={}
+        local elapsed=0
+        root:SetScript("OnUpdate",function(self,dt)
+            elapsed=elapsed+dt
+            if elapsed<2 then return end
+            elapsed=0
+            for entry,card in pairs(self.cards) do fillCard(card,entry) end
+        end)
+        root:SetScript("OnSizeChanged",function(self)
+            for entry,card in pairs(self.cards) do positionProjection(card,entry) end
+        end)
+        S.hudRoot=root
+    end
+    local present={}
+    for i,entry in ipairs(entries) do
+        if i>MAX_HUD then break end
+        if type(entry)=="table" and type(entry.def)=="table" and type(entry.item)=="table" then
+            present[entry]=true
+            local card=projectionFrame(root,entry)
+            card:EnableMouse(not entry.locked)
+            for _,col in ipairs(rawget(card,"columns") or {}) do col:EnableMouse(not entry.locked) end
+            positionProjection(card,entry)
+            fillCard(card,entry)
+            card:Show()
+        end
+    end
+    for entry,card in pairs(root.cards) do
+        if not present[entry] then
+            card:Hide()
+            root.cards[entry]=nil
+        end
+    end
+    if next(present) then root:Show() else root:Hide() end
+    refreshHUDView()
+end
+function S.AddHUDCard(item,ws,w,h,x,y)
+    local Spec=ns.NexusSpec
+    local def=Spec.get(item.ref)
+    if not def then return nil end
+    local entries=hudEntries()
+    if #entries>=MAX_HUD then S.SetFooter(T("HUD_MAX",MAX_HUD)); return nil end
+    local snapshot=Spec.export(def,lang())
+    local entry={def=snapshot,item=Spec.copy(item),range=ws.range,scope=ws.scope,w=w,h=h,x=x,y=y,locked=false}
+    entry.item.pos,entry.item.free=nil,nil
+    entries[#entries+1]=entry
+    S.RefreshHUD()
+    return entry
+end
+
+local function refreshHUDPage(view)
+    local entries=hudEntries()
+    if not entries[view.selected] then view.selected=#entries>0 and 1 or nil end
+    local entry=entries[view.selected]
+    if entry then
+        view.pick:SetLabel(ns.NexusSpec.titleOf(entry.def,entry.item,lang()).." · "..T(entry.locked and "HUD_STATE_LOCKED" or "HUD_STATE_FREE"))
+        view.lock:SetLabel(T(entry.locked and "HUD_UNLOCK" or "HUD_LOCK"))
+    else
+        view.pick:SetLabel(T("HUD_EMPTY"))
+    end
+    view.lock:SetEnabled(entry~=nil)
+    view.remove:SetEnabled(entry~=nil)
+end
 S.RegisterPage("hud","NAV_HUD",function(view)
-    local Theme=ns.Theme
+    local Theme,C=ns.Theme,ns.NexusChrome
     local card=Theme.CreateCard(view,T("HUD_TITLE"))
-    card:SetPoint("TOPLEFT"); card:SetPoint("RIGHT"); card:SetHeight(90)
+    card:SetPoint("TOPLEFT"); card:SetPoint("RIGHT"); card:SetHeight(135)
     local text=Theme.CreateText(card,"GameFontHighlight","muted")
-    text:SetPoint("TOPLEFT",12,-30); text:SetPoint("RIGHT",-12,0)
+    text:SetPoint("TOPLEFT",12,-31); text:SetPoint("RIGHT",-12,0)
     text:SetText(T("HUD_TEXT"))
-    view.text=text
-end)
+    view.pick=C.dropdown(card,235,function(self)
+        local choices={}
+        for i,entry in ipairs(hudEntries()) do
+            local title=ns.NexusSpec.titleOf(entry.def,entry.item,lang())
+            choices[#choices+1]={i..". "..title,function() view.selected=i; refreshHUDPage(view) end}
+        end
+        if #choices>0 then S.BoardPopup(self,choices) end
+    end)
+    view.pick:SetPoint("TOPLEFT",12,-88)
+    view.lock=Theme.CreateButton(card,T("HUD_LOCK"),128,23,"default",function()
+        local entry=hudEntries()[view.selected]
+        if not entry then return end
+        entry.locked=not entry.locked
+        S.RefreshHUD()
+    end)
+    view.lock:SetPoint("LEFT",view.pick,"RIGHT",8,0)
+    view.remove=Theme.CreateButton(card,T("HUD_REMOVE"),128,23,"default",function()
+        if not view.selected then return end
+        table.remove(hudEntries(),view.selected)
+        S.RefreshHUD()
+    end)
+    view.remove:SetPoint("LEFT",view.lock,"RIGHT",8,0)
+end,refreshHUDPage)
 
 -- Options -------------------------------------------------------------------------------------------
 local function optionsBuild(view)

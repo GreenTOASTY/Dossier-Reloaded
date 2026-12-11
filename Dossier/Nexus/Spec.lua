@@ -10,7 +10,10 @@ local _,ns=...
 --    "formula": {"op": "per_hour", "args": [{"query": {"source": "money",
 --                "measure": {"agg": "sum", "field": "amount"}}}]}}
 --   {"dossier": "package/1", "name": "...", "components": [ ...components... ]}
-local S={FORMAT="component/1",PACKAGE="package/1",MAX_TITLE=40,MAX_TEXT=200,MAX_PACKAGE=24,MAX_LIBRARY=200}
+local S={FORMAT="component/1",FORMAT2="component/2",PACKAGE="package/1",MAX_TITLE=40,MAX_TEXT=200,MAX_PACKAGE=24,MAX_LIBRARY=200}
+-- M4e component/2 = component/1 plus "shape" and "parts": the arrangement of the block's elements in
+-- per mille, own labels and up to NexusParts.MAX_VALUES further values with their own formula (owner 11.12.2026:
+-- the rules should allow any block, several labels and values, a chart, arrows). component/1 stays valid.
 ns.NexusSpec=S
 
 S.VIEWS={metric=true,list=true,bar=true}
@@ -18,6 +21,7 @@ S.UNITS={count=true,number=true,ratio=true,copper=true,["copper/h"]=true,["coppe
 S.LABELS={cause=true}
 local KEYS={dossier=true,id=true,title=true,view=true,formula=true,defs=true,query=true,unit=true,
     caption=true,range=true,labels=true,description=true,style=true}
+local KEYS2={parts=true,shape=true}
 local STYLE={accent=true}
 
 local function plain(v,max)
@@ -39,13 +43,23 @@ local function copy(v,depth)
 end
 S.copy=copy
 
+local function isList(list)
+    if type(list)~="table" then return false end
+    for i in pairs(list) do
+        if type(i)~="number" or i%1~=0 or i<1 or i>#list then return false end
+    end
+    for i=1,#list do if list[i]==nil then return false end end
+    return true
+end
+
 -- Validates one component. Returns a clean copy, or nil and a list of {code, detail}.
 function S.validate(def)
     local errors={}
     local function err(code,detail) errors[#errors+1]={code=code,detail=detail} end
     if type(def)~="table" then return nil,{{code="not-object"}} end
-    for k in pairs(def) do if not KEYS[k] then err("unknown-key",tostring(k)) end end
-    if def.dossier~=S.FORMAT then err("format",tostring(def.dossier)) end
+    local v2=def.dossier==S.FORMAT2
+    for k in pairs(def) do if not (KEYS[k] or (v2 and KEYS2[k])) then err("unknown-key",tostring(k)) end end
+    if def.dossier~=S.FORMAT and not v2 then err("format",tostring(def.dossier)) end
     if type(def.id)~="string" or not def.id:find("^[a-z0-9][a-z0-9_%-]*$") or #def.id>40 then err("id",tostring(def.id)) end
     local title=plain(def.title,S.MAX_TITLE)
     if not title then err("title") end
@@ -97,10 +111,53 @@ function S.validate(def)
             unit=u
         end
     end
+    local parts,shape
+    if v2 then
+        local Pt=ns.NexusParts
+        if def.shape~=nil then
+            shape=Pt.validShape(def.shape)
+            if not shape then err("shape",tostring(def.shape)) end
+        end
+        if def.parts~=nil then
+            if type(def.parts)~="table" then err("parts") else
+                for k in pairs(def.parts) do
+                    if not (k=="title" or k=="meta" or k=="value" or k=="chart" or k=="axis" or k=="caption" or k=="labels" or k=="values" or k=="arrows") then err("parts",tostring(k)) end
+                end
+                parts=Pt.validate(def.parts)
+                for _,key in ipairs({"title","meta","value","chart","axis","caption"}) do
+                    if def.parts[key]~=nil and not parts[key] then err("parts",key) end
+                end
+                for _,key in ipairs({"labels","arrows"}) do
+                    local list=def.parts[key]
+                    if list~=nil and (not isList(list) or #parts[key]~=#list) then err("parts",key) end
+                end
+                local values=def.parts.values
+                if values~=nil then
+                    if not isList(values) or #values>Pt.MAX_VALUES then err("parts","values") else
+                        parts.values={}
+                        for i,v in ipairs(values) do
+                            local r=type(v)=="table" and Pt.validate({value=v}).value
+                            local u,why
+                            if type(v)=="table" then u,why=Q.check(v.formula,type(def.defs)=="table" and def.defs or nil) end
+                            if not (r and u) then err("value",tostring(i)..": "..tostring(why or "rect"))
+                            elseif v.unit~=nil and not S.UNITS[v.unit] then err("unit",tostring(v.unit))
+                            elseif v.unit==nil and not S.UNITS[u] then err("unit",tostring(u))
+                            else
+                                r.formula=copy(v.formula); r.unit=v.unit or u
+                                r.color=ns.NexusLayout and ns.NexusLayout.hex(v.color) or nil
+                                parts.values[i]=r
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
     if #errors>0 then return nil,errors end
     local clean=copy(def)
     clean.title=title
     clean.unit=def.unit or unit
+    if v2 then clean.parts,clean.shape=parts,shape end
     return clean
 end
 
@@ -229,6 +286,29 @@ function S.export(def,lang)
     return out
 end
 
+-- Exports the designed card. Extra formulas belong to the definition, even when their boxes
+-- have been edited in the workspace.
+function S.exportItem(def,item,lang)
+    local out=S.export(def,lang)
+    if item.title then out.title=item.title end
+    if item.range then out.range=copy(S.ITEM_RANGES[item.range]) end
+    if item.shape or item.parts then
+        out.dossier=S.FORMAT2
+        out.shape=item.shape or out.shape
+        if item.parts then
+            local parts=ns.NexusParts.validate(item.parts)
+            parts.values={}
+            for i,v in ipairs(out.parts and out.parts.values or {}) do
+                local r=ns.NexusParts.validate({value=item.parts.values and item.parts.values[i]}).value or copy(v)
+                r.formula,r.unit,r.color=v.formula,v.unit,v.color
+                parts.values[i]=r
+            end
+            out.parts=parts
+        end
+    end
+    return out
+end
+
 -- Workspace items: ws.items = {{ref=id, title=?, range=?, scope=?}, ...}; nil = default set.
 S.MAX_ITEMS=32
 S.ITEM_RANGES={session={last="session"},today={last="today"},week={days=7},all={last="all"}}
@@ -241,6 +321,8 @@ function S.items(ws)
         return page.items
     end
     if type(ws.items)~="table" then
+        -- a new workspace starts on the current grid (no doubling of places, NexusLayout.pages)
+        if type(ws.pages)~="table" then ws.grid=ns.NexusLayout and ns.NexusLayout.GRID or ws.grid end
         ws.items={}
         for _,id in ipairs(S.DEFAULT_ITEMS) do ws.items[#ws.items+1]={ref=id} end
     end
@@ -278,15 +360,24 @@ function S.describe(lang)
     local P=ns.NexusProvider
     local out={}
     local function add(s) out[#out+1]=s end
-    add(de and "# Dossier Component Specification v1 (Dossier Reloaded, World of Warcraft Add-on)" or "# Dossier Component Specification v1 (Dossier Reloaded, World of Warcraft add-on)")
+    add("# Dossier Component Specification · component/1 and component/2")
     add(de and "Antworte mit genau EINEM JSON-Objekt (Komponente oder Paket), ohne Erklärtext, ohne Kommentare, ohne null. Der Nutzer fügt es in Dossier unter Workspace → Bibliothek → Importieren ein."
         or "Answer with exactly ONE JSON object (component or package), no prose, no comments, no null. The user pastes it in Dossier under Workspace → Library → Import.")
     add("")
     add("## Component")
-    add('{"dossier":"component/1","id":"<a-z0-9-_, max 40>","title":"<max 40, no |>","view":"metric|list|bar",')
+    add('{"dossier":"component/1","id":"<a-z0-9-_, max 40>","title":"<max 40, no pipe character>","view":"metric|list|bar",')
     add(' "formula":FORMULA (metric only), "defs":{"name":FORMULA} (optional, metric only),')
     add(' "query":QUERY with "group" (list/bar only), "unit":UNIT (optional), "labels":"cause" (optional, list/bar of money by cause),')
     add(' "range":RANGE (optional, fixed period; otherwise the workspace period), "caption":"<max 200>", "description":"<max 200>", "style":{"accent":"#rrggbb"}}')
+    add("## component/2")
+    add('Same fields as component/1, plus optional "shape": "rect", "round", "diamond", "triangle", "none".')
+    add('Optional "parts": title, meta, value (metric), chart (list/bar), axis (bar), caption; each uses RECT.')
+    add('RECT = {"x":0,"y":0,"w":1000,"h":1000,"align":"LEFT/CENTER/RIGHT","hide":false}.')
+    add('Coordinates are per mille of the block; origin top left. x/y/w/h are required. Omitted built-in parts use the default layout.')
+    add('parts.labels: up to '..ns.NexusParts.MAX_LABELS..' RECTs with "text" (max '..ns.NexusParts.MAX_LABEL_TEXT..' bytes) and optional "color":"#rrggbb".')
+    add('parts.values: up to '..ns.NexusParts.MAX_VALUES..' RECTs with "formula":FORMULA and optional "unit", "color". Same period and character filter as the card.')
+    add('parts.arrows: up to '..ns.NexusParts.MAX_ARROWS..' RECTs with "direction":"right/left/up/down" and optional "color".')
+    add('{"dossier":"component/2","id":"loot-overview","title":"Loot overview","view":"bar","query":{"source":"kills","group":"name"},"parts":{"chart":{"x":30,"y":220,"w":940,"h":500},"axis":{"x":30,"y":220,"w":940,"h":500},"values":[{"x":30,"y":750,"w":940,"h":200,"formula":{"query":{"source":"money","measure":{"agg":"sum","field":"income"}}}}]}}')
     add("## Package")
     add('{"dossier":"package/1","name":"<max 40>","components":[COMPONENT, ...]} (max '..S.MAX_PACKAGE..")")
     add("## QUERY")
@@ -324,5 +415,7 @@ function S.describe(lang)
     add("## EXAMPLES")
     for _,id in ipairs({"gold-per-hour","gold-by-cause","kills-by-hour"}) do add(S.encode(S.export(builtinById[id],lang))) end
     add('{"dossier":"component/1","id":"wolf-kills","title":"Wolf kills today","view":"metric","range":{"last":"today"},"formula":{"query":{"source":"kills","where":[["name","contains","Wolf"]]}}}')
-    return table.concat(out,"\n")
+    -- no pipe characters: the client reads "|x" in an edit box as an escape code and then shows
+    -- nothing at all (ingame report enhanced.52); alternatives are written as " / "
+    return (table.concat(out,"\n"):gsub("%s*|%s*"," / "))
 end

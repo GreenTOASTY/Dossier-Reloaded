@@ -211,7 +211,7 @@ local function header(frame)
     h.status:SetPoint("RIGHT",h.mainOrb,"LEFT",-14,0); h.status:SetJustifyH("RIGHT"); h.status:SetJustifyV("MIDDLE")
     h.tabs={}
     h.workspaceMenu=false
-    h.add=topTab(h,T("WS_ADD"),function() if S.addWorkspace() then S.RefreshTabs(); S.Select("workspace") end end)
+    h.add=topTab(h,"+",function() if S.addWorkspace() then S.RefreshTabs(); S.Select("workspace") end end)
     return h
 end
 
@@ -304,11 +304,21 @@ function S.SetFooter(left,right)
     f.right:SetText(right or ("v"..tostring(ns.constants and ns.constants.VERSION or "")))
 end
 
+-- Own sizing instead of StartSizing: the client keeps a clamped window on screen by pushing its left
+-- edge outwards when the cursor leaves the screen (ingame report enhanced.52). Here the top left corner
+-- stays fixed and width and height stop at the screen edge.
+function S.ClampSize(left,top,w,h)
+    local maxW,maxH=w,h
+    if UIParent and UIParent.GetRight then
+        local right,bottom=tonumber(UIParent:GetRight()),tonumber(UIParent:GetBottom()) or 0
+        if right and left then maxW=right-left end
+        if top then maxH=top-bottom end
+    end
+    w=math.max(S.MIN_W,math.min(w,maxW or w))
+    h=math.max(S.MIN_H,math.min(h,maxH or h))
+    return math.floor(w),math.floor(h)
+end
 local function sizeGrip(frame)
-    if type(frame.SetResizable)~="function" then return end
-    frame:SetResizable(true)
-    if frame.SetResizeBounds then frame:SetResizeBounds(S.MIN_W,S.MIN_H)
-    elseif frame.SetMinResize then frame:SetMinResize(S.MIN_W,S.MIN_H) end
     local grip=CreateFrame("Button",nil,frame)
     grip:SetSize(16,16); grip:SetPoint("BOTTOMRIGHT",-2,2)
     grip:SetFrameLevel((frame:GetFrameLevel() or 1)+20)
@@ -317,13 +327,30 @@ local function sizeGrip(frame)
         local l=C.rule(grip,false,"muted")
         l:SetSize(i*6,1); l:SetPoint("BOTTOMRIGHT",-2,2+i*3)
     end
-    grip:SetScript("OnMouseDown",function() frame:StartSizing("BOTTOMRIGHT") end)
-    grip:SetScript("OnMouseUp",function()
-        frame:StopMovingOrSizing()
+    local function stop()
+        grip:SetScript("OnUpdate",nil)
         local w,h=frame:GetWidth(),frame:GetHeight()
         if type(w)=="number" and type(h)=="number" then ui().size={math.floor(w),math.floor(h)} end
         S.SavePosition()
+    end
+    grip:SetScript("OnMouseDown",function()
+        if type(GetCursorPosition)~="function" then return end
+        local left,top=frame:GetLeft(),frame:GetTop()
+        if not (left and top) then return end
+        local scale=frame:GetEffectiveScale() or 1
+        local cx,cy=GetCursorPosition()
+        cx,cy=cx/scale,cy/scale
+        local dx,dy=left+frame:GetWidth()-cx,cy-(top-frame:GetHeight())
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",left,top)
+        grip:SetScript("OnUpdate",function()
+            if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then stop(); return end
+            local x,y=GetCursorPosition()
+            x,y=x/scale,y/scale
+            frame:SetSize(S.ClampSize(left,top,x+dx-left,top-(y-dy)))
+        end)
     end)
+    grip:SetScript("OnMouseUp",stop)
 end
 
 local function build()
@@ -334,6 +361,10 @@ local function build()
     if type(size)=="table" and type(size[1])=="number" and type(size[2])=="number" then
         w,h=math.max(S.MIN_W,size[1]),math.max(S.MIN_H,size[2])
     end
+    -- never larger than the screen (also for sizes saved by enhanced.52)
+    local sw,sh=UIParent and tonumber(UIParent:GetWidth()),UIParent and tonumber(UIParent:GetHeight())
+    if sw and sw>0 then w=math.max(S.MIN_W,math.min(w,math.floor(sw))) end
+    if sh and sh>0 then h=math.max(S.MIN_H,math.min(h,math.floor(sh))) end
     local frame=Theme.CreateWindow("DossierStandaloneFrame",w,h)
     Theme.ApplyBackdrop(frame,"panel","edge")
     S.frame=frame
@@ -409,7 +440,7 @@ end
 -- Language or colour change: rebuild the window with the new texts and colours.
 -- Menus, dialogs and the library are made once and hang on the window; the new window needs new ones
 -- (otherwise they would open on the hidden old window and stay invisible).
-S.WINDOW_CHILDREN={"boardMenu","noteEditor","itemMenu","importDialog","exportDialog","libraryPanel","builder"}
+S.WINDOW_CHILDREN={"boardMenu","noteEditor","itemMenu","importDialog","exportDialog","libraryPanel","builder","componentBuilder"}
 function S.Rebuild()
     local active=S.active
     if S.frame then S.SavePosition(); S.frame:Hide() end

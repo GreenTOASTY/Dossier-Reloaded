@@ -9,7 +9,7 @@ local function T(key,...) return L.get(key,...) end
 local TEXT={
     de={EX_PROFILE="Profil",EX_PERIOD="Zeitraum",PROFILE_compact="Kompakt",PROFILE_detailed="Detailliert",
         PROFILE_complete="Vollständig",PROFILE_custom="Benutzerdefiniert",RANGE_today="Heute",RANGE_7="7 Tage",
-        RANGE_30="30 Tage",RANGE_90="90 Tage",RANGE_all="Alles",RANGE_custom="Eigener",EX_OPTIMIZE="Zeitraum optimieren",EX_FITTING="Passenden Zeitraum berechnen …",EX_FIT_CHANGED="Auswahl geändert. Bitte erneut optimieren.",
+        RANGE_30="30 Tage",RANGE_90="90 Tage",RANGE_all="Alles",RANGE_custom="Eigener",EX_OPTIMIZE="Zeitraum optimieren",EX_FITTING="Passenden Zeitraum berechnen …",EX_FIT_CHANGED="Auswahl geändert. Bitte erneut optimieren.",SPAN_D="Tage",SPAN_H="Stunden",SPAN_M="Minuten",SPAN_S="Sekunden",EX_FIT_EMPTY="Der Exportkopf passt. Kein Ereignis passt in die Auswahl oder das gewählte Ziel.",EX_FIT_OK="Passt: die letzten %s (%s bis %s), %s Ereignisse, %d %% des Ziels.",
         EX_PERIOD_TEXT="%s bis %s",EX_START="Beginn",EX_TODAY="heute",EX_PSEUDO="Namen pseudonymisieren",
         EX_TARGET="Ziel: %s",TARGET_small="kleines Chatfenster (≈ 32.000 Token)",TARGET_medium="großes Kontextfenster (≈ 128.000 Token)",
         TARGET_large="sehr großes Kontextfenster (≈ 200.000 Token)",TARGET_copy="Höchstmenge zum Kopieren im Spiel",
@@ -30,7 +30,7 @@ local TEXT={
         DLG_RELOAD_HINT="Ein Klick legt den Auftrag an und lädt die Oberfläche neu (wie /reload). Danach den Companion starten."},
     en={EX_PROFILE="Profile",EX_PERIOD="Period",PROFILE_compact="Compact",PROFILE_detailed="Detailed",
         PROFILE_complete="Complete",PROFILE_custom="Custom",RANGE_today="Today",RANGE_7="7 days",
-        RANGE_30="30 days",RANGE_90="90 days",RANGE_all="All",RANGE_custom="Custom",EX_OPTIMIZE="Optimize period",EX_FITTING="Finding a period that fits …",EX_FIT_CHANGED="Selection changed. Optimize again.",
+        RANGE_30="30 days",RANGE_90="90 days",RANGE_all="All",RANGE_custom="Custom",EX_OPTIMIZE="Optimize period",EX_FITTING="Finding a period that fits …",EX_FIT_CHANGED="Selection changed. Optimize again.",SPAN_D="days",SPAN_H="hours",SPAN_M="minutes",SPAN_S="seconds",EX_FIT_EMPTY="The export header fits. No event matches the selection or fits the target.",EX_FIT_OK="Fits: the last %s (%s to %s), %s events, %d %% of the target.",
         EX_PERIOD_TEXT="%s to %s",EX_START="start",EX_TODAY="today",EX_PSEUDO="Pseudonymize names",
         EX_TARGET="Target: %s",TARGET_small="small chat window (≈ 32,000 tokens)",TARGET_medium="large context window (≈ 128,000 tokens)",
         TARGET_large="very large context window (≈ 200,000 tokens)",TARGET_copy="maximum for copying in the game",
@@ -52,6 +52,18 @@ local TEXT={
 }
 for lang,t in pairs(TEXT) do for k,v in pairs(t) do L.TEXT[lang][k]=v end end
 
+-- "5,2 Tage", "3,5 Stunden", "10 Minuten", "40 Sekunden" for a span of seconds
+function S.Span(seconds)
+    seconds=math.max(1,math.floor(seconds or 0))
+    local value,key
+    if seconds>=86400 then value,key=seconds/86400,"SPAN_D"
+    elseif seconds>=3600 then value,key=seconds/3600,"SPAN_H"
+    elseif seconds>=60 then value,key=seconds/60,"SPAN_M"
+    else value,key=seconds,"SPAN_S" end
+    local text=(key=="SPAN_S" or value>=10) and tostring(math.floor(value+0.5)) or string.format("%.1f",value)
+    if L.lang()=="de" then text=text:gsub("%.",",") end
+    return text.." "..T(key)
+end
 local function exportModel(view)
     local K,R=ns.Catalog,ns.Recording
     local model={}
@@ -149,6 +161,14 @@ local function build(view)
         view.message:SetText(T("EX_FITTING"))
         local ok,err=X.optimize(nil,function(from,why)
             view.update()
+            local fit=X.settings().fit
+            if not why and fit and fit.empty then
+                view.message:SetText(T("EX_FIT_EMPTY"))
+            elseif not why and fit then
+                local format=date or os.date
+                view.message:SetText(T("EX_FIT_OK",S.Span(fit.hi-fit.lo+1),format("%d.%m. %H:%M:%S",fit.lo),
+                    format("%d.%m. %H:%M:%S",fit.hi),L.number(fit.rows),math.floor(fit.bytes*100/math.max(fit.limit or 1,1))))
+            end
             if why then
                 local key=why=="too-large" and "EX_NO_OPTIMUM" or why=="empty" and "BLOCK_empty"
                     or why=="changed" and "EX_FIT_CHANGED" or "EX_FAILED"

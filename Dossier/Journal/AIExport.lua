@@ -147,7 +147,8 @@ function X.blocked(now)
     if not (J and J.store) then return "journal" end
     if X.running or X.fitting then return "running" end
     local e=X.estimate(now)
-    if e.rows==0 then return "empty" end
+    local fit=X.settings().fit
+    if e.rows==0 and not (fit and fit.empty and fit.signature==selection()) then return "empty" end
     if e.bytes>X.copyLimit() then return "too-large" end
     return nil
 end
@@ -456,16 +457,16 @@ function X.run(options)
     local coverage={}
     local first,last
     local candidates=options.candidates
-    local seq,stop=0,candidates and #candidates or store.size
+    local seq,stop=0,candidates and #candidates or math.min(store.size,fit and fit.throughSeq or store.size)
     local phase=pseudo and not candidates and "names" or "rows"
     local bodyBytes=0
     local labels=ns.Locale and ns.Locale.label or function(e) return e.de end
     X.running=true
 
     local function visible(n) return n>store.base or store.pinned[n] end
-    local function inRange(at)
-        if not at then return false end
-        if lo then return at>=lo and at<=hi end
+    local function inRange(at,index)
+        if not at or (fit and fit.empty) then return false end
+        if lo then return at<=hi and (at>lo or (at==lo and (not fit.fromSeq or index>=fit.fromSeq))) end
         local d=day(at)
         return (not from or d>=from) and (not to or d<=to)
     end
@@ -572,7 +573,8 @@ function X.run(options)
             elseif candidates or visible(seq) then
                 local c=candidates and candidates[seq]
                 local row
-                if not c or (c.at>=lo and c.at<=hi) or c.coverage then row=store:Get(c and c.seq or seq) end
+                local index=c and c.seq or seq
+                if not c or (c.at>=lo and c.at<=hi) or c.coverage then row=store:Get(index) end
                 if row then
                     if phase=="names" then
                         collect(p,row)
@@ -580,14 +582,14 @@ function X.run(options)
                         if row.type=="journal.recording@1" then
                             local off=row.fields.off
                             local list=type(off)=="table" and table.concat(off,",") or ""
-                            if row.observedAt and (inRange(row.observedAt) or (not first and
+                            if row.observedAt and (inRange(row.observedAt,index) or (not first and
                                 ((lo and row.observedAt<lo) or (not lo and (not from or day(row.observedAt)<=from))))) then
                                 local line="@coverage "..iso(row.observedAt).." all="..(row.fields.all and "on" or "off").." off="..list
-                                if not inRange(row.observedAt) then coverage[1]=line else coverage[#coverage+1]=line end
+                                if not inRange(row.observedAt,index) then coverage[1]=line else coverage[#coverage+1]=line end
                             end
                         end
                         local kind=K.kind(row.type)
-                        if inRange(row.observedAt) and X.included(kind) then
+                        if inRange(row.observedAt,index) and X.included(kind) then
                             emitRow(row)
                             if bodyBytes>limit then return true end
                         end
@@ -622,8 +624,19 @@ function X.run(options)
     return true
 end
 
--- Measure candidate suffixes with the actual encoder. Keep whole seconds together, and keep the
--- original journal order even when the clock steps back. A failed trial never changes the selection.
+-- Measure candidate suffixes with the actual encoder. When events share a second, the first
+-- event's sequence distinguishes candidate windows. Output stays in original journal order.
+-- M4e: the search always covers the period the player chose (kept as fit.base), not the period of an
+-- earlier fit, so optimizing again after changing profile or target finds the largest fitting period
+-- again instead of only shrinking it (ingame wish 11.12.2026: "immer ... größtmöglicher Export").
+local function basePeriod(base,now)
+    local s=X.settings()
+    local range,from,to=s.range,s.from,s.to
+    s.range,s.from,s.to=base.range,base.from,base.to
+    local a,b=X.period(now)
+    s.range,s.from,s.to=range,from,to
+    return a,b
+end
 function X.optimize(now,onDone)
     if X.running or X.fitting then return nil,"running" end
     local store=ns.ReloadedJournal and ns.ReloadedJournal.store
@@ -631,12 +644,13 @@ function X.optimize(now,onDone)
     now=now or time()
     local signature=selection()
     local s=X.settings()
-    local from,to=X.period(now)
     local prior,range,target=s.fit,s.range,s.target
+    local base=prior and prior.base or {range=s.range,from=s.from,to=s.to}
+    local from,to=basePeriod(base,now)
     local lang=ns.Locale and ns.Locale.lang() or "de"
     local limit=X.targetBytes(target)
     local names=s.pseudonymize and newPseudonyms() or nil
-    local seconds,seen,candidates={},{},{}
+    local events,candidates={},{}
     local seq,stop=0,store.size
     local async=onDone and C_Timer and C_Timer.After
     local result,reason
@@ -650,25 +664,40 @@ function X.optimize(now,onDone)
         return s.target~=target or s.range~=range or s.fit~=prior or signature~=selection()
     end
     local low,high,best,measured
+    local function save(window,info)
+        if changed() then done(nil,"changed"); return end
+        local counts={}
+        if not window.empty then
+            for _,c in ipairs(candidates) do
+                if c.kind and c.at<=window.hi and (c.at>window.lo or (c.at==window.lo and c.seq>=window.fromSeq)) then
+                    counts[c.kind]=(counts[c.kind] or 0)+1
+                end
+            end
+        end
+        X.setRange("custom",day(window.lo),day(window.hi))
+        window.rows,window.bytes,window.counts=info.rows,info.bytes,counts
+        window.signature,window.base,window.limit,window.throughSeq=signature,base,limit,stop
+        s.fit=window
+        done(s.from)
+    end
     local function attempt(i)
         if changed() then done(nil,"changed"); return end
-        local window={lo=seconds[i],hi=seconds[#seconds]}
+        local first,last=events[i],events[#events]
+        local hi=last and last.at or now
+        local window={lo=first and first.at or hi,hi=hi,fromSeq=first and first.seq,empty=not first or nil}
         local function verdict(info,err)
             if err and err~="too-large" then done(nil,err); return end
-            if info then best,measured=i,info; high=i-1 else low=i+1 end
+            if window.empty then
+                if info then save(window,info) else done(nil,"too-large") end
+                return
+            end
+            if info then best,measured=window,info; high=i-1 else low=i+1 end
             if low<=high then
                 attempt(math.floor((low+high)/2))
-            elseif not best or changed() then
-                done(nil,best and "changed" or "too-large")
+            elseif best then
+                save(best,measured)
             else
-                local lo,hi=seconds[best],seconds[#seconds]
-                local counts={}
-                for _,c in ipairs(candidates) do
-                    if c.kind and c.at>=lo and c.at<=hi then counts[c.kind]=(counts[c.kind] or 0)+1 end
-                end
-                X.setRange("custom",day(lo),day(hi))
-                s.fit={lo=lo,hi=hi,rows=measured.rows,bytes=measured.bytes,counts=counts,signature=signature}
-                done(s.from)
+                attempt(#events+1)
             end
         end
         X.run({now=now,lang=lang,sync=not async,trial=window,limit=limit,names=names,candidates=candidates,
@@ -684,15 +713,12 @@ function X.optimize(now,onDone)
                     if at then
                         local d=day(at)
                         local inside=(not from or d>=from) and (not to or d<=to) and at<=now
-                            and (not prior or (at>=prior.lo and at<=prior.hi))
                         local coverage=row.type=="journal.recording@1"
                         if inside or coverage then
                             local kind=K.kind(row.type)
-                            candidates[#candidates+1]={seq=i,at=at,kind=kind,coverage=coverage}
-                            if inside and X.included(kind) and not seen[at] then
-                                seconds[#seconds+1]=at
-                                seen[at]=true
-                            end
+                            local candidate={seq=i,at=at,kind=kind,coverage=coverage}
+                            candidates[#candidates+1]=candidate
+                            if inside and X.included(kind) then events[#events+1]=candidate end
                         end
                     end
                 end
@@ -700,9 +726,8 @@ function X.optimize(now,onDone)
             seq=i
         end
         if seq<stop then return false end
-        if #seconds==0 then done(nil,"empty"); return true end
-        table.sort(seconds)
-        low,high=1,#seconds
+        table.sort(events,function(a,b) return a.at<b.at or (a.at==b.at and a.seq<b.seq) end)
+        low,high=1,#events
         attempt(1)
         return true
     end

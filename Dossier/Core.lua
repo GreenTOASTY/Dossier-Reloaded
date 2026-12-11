@@ -200,6 +200,9 @@ local function OnEvent(_, event, arg1)
 
         InitializeCommands()
         WarnIfOldAddonLoaded()
+        if ns.UI and ns.UI.Standalone and ns.UI.Standalone.RefreshHUD then
+            ns.UI.Standalone.RefreshHUD()
+        end
 
         return
     end

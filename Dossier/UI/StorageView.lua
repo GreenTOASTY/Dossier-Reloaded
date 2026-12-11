@@ -64,30 +64,57 @@ for lang,t in pairs(TEXT) do for k,v in pairs(t) do L.TEXT[lang][k]=v end end
 
 local HOURS={"auto",1,2,4,8}
 
-local function card(view,title,anchor,height)
+-- M4e: the page scrolls and its cards grow with their text, so nothing overlaps in a small window
+-- (ingame report enhanced.52). view.layout() stacks the lines after each refresh and on resize.
+local function card(parent,title,anchor)
     local Theme=ns.Theme
-    local c=Theme.CreateCard(view,title)
+    local c=Theme.CreateCard(parent,title)
     if anchor then c:SetPoint("TOPLEFT",anchor,"BOTTOMLEFT",0,-10) else c:SetPoint("TOPLEFT") end
-    c:SetPoint("RIGHT"); c:SetHeight(height)
+    c:SetPoint("RIGHT"); c:SetHeight(60)
+    c.lines={}
     return c
 end
-local function line(parent,y,font,color)
+local function line(parent,font,color)
     local t=ns.Theme.CreateText(parent,font or "GameFontHighlightSmall",color or "text")
-    t:SetPoint("TOPLEFT",12,y); t:SetPoint("RIGHT",-12,0); t:SetJustifyH("LEFT")
+    t:SetPoint("RIGHT",-12,0); t:SetJustifyH("LEFT")
+    parent.lines[#parent.lines+1]=t
     return t
+end
+local function height(t)
+    local h=tonumber(t:GetStringHeight()) or 14
+    return math.max(12,h)
+end
+-- two columns when there is room, one otherwise
+local function grid(parent,list,y,width)
+    local cols=(width or 700)>=620 and 2 or 1
+    local colW=math.floor(((width or 700)-24)/cols)
+    for i,t in ipairs(list) do
+        local col=(i-1)%cols
+        local row=math.floor((i-1)/cols)
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT",12+col*colW,y-row*18)
+        t:SetWidth(colW-12)
+    end
+    return y-math.ceil(#list/cols)*18
 end
 
 local function build(view)
     local Theme=ns.Theme
-    local now=card(view,T("ST_NOW"),nil,110)
-    view.size=line(now,-28,"GameFontHighlight")
-    view.stage=line(now,-48)
-    view.limit=line(now,-66)
-    view.limitHint=line(now,-84,nil,"muted")
-    local growth=card(view,T("ST_GROWTH"),now,92)
-    view.rate=line(growth,-28)
-    view.basis=line(growth,-46,nil,"muted")
-    view.quality=line(growth,-64,nil,"muted")
+    local scroll=CreateFrame("ScrollFrame",nil,view,"UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT"); scroll:SetPoint("BOTTOMRIGHT",-24,40)
+    local content=CreateFrame("Frame",nil,scroll)
+    content:SetSize(700,600)
+    scroll:SetScrollChild(content)
+    view.scroll,view.content=scroll,content
+    local now=card(content,T("ST_NOW"))
+    view.size=line(now,"GameFontHighlight")
+    view.stage=line(now)
+    view.limit=line(now)
+    view.limitHint=line(now,nil,"muted")
+    local growth=card(content,T("ST_GROWTH"),now)
+    view.rate=line(growth)
+    view.basis=line(growth,nil,"muted")
+    view.quality=line(growth,nil,"muted")
     local hours=Theme.CreateButton(growth,"",190,22,"default",function()
         local s=F.settings()
         local idx=1
@@ -97,31 +124,27 @@ local function build(view)
     end)
     hours:SetPoint("TOPRIGHT",-10,-6)
     view.hours=hours
-    local forecast=card(view,T("ST_FORECAST"),growth,150)
+    local forecast=card(content,T("ST_FORECAST"),growth)
     view.rows={}
     for i=1,#F.HORIZONS do
-        local col=(i-1)%2
-        local row=math.floor((i-1)/2)
         local t=Theme.CreateText(forecast,"GameFontHighlightSmall","text")
-        t:SetPoint("TOPLEFT",12+col*360,-28-row*18)
+        t:SetJustifyH("LEFT"); t:SetWordWrap(false)
         view.rows[i]=t
     end
-    view.next=line(forecast,-28-4*18-4,nil,"muted")
-    view.note=line(forecast,-28-5*18-4,nil,"muted")
-    local largest=card(view,T("ST_LARGEST"),forecast,96)
+    view.next=Theme.CreateText(forecast,"GameFontHighlightSmall","muted")
+    view.note=Theme.CreateText(forecast,"GameFontHighlightSmall","muted")
+    local largest=card(content,T("ST_LARGEST"),forecast)
     view.types={}
     for i=1,6 do
-        local col=(i-1)%2
-        local row=math.floor((i-1)/2)
         local t=Theme.CreateText(largest,"GameFontHighlightSmall","text")
-        t:SetPoint("TOPLEFT",12+col*360,-28-row*18); t:SetWidth(340); t:SetJustifyH("LEFT"); t:SetWordWrap(false)
+        t:SetJustifyH("LEFT"); t:SetWordWrap(false)
         view.types[i]=t
     end
-    view.advice=Theme.CreateText(view,"GameFontHighlightSmall","text")
+    view.advice=Theme.CreateText(content,"GameFontHighlightSmall","text")
     view.advice:SetPoint("TOPLEFT",largest,"BOTTOMLEFT",0,-12); view.advice:SetPoint("RIGHT"); view.advice:SetJustifyH("LEFT")
-    view.archived=Theme.CreateText(view,"GameFontHighlightSmall","muted")
+    view.archived=Theme.CreateText(content,"GameFontHighlightSmall","muted")
     view.archived:SetPoint("TOPLEFT",view.advice,"BOTTOMLEFT",0,-8); view.archived:SetPoint("RIGHT"); view.archived:SetJustifyH("LEFT")
-    view.steady=Theme.CreateText(view,"GameFontHighlightSmall","text")
+    view.steady=Theme.CreateText(content,"GameFontHighlightSmall","text")
     view.steady:SetPoint("TOPLEFT",view.archived,"BOTTOMLEFT",0,-6); view.steady:SetPoint("RIGHT"); view.steady:SetJustifyH("LEFT")
     local keep=Theme.CreateButton(view,"",320,26,"default",function() F.cycleRetention(); view.refresh() end)
     keep:SetPoint("BOTTOMRIGHT",0,4)
@@ -130,6 +153,37 @@ local function build(view)
     toRecording:SetPoint("BOTTOMLEFT",0,4)
     local toCompanion=Theme.CreateButton(view,T("ST_TO_COMPANION"),150,26,"default",function() S.ShowCompanionDialog() end)
     toCompanion:SetPoint("LEFT",toRecording,"RIGHT",8,0)
+    view.cards={now=now,growth=growth,forecast=forecast,largest=largest}
+
+    function view.layout()
+        local width=tonumber(scroll:GetWidth()) or 700
+        content:SetWidth(width)
+        local total=0
+        for _,c in ipairs({now,growth}) do
+            local y=-28
+            for i,t in ipairs(c.lines) do
+                t:ClearAllPoints()
+                -- the play time button sits top right in "growth": keep the first line clear of it
+                t:SetPoint("TOPLEFT",12,y); t:SetPoint("RIGHT",(c==growth and i==1) and -210 or -12,0)
+                y=y-height(t)-4
+            end
+            c:SetHeight(-y+8)
+            total=total+(-y+8)+10
+        end
+        local y=grid(forecast,view.rows,-28,width)-4
+        for _,t in ipairs({view.next,view.note}) do
+            t:ClearAllPoints(); t:SetPoint("TOPLEFT",12,y); t:SetPoint("RIGHT",-12,0)
+            y=y-height(t)-4
+        end
+        forecast:SetHeight(-y+8)
+        total=total+(-y+8)+10
+        y=grid(largest,view.types,-28,width)
+        largest:SetHeight(-y+10)
+        total=total+(-y+10)+12
+        total=total+height(view.advice)+8+height(view.archived)+6+height(view.steady)+8
+        content:SetHeight(math.max(1,total))
+    end
+    scroll:SetScript("OnSizeChanged",function() view.layout() end)
 
     function view.refresh()
         local K=ns.Catalog
@@ -178,6 +232,7 @@ local function build(view)
         view.steady:SetText(T("ST_STEADY",L.bytes(F.steady(m))))
         local a=F.archived()
         view.archived:SetText(T("ST_ARCHIVED",L.number(a.removed),a.archive and T("ST_ARCHIVE_ID",a.archive) or ""))
+        view.layout()
     end
 end
 
