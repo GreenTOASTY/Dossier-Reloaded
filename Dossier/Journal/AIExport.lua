@@ -22,7 +22,7 @@ X.TARGETS={
 }
 X.CHARS_PER_TOKEN=3.6
 X.COPY_LIMIT=1000000
-X.RATIO=0.62 -- export bytes per stored byte, refined after every export
+X.RATIO=0.55 -- export bytes per stored byte (real copy 11.12.2026: 6.46 MB / 11.66 MB), refined after every export
 
 function X.settings()
     DossierDB=DossierDB or {}
