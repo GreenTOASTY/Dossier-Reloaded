@@ -136,10 +136,12 @@ function Runtime:Start(fields, at)
             reason=self.closed and "between-sessions" or "unclosed-session"}
         if not self:Emit("coverage.gap@1",gap,at,0,actor) then return end
     end
+    local before = self.store.bytes
     local session = self:Emit("session.started@1", {build=self.build,interface=self.interface,
         addon=ns.constants.VERSION,locale=read(GetLocale,"string")},at,0,actor)
     if session then
         self.active, self.actor, self.lastSession, self.lastSeen, self.closed = session, actor, session, at, false
+        self.sessionBytes = before
         self:Dispatch("DOSSIER_SESSION_STARTED")
     end
 end
@@ -261,8 +263,17 @@ subscribe("PLAYER_LOGIN",function(self)
 end)
 if not ns.RegisterCoreEvent("PLAYER_LOGOUT") then fail(Runtime,"event-unavailable") end
 
+local function mib(bytes) return string.format("%.1f MiB",(bytes or 0)/1048576) end
 function Runtime:Summary()
-    return string.format("Journal: %s | Ereignisse: %d | Abschnitte: %d | Fehler: %d | Letzter Fehler: %s",
-        self.status,self.store and self.store.size or 0,self.store and #self.store.data.segments or 0,
-        self.errors,self.lastError or "-")
+    -- on the user's command only: refresh the client's memory figure for this add-on
+    if type(UpdateAddOnMemoryUsage)=="function" then pcall(UpdateAddOnMemoryUsage) end
+    local memory=read(GetAddOnMemoryUsage,"number","Dossier")
+    local ram=memory and memory>=0 and mib(memory*1024) or "unbekannt"
+    local store=self.store
+    local size,bytes=store and store.size or 0,store and store.bytes or 0
+    local events=self.active and size-self.active+1 or 0
+    local sessionBytes=self.active and self.sessionBytes and bytes-self.sessionBytes or 0
+    return string.format("Journal: %s | Ereignisse gesamt: %d (ca. %s) | aktuelle Sitzung: %d (ca. %s) | Abschnitte: %d | Fehler: %d | Letzter Fehler: %s | Addon-RAM: %s",
+        self.status,size,mib(bytes),events,mib(sessionBytes),store and #store.data.segments or 0,
+        self.errors,self.lastError or "-",ram)
 end

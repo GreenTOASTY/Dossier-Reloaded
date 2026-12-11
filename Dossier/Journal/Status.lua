@@ -6,7 +6,7 @@ local _,ns=...
 -- or swapped here.
 local E,J=ns.Economy,ns.ReloadedJournal
 local int,text,read,bool=E.int,E.text,E.read,E.bool
-local S={DELAY=0.5,COOLDOWN_LIMIT=5000,GCD=1600,MAX_LINES=40}
+local S={DELAY=0.5,GCD=1600,MAX_LINES=40}
 ns.StatusJournal=S
 
 local function define(kind,fields) assert(J:RegisterType(kind.."@1","dossier.status",fields)) end
@@ -158,7 +158,6 @@ for _,event in ipairs({"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_RESUL
 end
 
 -- Cooldowns: started by the player's own successful casts; trinket and item slots on cooldown updates.
-local cooldowns=0
 local function cooldownOf(id)
     if C_Spell and C_Spell.GetSpellCooldown then
         local c=E.table(read(C_Spell.GetSpellCooldown,id))
@@ -169,14 +168,13 @@ local function cooldownOf(id)
 end
 function S.spellCooldown(id)
     id=num(id)
-    if not id or cooldowns>=S.COOLDOWN_LIMIT then return end
+    if not id then return end
     local start,duration=cooldownOf(id)
     local d=scaled(duration,1000)
     if d and d>S.GCD then
         local now=read(GetTime)
         local remaining=type(now)=="number" and num(start) and scaled((start+duration-now),1000) or nil
         if changed("spellcd"..id,{tostring(scaled(start,1000))}) then
-            cooldowns=cooldowns+1
             emit("cooldown.start",{kind="spell",id=id,duration=d,remaining=remaining})
         end
     end
@@ -187,9 +185,8 @@ function S.itemCooldowns()
     for _,slot in ipairs({13,14,1,2,3,5,6,7,8,9,10,11,12,15,16,17}) do
         local start,duration=read(GetInventoryItemCooldown,"player",slot)
         local d=scaled(duration,1000)
-        if d and d>S.GCD and cooldowns<S.COOLDOWN_LIMIT and changed("itemcd"..slot,{tostring(scaled(start,1000))}) then
+        if d and d>S.GCD and changed("itemcd"..slot,{tostring(scaled(start,1000))}) then
             local now=read(GetTime)
-            cooldowns=cooldowns+1
             emit("cooldown.start",{kind="item",id=itemID(read(GetInventoryItemLink,"player",slot)) or 0,duration=d,slot=slot,
                 remaining=type(now)=="number" and num(start) and scaled(start+duration-now,1000) or nil})
         end
@@ -329,7 +326,6 @@ local function initial()
 end
 E.on("DOSSIER_SESSION_STARTED",function()
     for k in pairs(last) do last[k]=nil end
-    cooldowns=0
     initial()
 end)
 E.on("PLAYER_ENTERING_WORLD",initial)

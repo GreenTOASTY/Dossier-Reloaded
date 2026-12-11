@@ -6,7 +6,7 @@ local _,ns=...
 -- text, and every line written by players. Read-only: no roster or friend list is requested.
 local E,J=ns.Economy,ns.ReloadedJournal
 local int,text,read,bool=E.int,E.text,E.read,E.bool
-local S={DELAY=1,MAX_MEMBERS=1000,LOOT_LIMIT=5000}
+local S={DELAY=1,MAX_MEMBERS=1000}
 ns.SocialJournal=S
 
 local function define(kind,fields) assert(J:RegisterType(kind.."@1","dossier.social",fields)) end
@@ -139,10 +139,9 @@ local function lootPatterns()
     return patterns
 end
 S.lootPatterns=function() patterns=nil; return lootPatterns() end
-local lootCount=0
 E.on("CHAT_MSG_LOOT",function(message)
     message=text(message)
-    if not message or lootCount>=S.LOOT_LIMIT then return end
+    if not message then return end
     for _,p in ipairs(lootPatterns()) do
         local caps={message:match(p.pattern)}
         if #caps>0 then
@@ -154,7 +153,6 @@ E.on("CHAT_MSG_LOOT",function(message)
                     elseif p.kind:find("MULTIPLE") then f.count=tonumber(c) else f.roll=tonumber(c) end
                 elseif not f.player then f.player=c end
             end
-            lootCount=lootCount+1
             emit("loot.message@2",f)
             return
         end
@@ -177,7 +175,7 @@ local function initial()
     later("guild",S.guildSelf); later("roster",S.guildRoster); later("friends",S.friends)
 end
 E.on("DOSSIER_SESSION_STARTED",function()
-    lastGuild=nil; lootCount=0
+    lastGuild=nil
     for k in pairs(members) do members[k]=nil end
     for k in pairs(friends) do friends[k]=nil end
     initial()

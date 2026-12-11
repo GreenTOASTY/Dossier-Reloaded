@@ -167,26 +167,23 @@ end
 E.on("NAME_PLATE_UNIT_ADDED",function(token) snapshot(token) end)
 E.on("UNIT_TARGET",function(unit) if text(unit)=="pet" then snapshot("pettarget") end end)
 -- P5.19 Threat of the player and the own pet on the current target, from the client's own threat API
--- (what ThreatClassic2 shows; that add-on offers no API). Emitted when tanking, status or the scaled
--- percentage (10 % steps) changes; secret or missing values stay empty.
-K.THREAT_LIMIT=20000
-local threatState,threatCount={},0
+-- Emit every changed readable threat observation. Secret or missing values stay empty.
+local threatState={}
 local function pct(v)
     if E.restricted(v) or type(v)~="number" or v~=v or v<0 then return end
     return math.floor(v+0.5)
 end
 local function threat(unit)
-    if threatCount>=K.THREAT_LIMIT or not UnitDetailedThreatSituation then return end
+    if not UnitDetailedThreatSituation then return end
     if unit=="pet" and not read(UnitExists,"pet") then return end
     local mob=npcGUID(read(UnitGUID,"target"))
     if not mob then return end
     local tanking,status,scaled,rawPct,value=read(UnitDetailedThreatSituation,unit,"target")
     local f={mob=mob,unit=unit,tanking=bool(tanking),status=int(status),scaled=pct(scaled),raw=pct(rawPct),value=pct(value)}
     local key=mob.."|"..unit
-    local state=tostring(f.tanking).."|"..tostring(f.status).."|"..tostring(f.scaled and math.floor(f.scaled/10))
+    local state=E.key(f,{"tanking","status","scaled","raw","value"})
     if threatState[key]==state then return end
     threatState[key]=state
-    threatCount=threatCount+1
     emit("threat",f)
 end
 K.threat=threat
@@ -250,5 +247,5 @@ E.on("DOSSIER_SESSION_STARTED",function()
     for k in pairs(K.names) do K.names[k]=nil end
     for k in pairs(players) do players[k]=nil end
     for k in pairs(threatState) do threatState[k]=nil end
-    seenCount=0; threatCount=0
+    seenCount=0
 end)

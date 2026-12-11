@@ -22,23 +22,26 @@ define("player.aura",{"state:text","spell:int?","instance:int?","stacks:int?","d
 
 -- Quests -------------------------------------------------------------------------------------
 local function questEntries()
-    local list={}
+    local list,full={},true
     local Q=C_QuestLog
     local n=int(read(Q and Q.GetNumQuestLogEntries or GetNumQuestLogEntries))
-    if not n or n>200 then return list end
+    if not n then return list,false end
     for i=1,n do
         local id,title,level,header,complete
         local info=Q and Q.GetInfo and E.table(read(Q.GetInfo,i))
         if info then
             id,title,level,header=int(info.questID),text(info.title),int(info.level),bool(info.isHeader)
-            complete=Q.IsComplete and bool(read(Q.IsComplete,id))
+            if header and bool(info.isCollapsed)~=false then full=false end
+            complete=id and Q.IsComplete and bool(read(Q.IsComplete,id))
         else
-            local t,l,_,h,_,c,_,qid=read(GetQuestLogTitle,i)
+            local t,l,_,h,collapsed,c,_,qid=read(GetQuestLogTitle,i)
+            if bool(h) and bool(collapsed)~=false then full=false end
             id,title,level,header,complete=int(qid),text(t),int(l),bool(h),c==1 or c==true
         end
+        if not header and (not id or id==0) then full=false end
         if id and id>0 and not header then list[#list+1]={id=id,index=i,title=title,level=level,complete=complete} end
     end
-    return list
+    return list,full
 end
 local function objectives(q)
     local out={}
@@ -61,7 +64,8 @@ local function objectives(q)
 end
 local function scanQuests(trigger)
     local present={}
-    for _,q in ipairs(questEntries()) do
+    local entries,full=questEntries()
+    for _,q in ipairs(entries) do
         present[q.id]=true
         local known=G.quests[q.id]
         if not known then
@@ -80,6 +84,7 @@ local function scanQuests(trigger)
             end
         end
     end
+    if not full then return end
     for id,q in pairs(G.quests) do
         if not present[id] then
             G.quests[id]=nil

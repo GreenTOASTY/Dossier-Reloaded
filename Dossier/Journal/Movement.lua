@@ -3,7 +3,7 @@ local _,ns=...
 -- position, facing, speed and movement states. No input is observed; a jump is not recorded as
 -- such, only the airborne state the client reports.
 --
--- movement.block format "m1": rows separated by ";", values by ",". Columns:
+-- movement.block format "m2" adds world height in centi-yards after powerType. rows separated by ";", values by ",". Columns:
 --   dt     ms since the previous row (first row: ms since the block start)
 --   mx,my  map position * 1e6          wx,wy  world position in centi-yards
 --   facing radians * 1000              speed  yards per second * 100
@@ -23,9 +23,11 @@ local function emit(kind,f)
     if J.active and not J.loggingOut then return J:Emit(kind.."@1",f,int(read(time))) end
 end
 define("time.anchor",{"epoch:int?","server:int?","clock:number","reason:text","format:text","interval:int","heartbeat:int"})
+assert(J:RegisterType("movement.block@2","dossier.world",{"anchor:ref","start:int","map:int?","instance:int?","samples:int","data:text","reason:text"}))
 define("movement.block",{"anchor:ref","start:int","map:int?","instance:int?","samples:int","data:text","reason:text"})
 define("world.zone",{"signal:text","map:int?","zone:text?","subzone:text?","instance:int?","instanceType:text?",
     "difficulty:int?","instanceName:text?"})
+define("movement.edge",{"state:text","ms:int","anchor:ref","map:int?","instance:int?","mx:int?","my:int?","wx:int?","wy:int?","z:int?","facing:int?","flags:int?"})
 define("world.loading",{"state:text","anchor:ref?","ms:int?"})
 
 local function clock()
@@ -37,7 +39,7 @@ function M.anchor(reason)
     local now=clock()
     if not now then return end
     local seq=emit("time.anchor",{epoch=int(read(time)),server=int(read(GetServerTime)),clock=now,reason=reason,
-        format="m1",interval=M.INTERVAL,heartbeat=M.HEARTBEAT})
+        format="m2",interval=M.INTERVAL,heartbeat=M.HEARTBEAT})
     if seq then anchor={seq=seq,clock=now} end
     return seq
 end
@@ -62,23 +64,26 @@ local function sample()
         local pos=E.table(read(C_Map.GetPlayerMapPosition,map,"player"))
         if pos then mx,my=read(pos.GetXY,pos) end
     end
-    local wy,wx,_,instance=read(UnitPosition,"player")
+    local wy,wx,z,instance=read(UnitPosition,"player")
     return map,int(instance),{scaled(mx,1e6),scaled(my,1e6),scaled(wx,100),scaled(wy,100),
         scaled(read(GetPlayerFacing),1000),scaled(read(GetUnitSpeed,"player"),100),flags(),
         scaled(read(UnitHealth,"player"),1),scaled(read(UnitHealthMax,"player"),1),
-        scaled(read(UnitPower,"player"),1),scaled(read(UnitPowerMax,"player"),1),scaled(read(UnitPowerType,"player"),1)}
+        scaled(read(UnitPower,"player"),1),scaled(read(UnitPowerMax,"player"),1),scaled(read(UnitPowerType,"player"),1),scaled(z,100)}
 end
+
+M.position=sample
 
 local block
 local function flush(reason)
     if not block or block.samples==0 then block=nil; return end
     local b=block; block=nil
-    return emit("movement.block",{anchor=b.anchor,start=b.start,map=b.map,instance=b.instance,samples=b.samples,
-        data=table.concat(b.rows,";"),reason=reason})
+    if not J.active or J.loggingOut then return end
+    return J:Emit("movement.block@2",{anchor=b.anchor,start=b.start,map=b.map,instance=b.instance,samples=b.samples,
+        data=table.concat(b.rows,";"),reason=reason},int(read(time)))
 end
 M.flush=flush
 
-local COLUMNS,ABSOLUTE=12,{[7]=true,[12]=true}
+local COLUMNS,ABSOLUTE=13,{[7]=true,[12]=true}
 local function append(now,map,instance,values)
     local at=ms(now)
     if not at then return end
@@ -139,6 +144,16 @@ if type(CreateFrame)=="function" then
             local us=math.floor((b-a)*1000)
             M.cost.calls,M.cost.totalUs,M.cost.maxUs=M.cost.calls+1,M.cost.totalUs+us,math.max(M.cost.maxUs,us)
         end
+    end)
+end
+
+for event,state in pairs({PLAYER_STARTED_MOVING="start",PLAYER_STOPPED_MOVING="stop"}) do
+    E.on(event,function()
+        local at,ref=M.now()
+        if not at or not ref or not J.inWorld then return end
+        local map,instance,v=sample()
+        emit("movement.edge",{state=state,ms=at,anchor=ref,map=map,instance=instance,mx=v[1],my=v[2],
+            wx=v[3],wy=v[4],z=v[13],facing=v[5],flags=v[7]})
     end)
 end
 

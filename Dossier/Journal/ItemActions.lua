@@ -8,6 +8,7 @@ I.define("reagent",{"action:ref","slot:int","required:bool?","quantity:int?","op
 I.define("ammo",{"slot:int","variant:ref?","quantity:int?","state:text"})
 -- Loot sources as the client reports them per slot (GetLootSourceInfo): non-player GUIDs only.
 I.define("lootsource",{"slot:int","action:ref?","context:ref?","slotType:int?","guids:texts","counts:ints"})
+I.define("lootposition",{"context:ref?","ms:int?","anchor:ref?","map:int?","mx:int?","my:int?","wx:int?","wy:int?","z:int?","instance:int?"})
 local craft, use, loot, ammoKey
 local spells={}
 local function now() return int(read(time)) end
@@ -93,22 +94,42 @@ E.on("CHAT_MSG_LOOT",function(message)
     end
 end)
 local function sources(slot,seq,slotType)
-    local raw={read(GetLootSourceInfo,slot)}
-    local guids,counts={},{}
-    local npcGUID=ns.CombatJournal and ns.CombatJournal.npcGUID
-    for i=1,math.min(#raw,64),2 do
-        local guid=npcGUID and npcGUID(raw[i])
-        if guid then guids[#guids+1]=guid; counts[#counts+1]=int(raw[i+1]) or 0 end
+    if type(GetLootSourceInfo)~="function" then return end
+    local function collect(ok,...)
+        if not ok then return end
+        local guids,counts={},{}
+        local function flush()
+            if #guids>0 then
+                I.emit("lootsource",{slot=slot,action=seq,context=E.contexts.loot,slotType=slotType,guids=guids,counts=counts})
+                guids,counts={},{}
+            end
+        end
+        local n=select("#",...)
+        for i=1,n,2 do
+            local raw=select(i,...)
+            local guid=ns.CombatJournal and ns.CombatJournal.npcGUID(raw)
+            if guid then
+                guids[#guids+1]=guid
+                counts[#counts+1]=int((select(i+1,...))) or 0
+                if #guids==512 then flush() end
+            end
+        end
+        flush()
     end
-    if #guids>0 then
-        I.emit("lootsource",{slot=slot,action=seq,context=E.contexts.loot,slotType=slotType,guids=guids,counts=counts})
-    end
+    collect(pcall(GetLootSourceInfo,slot))
 end
 local function lootWindow()
     if loot then return end
-    loot={}
     local count=int(read(GetNumLootItems))
-    if not count or count>128 then return end
+    if not count or count==0 then return end
+    loot={}
+    local movement=ns.MovementJournal
+    if J.inWorld and movement and movement.position then
+        local map,instance,v=movement.position()
+        local ms,anchor=movement.now()
+        I.emit("lootposition",{context=E.contexts.loot,ms=ms,anchor=anchor,map=map,instance=instance,
+            mx=v[1],my=v[2],wx=v[3],wy=v[4],z=v[13]})
+    end
     for slot=1,count do
         local ref=I.variant(read(GetLootSlotLink,slot))
         local seq

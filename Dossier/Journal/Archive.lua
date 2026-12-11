@@ -8,7 +8,7 @@ local _,ns=...
 -- The client exposes no weather API; the realm clock (day/night) is the nearest available value.
 local E,J=ns.Economy,ns.ReloadedJournal
 local int,text,read,bool=E.int,E.text,E.read,E.bool
-local A={DELAY=1,ACHIEVEMENT_DELAY=8,CHUNK=512,MAX_VIGNETTES=400,MAX_AUCTIONS=500,
+local A={DELAY=1,ACHIEVEMENT_DELAY=8,CHUNK=512,MAX_AUCTIONS=500,
     SCAN_MAX=70000,SCAN_STEP=2000,SCAN_PAUSE=0.05,STATISTIC_FLAG=1}
 ns.ArchiveJournal=A
 
@@ -305,14 +305,13 @@ end
 E.on("INSPECT_READY",function(guid) later("inspect"..tostring(guid),A.inspect,0.2,guid) end)
 
 -- Rare, treasure and event markers the client shows (vignettes); once per marker and session.
-local vignettes=0
 function A.vignettes()
     local V,M=C_VignetteInfo,C_Map
     if not (V and V.GetVignettes and V.GetVignetteInfo) then return end
     local map=M and M.GetBestMapForUnit and num(read(M.GetBestMapForUnit,"player"))
     for _,key in ipairs(E.table(read(V.GetVignettes)) or {}) do
         key=text(key)
-        if key and vignettes<A.MAX_VIGNETTES and changed("vignette"..key,{"1"}) then
+        if key and changed("vignette"..key,{"1"}) then
             local v=E.table(read(V.GetVignetteInfo,key))
             if v then
                 local x,y
@@ -322,7 +321,6 @@ function A.vignettes()
                     if pos.GetXY then px,py=read(pos.GetXY,pos) end
                     x,y=scaled(px,10000),scaled(py,10000)
                 end
-                vignettes=vignettes+1
                 emit("world.vignette",{key=key,id=num(v.vignetteID),name=text(v.name),map=map,x=x,y=y,
                     atlas=text(v.atlasName),object=text(v.objectGUID)})
             end
@@ -403,7 +401,6 @@ local function initial(trigger)
 end
 E.on("DOSSIER_SESSION_STARTED",function()
     for k in pairs(last) do last[k]=nil end
-    vignettes=0
     initial("session-start")
 end)
 E.on("PLAYER_ENTERING_WORLD",function() initial("enter-world") end)

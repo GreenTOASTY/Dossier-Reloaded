@@ -103,8 +103,23 @@ local function contextRef(store, ref, previous, key)
     return ref == 0 or (ref > 0 and ref <= previous and store.contextKinds[ref] == key)
 end
 
-local function indexRow(self, key)
+-- Approximate size of a row in the SavedVariables file (the client writes one value per line with
+-- indentation and an index comment). Only for the user's storage overview, never for decisions.
+local function estimate(value)
+    local t = type(value)
+    if t == "string" then return #value + 18 end
+    if t == "table" then
+        local n = 24
+        for i = 1, #value do n = n + estimate(value[i]) end
+        return n
+    end
+    return 22
+end
+Store.estimate = estimate
+
+local function indexRow(self, key, row)
     self.size = self.size + 1
+    if row then self.bytes = self.bytes + estimate(row) end
     self.counts[key] = (self.counts[key] or 0) + 1
     if key == "session.started@1" or key == "identity.actor@1" then
         self.contextKinds[self.size] = key
@@ -143,7 +158,7 @@ function Store.Open(account, stream, progress)
     if not only(data, {version=true,stream=true,catalog=true,segments=true})
         or not stringValue(data.stream, 120) or not data.stream:match("^[%w_%-]+$")
         or not plain(data.catalog) then return nil, "header" end
-    local self = setmetatable({data=data, schemas={}, counts={}, contextKinds={}, size=0}, Store)
+    local self = setmetatable({data=data, schemas={}, counts={}, contextKinds={}, size=0, bytes=0}, Store)
     for key, definition in pairs(data.catalog) do
         local schema = compile(key, definition)
         if not schema then return nil, "catalog" end
@@ -158,7 +173,7 @@ function Store.Open(account, stream, progress)
         for i = 1, count do
             local row = segment[i]
             if not checkRow(self, row, self.size) then return nil, "invalid-row" end
-            indexRow(self, row[1])
+            indexRow(self, row[1], row)
             if progress then progress(self.size, row[1], self) end
         end
     end
@@ -215,7 +230,7 @@ function Store:Append(key, fields, observedAt, session, actor)
     local segment = self.data.segments[index]
     if not segment then segment = {}; self.data.segments[index] = segment end
     segment[self.size % SEGMENT + 1] = row
-    indexRow(self, key)
+    indexRow(self, key, row)
     return self.size
 end
 

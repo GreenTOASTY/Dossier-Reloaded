@@ -6,7 +6,7 @@ local _,ns=...
 -- inventory: which events the Forever client actually fires, and how often).
 local E,J=ns.Economy,ns.ReloadedJournal
 local int,text,read=E.int,E.text,E.read
-local N={LIMIT=5000}
+local N={}
 ns.NoticeJournal=N
 
 local function define(kind,fields) assert(J:RegisterType(kind.."@1","dossier.notice",fields)) end
@@ -21,8 +21,7 @@ define("diag.eventshape",{"event:text","types:texts"})
 assert(J:RegisterType("game.notice@2","dossier.notice",{"channel:text","message:text?","sender:text?","secret:bool?",
     "ms:int?","anchor:ref?","format:text?","values:texts?"}))
 define("craft.seen",{"self:bool","player:text?","item:text","ms:int?","anchor:ref?"})
--- P5.29: 5076 crafting lines in 56 minutes hit the channel limit (11.12.2026). @2 stores the first line
--- of a player/item pair at once and the repeats of the following N.CRAFT_WINDOW seconds as one count.
+-- Older journals contain 30-second repeat counts under @2. Full writes each observation under @1.
 assert(J:RegisterType("craft.seen@2","dossier.notice",{"self:bool","player:text?","item:text","count:int",
     "ms:int?","anchor:ref?"}))
 define("diag.api",{"names:texts","kinds:texts"})
@@ -36,9 +35,6 @@ N.CHANNELS={CHAT_MSG_SYSTEM=false,CHAT_MSG_SKILL=false,CHAT_MSG_COMBAT_FACTION_C
     CHAT_MSG_MONSTER_SAY=true,CHAT_MSG_MONSTER_YELL=true,CHAT_MSG_MONSTER_EMOTE=true,
     CHAT_MSG_MONSTER_WHISPER=true,CHAT_MSG_MONSTER_PARTY=true,CHAT_MSG_RAID_BOSS_EMOTE=true,
     CHAT_MSG_RAID_BOSS_WHISPER=true}
--- Limits per channel: crafting lines of nearby players reached 924 in ten minutes (10.12.2026) and
--- must not crowd out system lines. Crafting lines are stored atomically as craft.seen.
-local counts={}
 local crafts
 local function craftPatterns()
     if crafts then return crafts end
@@ -54,32 +50,15 @@ local function craftPatterns()
     return crafts
 end
 N.craftPatterns=function() crafts=nil; return craftPatterns() end
-N.CRAFT_WINDOW=30
-local repeats={}
-local function flushCraft(key)
-    local r=repeats[key]
-    repeats[key]=nil
-    if r and r.count>0 and J.active and not J.loggingOut then
-        counts.tradeskills=(counts.tradeskills or 0)+1
-        J:Emit("craft.seen@2",{self=r.self,player=r.player,item=r.item,count=r.count,ms=r.ms,anchor=r.anchor},int(read(time)))
-    end
-end
-N.flushCrafts=function() for key in pairs(repeats) do flushCraft(key) end end
 local function craft(value,ms,anchor)
     for _,p in ipairs(craftPatterns()) do
-        local a,b=value:match(p.pattern)
-        if a then
-            local f={self=p.self,ms=ms,anchor=anchor,count=1}
-            if p.self then f.item=a else f.player,f.item=a,b end
-            if f.item then
-                local key=tostring(f.self)..(f.player or "").."\31"..f.item
-                local r=repeats[key]
-                if r then r.count=r.count+1; r.ms,r.anchor=ms,anchor; return true end
-                repeats[key]={self=f.self,player=f.player,item=f.item,count=0}
-                if C_Timer and C_Timer.After then C_Timer.After(N.CRAFT_WINDOW,function() flushCraft(key) end) end
-                if not (J.active and not J.loggingOut) then return true end
-                counts.tradeskills=(counts.tradeskills or 0)+1
-                J:Emit("craft.seen@2",f,int(read(time)))
+        local first,second=value:match(p.pattern)
+        if first then
+            local item=p.self and first or second
+            if item then
+                local f={self=p.self,item=item,ms=ms,anchor=anchor}
+                if not p.self then f.player=first end
+                emit("craft.seen",f)
                 return true
             end
         end
@@ -154,7 +133,6 @@ N.parse=function(v) return parse(v) end
 for event,withSender in pairs(N.CHANNELS) do
     local channel=event:gsub("^CHAT_MSG_",""):lower()
     E.on(event,function(message,sender)
-        if (counts[channel] or 0)>=N.LIMIT then return end
         local value=text(message)
         local M=ns.MovementJournal
         local ms,anchor
@@ -164,9 +142,7 @@ for event,withSender in pairs(N.CHANNELS) do
         if value then f.message=value:sub(1,1024) elseif message~=nil then f.secret=true end
         if withSender then f.sender=text(sender) end
         if value and N.PARSED[channel] then f.format,f.values=parse(value) end
-        if J.active and not J.loggingOut and J:Emit("game.notice@2",f,int(read(time))) then
-            counts[channel]=(counts[channel] or 0)+1
-        end
+        if J.active and not J.loggingOut then J:Emit("game.notice@2",f,int(read(time))) end
     end)
 end
 
@@ -255,8 +231,6 @@ end
 N.shape=shape
 
 E.on("DOSSIER_SESSION_STARTED",function()
-    for k in pairs(counts) do counts[k]=nil end
-    for k in pairs(repeats) do repeats[k]=nil end
     J.eventCounts={}; for k in pairs(shaped) do shaped[k]=nil end
     for k in pairs(probed) do probed[k]=nil end
     N.probe()
