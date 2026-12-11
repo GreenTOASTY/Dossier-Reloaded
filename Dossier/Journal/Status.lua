@@ -65,6 +65,7 @@ function S.transmog()
     local main=Enum and Enum.TransmogModification and Enum.TransmogModification.Main or 0
     local f={slots={},bases={},applied={},hidden={}}
     local failure,fallback
+    local noLocation=0
     for _,slot in ipairs(S.SLOTS) do
         local location=read(U.GetTransmogLocation,slot,appearance,main)
         local info=location and E.table(read(T.GetSlotVisualInfo,location))
@@ -81,6 +82,7 @@ function S.transmog()
                 f.slots[#f.slots+1]=slot; f.bases[#f.bases+1]=num(baseVisual); f.applied[#f.applied+1]=num(appliedVisual) or 0
                 f.hidden[#f.hidden+1]=hide==true and 1 or 0
             else
+                if not location then noLocation=noLocation+1 end
                 if not failure and location then
                     local ok,err=pcall(T.GetSlotVisualInfo,location)
                     failure=ok and ("result:"..type(err)) or tostring(err):sub(1,120)
@@ -98,7 +100,8 @@ function S.transmog()
         end
     end
     if (failure or fallback) and ns.NoticeJournal then
-        ns.NoticeJournal.note("transmog",{{"slots",#f.slots},{"fallback",fallback or 0},{"error",failure or ""}})
+        ns.NoticeJournal.note("transmog",{{"slots",#f.slots},{"fallback",fallback or 0},{"error",failure or ""},
+            {"noLocation",noLocation}})
     end
     if #f.slots>0 and changed("transmog",{table.concat(f.bases,","),table.concat(f.applied,","),table.concat(f.hidden,"")}) then
         emit("transmog.slots",f)

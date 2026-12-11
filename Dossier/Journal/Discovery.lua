@@ -171,8 +171,22 @@ local function recipesModern()
             kinds[#kinds+1]=D.DIFFICULTY[num(r.relativeDifficulty)] or tostring(num(r.relativeDifficulty) or "")
         end
     end
-    if #ids>0 and changed("recipes"..skill,{tostring(num(p.skillLevel)),table.concat(ids,",")}) then
-        emit("profession.recipes",{skill=skill,rank=num(p.skillLevel),max=num(p.maxSkillLevel),names=names,kinds=kinds,ids=ids})
+    -- Real session 11.12.2026 01:00: the profession table carried skill level 0. Take the first positive
+    -- rank from child, base or the profession list (GetProfessions/GetProfessionInfo by name).
+    local rank,max
+    for _,t in ipairs({child or {},base or {}}) do
+        if not rank and (num(t.skillLevel) or 0)>0 then rank,max=num(t.skillLevel),num(t.maxSkillLevel) end
+    end
+    if not rank and type(GetProfessions)=="function" and type(GetProfessionInfo)=="function" then
+        local list={read(GetProfessions)}
+        for i=1,math.min(select("#",read(GetProfessions)),8) do
+            local name,_,r,m=read(GetProfessionInfo,list[i])
+            if list[i] and text(name)==skill and (num(r) or 0)>0 then rank,max=num(r),num(m) end
+        end
+    end
+    rank,max=rank or num(p.skillLevel),max or num(p.maxSkillLevel)
+    if #ids>0 and changed("recipes"..skill,{tostring(rank),table.concat(ids,",")}) then
+        emit("profession.recipes",{skill=skill,rank=rank,max=max,names=names,kinds=kinds,ids=ids})
     elseif #ids==0 and ns.NoticeJournal then
         ns.NoticeJournal.note("recipes",{{"profession",skill},{"ids",#all},{"infos",infos}})
     end
