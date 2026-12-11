@@ -1,0 +1,467 @@
+local _,ns=...
+-- Nexus M4 - layout of a workspace: pages, magnetic grid, free canvas and annotations.
+-- Pure data and arithmetic; the UI (UI/NexusPages.lua) only draws what this module computes.
+--
+-- Grid: 12 columns, rows of ROW pixels; an item's grid place is item.pos={x,y,w,h} in cells.
+-- Canvas: item.free={x,y,w,h} in pixels from the top left of the page. Each mode keeps its own
+-- place, so switching never loses one. Conversion rule (Abnahme 3): the first time an item is shown
+-- in the other mode, its place is derived once - grid -> canvas exactly (the drawn rectangle at the
+-- current cell width), canvas -> grid by rounding to the nearest cell and then pushing overlapped
+-- items down. Afterwards only the player's own drag or resize changes a place; window size, view
+-- and edit mode never do.
+-- Annotations (text, arrow, icon) have no data source. They lie above the components, always in
+-- free pixel coordinates, take no part in collision and are kept per page.
+local L={COLS=12,ROW=46,GAP=8,MAX_PAGES=8,MAX_NOTES=32,MAX_NOTE_TEXT=400,FORMAT="workspace/1"}
+ns.NexusLayout=L
+
+L.SIZE={metric={3,2},list={6,4},bar={6,4}}
+L.MIN={metric={2,2},list={3,3},bar={3,3}}
+L.MAX={metric={12,4},list={12,10},bar={12,10}}
+L.MAX_Y=200
+L.MAX_PX=4000
+L.ICONS={"star","circle","diamond","triangle","moon","square","cross","skull","coin","quest","flag","info"}
+local ICON={}
+for i,id in ipairs(L.ICONS) do ICON[id]=i end
+L.ALIGN_H={LEFT=true,CENTER=true,RIGHT=true}
+L.ALIGN_V={TOP=true,MIDDLE=true,BOTTOM=true}
+
+local function int(v) return type(v)=="number" and v==v and math.floor(v+0.5) or nil end
+local function clamp(v,lo,hi) if v<lo then return lo elseif v>hi then return hi end return v end
+
+function L.kindOf(def)
+    if not def or def.view=="metric" then return "metric" end
+    return def.view=="bar" and "bar" or "list"
+end
+
+-- Pages ------------------------------------------------------------------------------------------
+-- ws.pages[p] = {name=?, layout="grid"|"canvas", notes={...}, items={...} (p>1)}; the items of the
+-- first page stay in ws.items so older versions keep reading them.
+function L.pages(ws)
+    if type(ws.pages)~="table" or #ws.pages==0 then ws.pages={{layout="grid"}} end
+    for _,p in ipairs(ws.pages) do
+        if p.layout~="canvas" then p.layout="grid" end
+        if type(p.notes)~="table" then p.notes={} end
+    end
+    local n=int(ws.page)
+    ws.page=(n and n>=1 and n<=#ws.pages) and n or 1
+    return ws.pages
+end
+function L.page(ws) return L.pages(ws)[ws.page] end
+function L.itemsOf(ws,index)
+    local pages=L.pages(ws)
+    if index==1 then return nil end -- page 1: ws.items (NexusSpec.items)
+    local p=pages[index]
+    if type(p.items)~="table" then p.items={} end
+    return p.items
+end
+function L.addPage(ws,name)
+    local pages=L.pages(ws)
+    if #pages>=L.MAX_PAGES then return nil end
+    pages[#pages+1]={name=ns.NexusSpec.plain(name,24),layout=L.page(ws).layout,notes={},items={}}
+    ws.page=#pages
+    return #pages
+end
+function L.renamePage(ws,index,name)
+    local p=L.pages(ws)[index]
+    if not p then return false end
+    p.name=name and ns.NexusSpec.plain(name,24) or nil
+    return true
+end
+function L.removePage(ws,index)
+    local pages=L.pages(ws)
+    if #pages<=1 or not pages[index] then return false end
+    if index==1 then
+        -- the second page moves into the first slot, its items into ws.items
+        ws.items=L.itemsOf(ws,2)
+        pages[2].items=nil
+    end
+    table.remove(pages,index)
+    if ws.page>#pages then ws.page=#pages elseif ws.page>index then ws.page=ws.page-1 end
+    return true
+end
+function L.selectPage(ws,index)
+    if not L.pages(ws)[index] then return false end
+    ws.page=index
+    return true
+end
+
+-- Grid ---------------------------------------------------------------------------------------------
+local function overlaps(a,b) return a.x<b.x+b.w and b.x<a.x+a.w and a.y<b.y+b.h and b.y<a.y+a.h end
+L.overlaps=overlaps
+
+local function sizeFor(kind,w,h)
+    local mn,mx=L.MIN[kind] or L.MIN.metric,L.MAX[kind] or L.MAX.metric
+    return clamp(int(w) or mn[1],mn[1],mx[1]),clamp(int(h) or mn[2],mn[2],mx[2])
+end
+
+-- A first free place for a w x h block, row by row (left to right).
+function L.free(items,w,h,skip)
+    for y=0,L.MAX_Y do
+        for x=0,L.COLS-w do
+            local box,ok={x=x,y=y,w=w,h=h},true
+            for i,it in ipairs(items) do
+                if i~=skip and it.pos and overlaps(box,it.pos) then ok=false; break end
+            end
+            if ok then return x,y end
+        end
+    end
+    return 0,L.MAX_Y
+end
+
+-- Every item gets a valid grid place; items without one are placed in the first free spot. Valid
+-- places stay exactly where they are (no re-layout).
+function L.ensure(items,kindOf)
+    for i,it in ipairs(items) do
+        local kind=kindOf(it)
+        local p=it.pos
+        if type(p)=="table" and int(p.x) and int(p.y) then
+            local w,h=sizeFor(kind,p.w,p.h)
+            w=math.min(w,L.COLS)
+            it.pos={x=clamp(int(p.x),0,L.COLS-w),y=clamp(int(p.y),0,L.MAX_Y),w=w,h=h}
+        else
+            it.pos=nil
+        end
+    end
+    for i,it in ipairs(items) do
+        if not it.pos then
+            local s=L.SIZE[kindOf(it)] or L.SIZE.metric
+            local x,y=L.free(items,s[1],s[2],i)
+            it.pos={x=x,y=y,w=s[1],h=s[2]}
+        end
+    end
+    return items
+end
+
+-- Pushes items that overlap the fixed one (or each other) downwards until nothing overlaps.
+-- The item the player moved keeps its place; others keep their column.
+function L.resolve(items,fixed)
+    local order={}
+    for i,it in ipairs(items) do if it.pos then order[#order+1]=i end end
+    for _=1,#order*#order+1 do
+        local moved=false
+        table.sort(order,function(a,b)
+            if a==fixed then return b~=fixed end
+            if b==fixed then return false end
+            local pa,pb=items[a].pos,items[b].pos
+            if pa.y~=pb.y then return pa.y<pb.y end
+            return a<b
+        end)
+        for n=1,#order do
+            local a=items[order[n]].pos
+            for m=n+1,#order do
+                local b=items[order[m]].pos
+                if overlaps(a,b) then b.y=a.y+a.h; moved=true end
+            end
+        end
+        if not moved then return items end
+    end
+    return items
+end
+
+function L.move(items,index,x,y)
+    local it=items[index]
+    if not (it and it.pos) then return false end
+    local p=it.pos
+    p.x=clamp(int(x) or p.x,0,L.COLS-p.w)
+    p.y=clamp(int(y) or p.y,0,L.MAX_Y)
+    L.resolve(items,index)
+    return true
+end
+
+function L.resize(items,index,w,h,kind)
+    local it=items[index]
+    if not (it and it.pos) then return false end
+    local p=it.pos
+    p.w,p.h=sizeFor(kind,w,h)
+    p.w=math.min(p.w,L.COLS-p.x)
+    L.resolve(items,index)
+    return true
+end
+
+-- Pixel rectangle of a grid place at a given cell width (cell = column width without gap).
+function L.cell(width) return math.max(8,((width or 740)-(L.COLS-1)*L.GAP)/L.COLS) end
+function L.rect(pos,cellW)
+    return pos.x*(cellW+L.GAP),pos.y*(L.ROW+L.GAP),pos.w*cellW+(pos.w-1)*L.GAP,pos.h*L.ROW+(pos.h-1)*L.GAP
+end
+-- Nearest cell for a pixel position (top left corner).
+function L.snap(px,py,cellW)
+    return int(px/(cellW+L.GAP)) or 0,int(py/(L.ROW+L.GAP)) or 0
+end
+function L.bottom(items,mode,cellW)
+    local max=0
+    for _,it in ipairs(items) do
+        if mode=="canvas" and it.free then max=math.max(max,it.free.y+it.free.h)
+        elseif it.pos then local _,y,_,h=L.rect(it.pos,cellW); max=math.max(max,y+h) end
+    end
+    return max
+end
+
+-- Canvas -------------------------------------------------------------------------------------------
+local function freeRect(f)
+    if type(f)~="table" then return nil end
+    local x,y,w,h=int(f.x),int(f.y),int(f.w),int(f.h)
+    if not (x and y and w and h) then return nil end
+    return {x=clamp(x,0,L.MAX_PX),y=clamp(y,0,L.MAX_PX),w=clamp(w,40,L.MAX_PX),h=clamp(h,24,L.MAX_PX)}
+end
+L.freeRect=freeRect
+
+-- Items shown in the canvas get a free place derived once from their grid place.
+function L.toCanvas(items,kindOf,cellW)
+    L.ensure(items,kindOf)
+    for _,it in ipairs(items) do
+        it.free=freeRect(it.free)
+        if not it.free then
+            local x,y,w,h=L.rect(it.pos,cellW)
+            it.free={x=int(x),y=int(y),w=int(w),h=int(h)}
+        end
+    end
+    return items
+end
+-- Items without a grid place get one from their free place: rounded, then overlaps pushed down.
+function L.toGrid(items,kindOf,cellW)
+    local derived={}
+    for i,it in ipairs(items) do
+        if not (type(it.pos)=="table" and int(it.pos.x)) and freeRect(it.free) then
+            local f=freeRect(it.free)
+            local x,y=L.snap(f.x,f.y,cellW)
+            local w=int((f.w+L.GAP)/(cellW+L.GAP)) or 1
+            local h=int((f.h+L.GAP)/(L.ROW+L.GAP)) or 1
+            it.pos={x=x,y=y,w=w,h=h}
+            derived[#derived+1]=i
+        end
+    end
+    L.ensure(items,kindOf)
+    if #derived>0 then L.resolve(items,nil) end
+    return items
+end
+function L.setLayout(ws,mode,kindOf,cellW,items)
+    local page=L.page(ws)
+    if mode~="grid" and mode~="canvas" then return false end
+    if mode=="canvas" then L.toCanvas(items,kindOf,cellW) else L.toGrid(items,kindOf,cellW) end
+    page.layout=mode
+    return true
+end
+function L.moveFree(items,index,x,y)
+    local it=items[index]
+    local f=it and freeRect(it.free)
+    if not f then return false end
+    f.x,f.y=clamp(int(x) or f.x,0,L.MAX_PX),clamp(int(y) or f.y,0,L.MAX_PX)
+    it.free=f
+    return true
+end
+function L.resizeFree(items,index,w,h)
+    local it=items[index]
+    local f=it and freeRect(it.free)
+    if not f then return false end
+    f.w,f.h=clamp(int(w) or f.w,40,L.MAX_PX),clamp(int(h) or f.h,24,L.MAX_PX)
+    it.free=f
+    return true
+end
+
+-- Annotations ----------------------------------------------------------------------------------------
+-- text:  {kind="text", x,y,w,h, text, size 8-48, color "#rrggbb", bg "#rrggbb"|nil, alignH, alignV, rot}
+-- arrow: {kind="arrow", x,y (tail), x2,y2 (tip), color, size (thickness 1-12)}
+-- icon:  {kind="icon", x,y,w (square), icon=one of L.ICONS, color, rot}
+local function hex(v)
+    if type(v)~="string" then return nil end
+    v=v:lower()
+    return v:find("^#%x%x%x%x%x%x$") and v or nil
+end
+L.hex=hex
+local function noteText(v)
+    if type(v)~="string" then return nil end
+    v=v:gsub("\r\n","\n"):gsub("^%s+",""):gsub("%s+$","")
+    -- multi-line text is allowed; no escape codes and no other control characters
+    if v=="" or #v>L.MAX_NOTE_TEXT or v:find("|",1,true) or v:gsub("\n",""):find("%c") then return nil end
+    return v
+end
+L.noteText=noteText
+local function rot(v)
+    v=int(v) or 0
+    return v%360
+end
+local function px(v) local n=int(v); return n and clamp(n,0,L.MAX_PX) or nil end
+
+-- Clean copy of an annotation, or nil and a reason.
+function L.validNote(n)
+    if type(n)~="table" then return nil,"not-object" end
+    local x,y=px(n.x),px(n.y)
+    if not (x and y) then return nil,"position" end
+    local color=hex(n.color) or "#ffffff"
+    if n.kind=="text" then
+        local text=noteText(n.text)
+        if not text then return nil,"text" end
+        local w,h=px(n.w) or 200,px(n.h) or 40
+        return {kind="text",x=x,y=y,w=clamp(w,20,L.MAX_PX),h=clamp(h,12,L.MAX_PX),text=text,
+            size=clamp(int(n.size) or 14,8,48),color=color,bg=hex(n.bg),
+            alignH=L.ALIGN_H[n.alignH] and n.alignH or "LEFT",alignV=L.ALIGN_V[n.alignV] and n.alignV or "TOP",rot=rot(n.rot)}
+    elseif n.kind=="arrow" then
+        local x2,y2=px(n.x2),px(n.y2)
+        if not (x2 and y2) then return nil,"position" end
+        if x2==x and y2==y then return nil,"length" end
+        return {kind="arrow",x=x,y=y,x2=x2,y2=y2,color=color,size=clamp(int(n.size) or 3,1,12)}
+    elseif n.kind=="icon" then
+        if not ICON[n.icon] then return nil,"icon" end
+        return {kind="icon",x=x,y=y,w=clamp(px(n.w) or 32,12,256),icon=n.icon,color=color,rot=rot(n.rot)}
+    end
+    return nil,"kind"
+end
+function L.addNote(ws,n)
+    local notes=L.page(ws).notes
+    if #notes>=L.MAX_NOTES then return nil,"full" end
+    local clean,why=L.validNote(n)
+    if not clean then return nil,why end
+    notes[#notes+1]=clean
+    return #notes
+end
+function L.setNote(ws,index,changes)
+    local notes=L.page(ws).notes
+    local old=notes[index]
+    if not old then return nil,"missing" end
+    local merged={}
+    for k,v in pairs(old) do merged[k]=v end
+    for k,v in pairs(changes) do merged[k]=v end
+    if changes.bg==false then merged.bg=nil end
+    local clean,why=L.validNote(merged)
+    if not clean then return nil,why end
+    notes[index]=clean
+    return true
+end
+function L.removeNote(ws,index)
+    local notes=L.page(ws).notes
+    if not notes[index] then return false end
+    table.remove(notes,index)
+    return true
+end
+-- Moves an annotation by a pixel delta; an arrow moves both ends, so the tip keeps its offset.
+function L.shiftNote(ws,index,dx,dy)
+    local n=L.page(ws).notes[index]
+    if not n then return false end
+    dx,dy=int(dx) or 0,int(dy) or 0
+    if n.kind=="arrow" then
+        dx=clamp(dx,-math.min(n.x,n.x2),L.MAX_PX-math.max(n.x,n.x2))
+        dy=clamp(dy,-math.min(n.y,n.y2),L.MAX_PX-math.max(n.y,n.y2))
+        n.x2,n.y2=n.x2+dx,n.y2+dy
+    end
+    n.x,n.y=clamp(n.x+dx,0,L.MAX_PX),clamp(n.y+dy,0,L.MAX_PX)
+    return true
+end
+-- Geometry of an arrow: length and angle in radians (0 = to the right, counter-clockwise positive,
+-- screen y grows downwards).
+function L.arrowGeometry(n)
+    local dx,dy=n.x2-n.x,n.y2-n.y
+    return math.sqrt(dx*dx+dy*dy),math.atan2 and math.atan2(-dy,dx) or math.atan(-dy,dx)
+end
+
+-- Workspace export and import (workspace/1) ---------------------------------------------------------
+-- Definitions only: pages, layout modes, places, instance settings, annotations and the player's own
+-- components the workspace uses. Never recorded data.
+local ITEM_KEYS={ref=true,title=true,range=true,scope=true,pos=true,free=true}
+function L.export(ws,name)
+    local Spec=ns.NexusSpec
+    local out={dossier=L.FORMAT,name=Spec.plain(name,24) or "Workspace",range=ws.range,scope=ws.scope,pages={},components={}}
+    local seen={}
+    local savedPage=ws.page
+    for p,page in ipairs(L.pages(ws)) do
+        ws.page=p
+        local items={}
+        for _,it in ipairs(Spec.items(ws)) do
+            local copy={}
+            for k in pairs(ITEM_KEYS) do copy[k]=Spec.copy(it[k]) end
+            items[#items+1]=copy
+            local def=Spec.get(it.ref)
+            if def and not def.builtin and not seen[it.ref] then
+                seen[it.ref]=true
+                out.components[#out.components+1]=Spec.export(def)
+            end
+        end
+        local notes={}
+        for _,n in ipairs(page.notes) do notes[#notes+1]=Spec.copy(n) end
+        out.pages[p]={name=page.name,layout=page.layout,items=items,notes=notes}
+    end
+    ws.page=savedPage
+    if #out.components==0 then out.components=nil end
+    return out
+end
+
+local RANGES={session=true,today=true,week=true,all=true}
+-- Checks a workspace/1 table. Returns a clean workspace (without id) plus the components to store,
+-- or nil and a list of {code, detail}.
+function L.validate(t)
+    local Spec=ns.NexusSpec
+    local errors={}
+    local function err(code,detail) errors[#errors+1]={code=code,detail=detail} end
+    if type(t)~="table" or t.dossier~=L.FORMAT then return nil,{{code="format",detail=tostring(type(t)=="table" and t.dossier)}} end
+    for k in pairs(t) do
+        if k~="dossier" and k~="name" and k~="range" and k~="scope" and k~="pages" and k~="components" then err("unknown-key",tostring(k)) end
+    end
+    local components={}
+    if t.components~=nil then
+        if type(t.components)~="table" or #t.components>Spec.MAX_PACKAGE then err("components")
+        else
+            for i,def in ipairs(t.components) do
+                local clean,errs=Spec.validate(def)
+                if clean then components[#components+1]=clean
+                else err("component",tostring(i)..": "..tostring(errs and errs[1] and errs[1].code)) end
+            end
+        end
+    end
+    local known={}
+    for _,c in ipairs(components) do known[c.id]=true end
+    local ws={name=Spec.plain(t.name,24),range=RANGES[t.range] and t.range or "session",
+        scope=(t.scope=="all" or t.scope=="character") and t.scope or "all",pages={},page=1}
+    if type(t.pages)~="table" or #t.pages<1 or #t.pages>L.MAX_PAGES then err("pages")
+    else
+        for p,page in ipairs(t.pages) do
+            if type(page)~="table" then err("page",tostring(p)) else
+                local items={}
+                if type(page.items)~="table" or #page.items>Spec.MAX_ITEMS then err("items",tostring(p)) else
+                    for i,it in ipairs(page.items) do
+                        if type(it)~="table" or type(it.ref)~="string" or not (known[it.ref] or (Spec.get(it.ref) and Spec.get(it.ref).builtin)) then
+                            err("ref",tostring(p).."/"..tostring(i))
+                        else
+                            for k in pairs(it) do if not ITEM_KEYS[k] then err("unknown-key",tostring(k)) end end
+                            local clean={ref=it.ref,title=it.title~=nil and Spec.plain(it.title,Spec.MAX_TITLE) or nil,
+                                range=Spec.ITEM_RANGES[it.range] and it.range or nil,
+                                scope=(it.scope=="all" or it.scope=="character") and it.scope or nil}
+                            if type(it.pos)=="table" then clean.pos={x=int(it.pos.x),y=int(it.pos.y),w=int(it.pos.w),h=int(it.pos.h)} end
+                            clean.free=freeRect(it.free)
+                            items[#items+1]=clean
+                        end
+                    end
+                end
+                local notes={}
+                if page.notes~=nil then
+                    if type(page.notes)~="table" or #page.notes>L.MAX_NOTES then err("notes",tostring(p)) else
+                        for i,n in ipairs(page.notes) do
+                            local clean,why=L.validNote(n)
+                            if clean then notes[#notes+1]=clean else err("note",tostring(p).."/"..tostring(i)..": "..tostring(why)) end
+                        end
+                    end
+                end
+                ws.pages[p]={name=Spec.plain(page.name,24),layout=page.layout=="canvas" and "canvas" or "grid",notes=notes,items=items}
+            end
+        end
+    end
+    if #errors>0 then return nil,errors end
+    -- page 1 items live in ws.items
+    ws.items=ws.pages[1].items
+    ws.pages[1].items=nil
+    return ws,components
+end
+
+-- Stores the components of a validated import in the player's library and points the items at the
+-- stored ids (an id already taken gets a new one, see NexusSpec.store).
+function L.install(ws,components)
+    local Spec=ns.NexusSpec
+    local map={}
+    for _,def in ipairs(components or {}) do
+        local id=Spec.store(def,"import")
+        if not id then return nil,"library" end
+        map[def.id]=id
+    end
+    local function remap(items) for _,it in ipairs(items or {}) do it.ref=map[it.ref] or it.ref end end
+    remap(ws.items)
+    for p=2,#ws.pages do remap(ws.pages[p].items) end
+    return ws
+end

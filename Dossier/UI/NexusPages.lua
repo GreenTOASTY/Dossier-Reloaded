@@ -166,6 +166,7 @@ end
 local function lang() return L.lang and L.lang() or "de" end
 
 local function chip(parent,label,onClick,width)
+    -- also used by UI/NexusBoard.lua (S.Chip)
     local b=ns.Theme.CreateButton(parent,label,width or 96,22,"default",onClick)
     function b:SetActive(on)
         self.active=on
@@ -175,6 +176,8 @@ local function chip(parent,label,onClick,width)
     b:HookScript("OnLeave",function(self) if self.active then self:SetActive(true) end end)
     return b
 end
+
+S.Chip=chip
 
 local CAPTIONS={["per-active"]="C_PER_ACTIVE",active="C_ACTIVE"}
 local function defCaption(def)
@@ -257,29 +260,8 @@ local function newCard(content,kind)
     return card
 end
 
-local GAP,METRIC_H,ROWS_H=10,92,28+ROWS*22+26
-local function layoutCards(view)
-    local w=(view.scroll and view.scroll:GetWidth()) or (view:GetWidth() or 740)
-    local y,col,mode=0,0,nil
-    local function height(kind) return kind=="metric" and METRIC_H or ROWS_H end
-    for _,card in ipairs(view.cards) do
-        local cols=card.kind=="metric" and 3 or 2
-        local group=card.kind=="metric" and "metric" or "wide"
-        if mode~=group or col>=cols then
-            if mode then y=y+height(mode)+GAP end
-            col,mode=0,group
-        end
-        local cw=(w-(cols-1)*GAP)/cols
-        card:ClearAllPoints()
-        card:SetPoint("TOPLEFT",view.content,"TOPLEFT",col*(cw+GAP),-y)
-        card:SetSize(cw,height(card.kind))
-        card.col=col
-        col=col+1
-    end
-    local total=mode and y+height(mode) or 0
-    view.content:SetSize(w,math.max(total,1))
-    if view.empty then if #view.cards==0 then view.empty:Show() else view.empty:Hide() end end
-end
+-- M4: places come from Nexus/Layout.lua (grid or canvas), drawn by UI/NexusBoard.lua.
+local function layoutCards(view) S.LayoutBoard(view) end
 
 -- Builds the cards for the active workspace's items (frames are pooled per kind, never freed).
 local function syncCards(view)
@@ -303,7 +285,7 @@ local function syncCards(view)
         view.cards[#view.cards+1]=card
         if kind=="metric" then view.tiles[#view.tiles+1]=card else view.lists[#view.lists+1]=card end
     end
-    view.signature=#items
+    view.signature=#items..":"..tostring(ws.page or 1)
     layoutCards(view)
 end
 
@@ -343,8 +325,9 @@ local function fillCard(card,ws)
         card.caption:SetText(#rows==0 and caption(r.status,T("C_EMPTY_LIST")) or caption(r.status=="ok" and "" or r.status,defCaption(r.def)))
         return
     end
+    local fit=math.floor(((card:GetHeight() or ROWS*22+54)-54)/22)
     for n,line in ipairs(card.lines) do
-        local row=rows[n]
+        local row=n<=fit and rows[n] or nil
         line.name:SetText(row and keyText(row) or "")
         line.value:SetText(row and format(r.unit,row.value) or "")
     end
@@ -371,7 +354,7 @@ local function workspaceBuild(view)
     view.libraryButton=Theme.CreateButton(view,T("LIB_OPEN"),110,22,"primary",function() S.ToggleLibrary() end)
     view.libraryButton:SetPoint("RIGHT",view.scope,"LEFT",-8,0)
     local scroll=CreateFrame("ScrollFrame",nil,view,"UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT",0,-34); scroll:SetPoint("BOTTOMRIGHT",-22,22)
+    scroll:SetPoint("TOPLEFT",0,-60); scroll:SetPoint("BOTTOMRIGHT",-22,22)
     local content=CreateFrame("Frame",nil,scroll)
     content:SetSize(1,1)
     scroll:SetScrollChild(content)
@@ -383,6 +366,7 @@ local function workspaceBuild(view)
     view.note:SetPoint("BOTTOMLEFT",0,4); view.note:SetPoint("RIGHT",0,0)
     view.note:SetText(T("WS_NOTE"))
     view.cards={}
+    S.BuildBoardBar(view)
     syncCards(view)
     view.workspace=workspaceSettings()
     view.layout=function() layoutCards(view) end
@@ -404,7 +388,7 @@ local function workspaceRefresh(view)
     view.scope:SetActive(ws.scope=="character")
     -- another workspace or changed items: rebuild the cards
     local items=ns.NexusSpec.items(ws)
-    if rawget(view,"workspace")~=ws or rawget(view,"signature")~=#items or rawget(view,"dirty") then
+    if rawget(view,"workspace")~=ws or rawget(view,"signature")~=#items..":"..tostring(ws.page or 1) or rawget(view,"dirty") then
         view.workspace,view.dirty=ws,nil
         syncCards(view)
     end
@@ -440,17 +424,11 @@ local function dialog(title,width,height)
     return f
 end
 
+S.Dialog=dialog
+
 -- Context menu of a card ---------------------------------------------------------------------------------
-local function moveItem(index,delta)
-    local items=ns.NexusSpec.items(workspaceSettings())
-    local to=index+delta
-    if to<1 or to>#items then return end
-    items[index],items[to]=items[to],items[index]
-    refreshWorkspace()
-end
 local MENU={{"MENU_EDIT",function(c) S.OpenBuilder(c.index) end},
     {"MENU_EXPORT",function(c) S.ExportItem(c.index) end},
-    {"MENU_LEFT",function(c) moveItem(c.index,-1) end},{"MENU_RIGHT",function(c) moveItem(c.index,1) end},
     {"MENU_REMOVE",function(c) ns.NexusSpec.removeItem(workspaceSettings(),c.index); refreshWorkspace() end},
     {"CANCEL",function() end}}
 function S.OpenItemMenu(card)
@@ -587,7 +565,7 @@ function S.ToggleLibrary(force)
     if not lib then
         lib=CreateFrame("Frame",nil,view,Theme.BACKDROP_TEMPLATE)
         Theme.ApplyBackdrop(lib,"panel","accent")
-        lib:SetPoint("TOPRIGHT",view,"TOPRIGHT",0,-30); lib:SetPoint("BOTTOMRIGHT",view,"BOTTOMRIGHT",0,22)
+        lib:SetPoint("TOPRIGHT",view,"TOPRIGHT",0,-58); lib:SetPoint("BOTTOMRIGHT",view,"BOTTOMRIGHT",0,22)
         lib:SetWidth(300); lib:SetFrameStrata("HIGH"); lib:EnableMouse(true)
         local title=Theme.CreateText(lib,"GameFontNormal","accent")
         title:SetPoint("TOPLEFT",12,-10); title:SetText(T("LIB_TITLE"))
@@ -726,10 +704,10 @@ function S.OpenImport()
         d.save=Theme.CreateButton(d,T("IMP_SAVE"),200,24,"primary",function()
             local result=rawget(d,"result")
             if not result then return end
-            local ids=S.SaveImport(result)
+            local ids,message=S.SaveImport(result)
             d.edit:SetText("")
             d.result=nil; d.save:Disable()
-            d.status:SetText(T("IMP_DONE",#ids))
+            d.status:SetText(message or T("IMP_DONE",#ids))
         end)
         d.check=Theme.CreateButton(d,T("IMP_CHECK"),120,24,"default",function()
             local result,text=S.CheckImport(d.edit:GetText() or "")

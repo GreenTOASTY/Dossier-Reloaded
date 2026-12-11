@@ -1,0 +1,703 @@
+local _,ns=...
+-- Nexus M4 - the workspace board: components at their grid or canvas places, pages, edit mode
+-- (drag, resize, snap preview), annotations (text, arrow, icon) and workspace sharing (workspace/1).
+-- All places and annotations live in Nexus/Layout.lua; this file only draws them and turns the
+-- player's own mouse actions into Layout calls. Nothing is recalculated when the window changes
+-- size or the edit mode toggles: the same stored values give the same anchors.
+local S=ns.UI.Standalone
+local Loc=ns.Locale
+local function T(key,...) return Loc.get(key,...) end
+
+local TEXT={
+    de={BOARD_EDIT="Layout bearbeiten",BOARD_DONE="Fertig",BOARD_GRID="Raster",BOARD_CANVAS="Frei",
+        BOARD_PAGE="Seite: %s",BOARD_PAGE_N="Seite %d",BOARD_NEW_PAGE="+ Neue Seite",BOARD_RENAME_PAGE="Seite umbenennen",
+        BOARD_REMOVE_PAGE="Seite löschen",BOARD_REMOVE_PAGE_Q="Diese Seite mit ihren Komponenten und Anmerkungen löschen?",
+        BOARD_DESIGN="Gestaltung",BOARD_ADD_TEXT="+ Text",BOARD_ADD_ARROW="+ Pfeil",BOARD_ADD_ICON="+ Symbol",
+        BOARD_FOOT_GRID="Raster · 12 Spalten · %d Komponenten · %d Anmerkungen",BOARD_FOOT_CANVAS="Frei platziert · %d Komponenten · %d Anmerkungen",
+        BOARD_EDIT_HINT="Ziehen verschiebt, die Ecke unten rechts ändert die Größe, Rechtsklick öffnet das Menü. Pfeile: Enden einzeln ziehen.",
+        BOARD_NEW_TEXT="Text",NOTE_TITLE="Anmerkung bearbeiten",NOTE_TEXT="Text (mehrzeilig)",NOTE_SIZE="Größe",
+        NOTE_ALIGN_H="Waagrecht",NOTE_ALIGN_V="Senkrecht",NOTE_ROT="Drehung %d°",NOTE_COLOR="Farbe",NOTE_PICK="Farbwähler …",
+        NOTE_BG="Hintergrund",NOTE_ICON="Symbol",NOTE_THICK="Stärke",NOTE_SAVE="Übernehmen",NOTE_DELETE="Löschen",
+        NOTE_EDIT="Bearbeiten",NOTE_INVALID="Ungültig: %s",
+        A_LEFT="Links",A_CENTER="Mitte",A_RIGHT="Rechts",A_TOP="Oben",A_MIDDLE="Mitte",A_BOTTOM="Unten",
+        ICON_star="Stern",ICON_circle="Kreis",ICON_diamond="Raute",ICON_triangle="Dreieck",ICON_moon="Mond",ICON_square="Quadrat",
+        ICON_cross="Kreuz",ICON_skull="Totenkopf",ICON_coin="Münze",ICON_quest="Quest",ICON_flag="Fahne",ICON_info="Frage",
+        WS_SHARE="Workspace teilen (mit Layout)",WS_SHARE_TITLE="Workspace als Text (Seiten, Layout, Anmerkungen, eigene Komponenten)",
+        IMP_WORKSPACE="Workspace „%s“: %d Seite(n), %d Komponente(n), %d Anmerkung(en), %d eigene Definition(en).",
+        IMP_WS_DONE="Workspace „%s“ angelegt.",IMP_WS_FULL="Höchstens %d Workspaces. Erst einen entfernen.",
+        E_PAGES="Seitenliste fehlt oder ist zu lang",E_PAGE="Ungültige Seite",E_ITEMS="Ungültige Komponentenliste",
+        E_REF="Komponente unbekannt",E_NOTES="Ungültige Anmerkungsliste",E_NOTE="Ungültige Anmerkung",E_COMPONENTS="Ungültige Definitionsliste",
+        E_COMPONENT="Ungültige Definition"},
+    en={BOARD_EDIT="Edit layout",BOARD_DONE="Done",BOARD_GRID="Grid",BOARD_CANVAS="Free",
+        BOARD_PAGE="Page: %s",BOARD_PAGE_N="Page %d",BOARD_NEW_PAGE="+ New page",BOARD_RENAME_PAGE="Rename page",
+        BOARD_REMOVE_PAGE="Delete page",BOARD_REMOVE_PAGE_Q="Delete this page with its components and annotations?",
+        BOARD_DESIGN="Design",BOARD_ADD_TEXT="+ Text",BOARD_ADD_ARROW="+ Arrow",BOARD_ADD_ICON="+ Icon",
+        BOARD_FOOT_GRID="Grid · 12 columns · %d components · %d annotations",BOARD_FOOT_CANVAS="Free placement · %d components · %d annotations",
+        BOARD_EDIT_HINT="Drag to move, the bottom right corner resizes, right click opens the menu. Arrows: drag each end.",
+        BOARD_NEW_TEXT="Text",NOTE_TITLE="Edit annotation",NOTE_TEXT="Text (multi-line)",NOTE_SIZE="Size",
+        NOTE_ALIGN_H="Horizontal",NOTE_ALIGN_V="Vertical",NOTE_ROT="Rotation %d°",NOTE_COLOR="Colour",NOTE_PICK="Colour picker …",
+        NOTE_BG="Background",NOTE_ICON="Icon",NOTE_THICK="Thickness",NOTE_SAVE="Apply",NOTE_DELETE="Delete",
+        NOTE_EDIT="Edit",NOTE_INVALID="Invalid: %s",
+        A_LEFT="Left",A_CENTER="Centre",A_RIGHT="Right",A_TOP="Top",A_MIDDLE="Middle",A_BOTTOM="Bottom",
+        ICON_star="Star",ICON_circle="Circle",ICON_diamond="Diamond",ICON_triangle="Triangle",ICON_moon="Moon",ICON_square="Square",
+        ICON_cross="Cross",ICON_skull="Skull",ICON_coin="Coin",ICON_quest="Quest",ICON_flag="Flag",ICON_info="Question",
+        WS_SHARE="Share workspace (with layout)",WS_SHARE_TITLE="Workspace as text (pages, layout, annotations, own components)",
+        IMP_WORKSPACE="Workspace \"%s\": %d page(s), %d component(s), %d annotation(s), %d own definition(s).",
+        IMP_WS_DONE="Workspace \"%s\" created.",IMP_WS_FULL="At most %d workspaces. Remove one first.",
+        E_PAGES="Page list missing or too long",E_PAGE="Invalid page",E_ITEMS="Invalid component list",
+        E_REF="Unknown component",E_NOTES="Invalid annotation list",E_NOTE="Invalid annotation",E_COMPONENTS="Invalid definition list",
+        E_COMPONENT="Invalid definition"},
+}
+for lang,t in pairs(TEXT) do for k,v in pairs(t) do Loc.TEXT[lang][k]=v end end
+
+local function lang() return Loc.lang and Loc.lang() or "de" end
+local function L() return ns.NexusLayout end
+local function rgb(hex)
+    hex=type(hex)=="string" and hex:match("^#(%x%x%x%x%x%x)$")
+    if not hex then return 1,1,1 end
+    return tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255
+end
+local function ws() return S.activeWorkspace() end
+local function kindOf(item) return L().kindOf(ns.NexusSpec.get(item.ref)) end
+
+-- Icon textures: raid target icons (always part of the client) and a few standard icons.
+local RAID={star=1,circle=2,diamond=3,triangle=4,moon=5,square=6,cross=7,skull=8}
+local FILES={coin="Interface\\Icons\\INV_Misc_Coin_01",quest="Interface\\GossipFrame\\AvailableQuestIcon",
+    flag="Interface\\Icons\\INV_BannerPVP_02",info="Interface\\Icons\\INV_Misc_QuestionMark"}
+local function setIcon(tex,id)
+    local n=RAID[id]
+    if n then
+        tex:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
+        local col,row=(n-1)%4,math.floor((n-1)/4)
+        tex:SetTexCoord(col*0.25,(col+1)*0.25,row*0.25,(row+1)*0.25)
+    else
+        tex:SetTexture(FILES[id] or FILES.info)
+        tex:SetTexCoord(0,1,0,1)
+    end
+end
+
+-- Small menu used for pages, the design menu and annotations ---------------------------------------
+local function popup(anchor,entries)
+    local Theme=ns.Theme
+    local m=S.boardMenu
+    if not m then
+        m=CreateFrame("Frame",nil,S.frame or UIParent,Theme.BACKDROP_TEMPLATE)
+        Theme.ApplyBackdrop(m,"panel","accent")
+        m:SetFrameStrata("DIALOG"); m:EnableMouse(true)
+        m.buttons={}
+        S.boardMenu=m
+    end
+    for _,b in ipairs(m.buttons) do b:Hide() end
+    for i,e in ipairs(entries) do
+        local b=m.buttons[i]
+        if not b then
+            b=Theme.CreateButton(m,"",184,22,"default",function(self) m:Hide(); if self.fn then self.fn() end end)
+            b:SetPoint("TOPLEFT",8,-6-(i-1)*26)
+            m.buttons[i]=b
+        end
+        b:SetLabel(e[1]); b.fn=e[2]
+        if e[3]==false then b:Disable() else b:Enable() end
+        b:Show()
+    end
+    m:SetSize(200,10+#entries*26)
+    m:ClearAllPoints()
+    m:SetPoint("TOPLEFT",anchor,"BOTTOMLEFT",0,-2)
+    m:Show()
+    m.entries=entries
+    return m
+end
+S.BoardPopup=popup
+
+local function confirm(key,text,onAccept)
+    if type(StaticPopup_Show)~="function" or type(StaticPopupDialogs)~="table" then onAccept(); return end
+    StaticPopupDialogs[key]={text=text,button1=OKAY or "OK",button2=CANCEL or T("CANCEL"),timeout=0,whileDead=true,
+        hideOnEscape=true,preferredIndex=3,OnAccept=onAccept}
+    StaticPopup_Show(key)
+end
+local function ask(key,title,value,onAccept)
+    if type(StaticPopup_Show)~="function" or type(StaticPopupDialogs)~="table" then return end
+    StaticPopupDialogs[key]={text=title,button1=OKAY or "OK",button2=CANCEL or T("CANCEL"),hasEditBox=true,maxLetters=24,
+        timeout=0,whileDead=true,hideOnEscape=true,preferredIndex=3,
+        OnShow=function(self) local box=self.editBox or self.EditBox; if box then box:SetText(value or ""); box:HighlightText() end end,
+        OnAccept=function(self) local box=self.editBox or self.EditBox; onAccept(box and box:GetText()) end,
+        EditBoxOnEnterPressed=function(self) onAccept(self:GetText()); self:GetParent():Hide() end}
+    StaticPopup_Show(key)
+end
+
+-- Toolbar ------------------------------------------------------------------------------------------
+function S.PageName(w,index)
+    local p=L().pages(w)[index]
+    return p and p.name or T("BOARD_PAGE_N",index)
+end
+local function refresh() S.RefreshBoard() end
+function S.RefreshBoard()
+    local view=S.views and S.views.workspace
+    if not view then return end
+    view.dirty=true
+    S.pages.workspace.refresh(view)
+end
+function S.SelectPage(index)
+    if L().selectPage(ws(),index) then refresh() end
+end
+function S.AddPage(name)
+    local index=L().addPage(ws(),name)
+    if index then refresh() end
+    return index
+end
+function S.OpenPageMenu(anchor)
+    local w=ws()
+    local entries={}
+    for i in ipairs(L().pages(w)) do
+        entries[#entries+1]={(i==w.page and "» " or "   ")..S.PageName(w,i),function() S.SelectPage(i) end}
+    end
+    entries[#entries+1]={T("BOARD_NEW_PAGE"),function() S.AddPage() end,#L().pages(w)<L().MAX_PAGES}
+    entries[#entries+1]={T("BOARD_RENAME_PAGE"),function()
+        ask("DOSSIER_NEXUS_PAGE",T("BOARD_RENAME_PAGE"),S.PageName(w,w.page),function(text)
+            L().renamePage(w,w.page,text); refresh()
+        end)
+    end}
+    entries[#entries+1]={T("BOARD_REMOVE_PAGE"),function()
+        confirm("DOSSIER_NEXUS_PAGE_DELETE",T("BOARD_REMOVE_PAGE_Q"),function() if L().removePage(w,w.page) then refresh() end end)
+    end,#L().pages(w)>1}
+    entries[#entries+1]={T("CANCEL"),function() end}
+    return popup(anchor or S.views.workspace.pageButton,entries)
+end
+function S.SetBoardMode(mode)
+    local view=S.views.workspace
+    local w=ws()
+    local cell=L().cell(view.content:GetWidth() or 740)
+    if L().setLayout(w,mode,kindOf,cell,ns.NexusSpec.items(w)) then refresh() end
+end
+function S.ToggleEdit(on)
+    local view=S.views.workspace
+    if on==nil then on=not view.editing end
+    view.editing=on and true or false
+    if not view.editing then view.drag=nil end
+    refresh()
+    return view.editing
+end
+
+function S.BuildBoardBar(view)
+    local Theme=ns.Theme
+    local bar=CreateFrame("Frame",nil,view)
+    bar:SetPoint("TOPLEFT",0,-28); bar:SetPoint("RIGHT",0,0); bar:SetHeight(24)
+    view.pageButton=Theme.CreateButton(bar,"",170,22,"default",function(self) S.OpenPageMenu(self) end)
+    view.pageButton:SetPoint("TOPLEFT",0,0)
+    view.modeGrid=S.Chip(bar,T("BOARD_GRID"),function() S.SetBoardMode("grid") end,80)
+    view.modeGrid:SetPoint("LEFT",view.pageButton,"RIGHT",10,0)
+    view.modeCanvas=S.Chip(bar,T("BOARD_CANVAS"),function() S.SetBoardMode("canvas") end,80)
+    view.modeCanvas:SetPoint("LEFT",view.modeGrid,"RIGHT",4,0)
+    view.editButton=Theme.CreateButton(bar,T("BOARD_EDIT"),140,22,"primary",function() S.ToggleEdit() end)
+    view.editButton:SetPoint("TOPRIGHT",0,0)
+    view.designButton=Theme.CreateButton(bar,T("BOARD_DESIGN"),110,22,"default",function(self)
+        popup(self,{{T("BOARD_ADD_TEXT"),function() S.AddNote("text") end},{T("BOARD_ADD_ARROW"),function() S.AddNote("arrow") end},
+            {T("BOARD_ADD_ICON"),function() S.AddNote("icon") end},{T("CANCEL"),function() end}})
+    end)
+    view.designButton:SetPoint("RIGHT",view.editButton,"LEFT",-8,0)
+    view.boardBar=bar
+    -- faint column guides, only while editing in grid mode
+    view.guides={}
+    for i=1,L().COLS-1 do
+        local g=view.content:CreateTexture(nil,"BACKGROUND")
+        g:SetColorTexture(1,1,1,0.06)
+        g:Hide()
+        view.guides[i]=g
+    end
+    view.preview=CreateFrame("Frame",nil,view.content,Theme.BACKDROP_TEMPLATE)
+    Theme.ApplyBackdrop(view.preview,"dark","accent")
+    view.preview:SetFrameLevel((view.content:GetFrameLevel() or 1)+40)
+    view.preview:Hide()
+    -- annotations lie above the cards; the layer itself never takes the mouse
+    view.noteLayer=CreateFrame("Frame",nil,view.content)
+    view.noteLayer:SetPoint("TOPLEFT"); view.noteLayer:SetPoint("BOTTOMRIGHT")
+    view.noteLayer:SetFrameLevel((view.content:GetFrameLevel() or 1)+30)
+    view.noteLayer:EnableMouse(false)
+    view.notePool={text={},arrow={},icon={}}
+end
+
+-- Dragging -------------------------------------------------------------------------------------------
+local function cursor(frame)
+    local x,y=GetCursorPosition()
+    local s=frame:GetEffectiveScale() or 1
+    return x/s,y/s
+end
+local function finishDrag(view)
+    local d=view.drag
+    view.drag=nil
+    view.preview:Hide()
+    view.content:SetScript("OnUpdate",nil)
+    if not d or not d.commit then return end
+    d.commit()
+    refresh()
+end
+local function startDrag(view,update,commit)
+    if not view.editing or type(GetCursorPosition)~="function" then return end
+    local cx,cy=cursor(view.content)
+    local d={cx=cx,cy=cy}
+    view.drag=d
+    view.content:SetScript("OnUpdate",function()
+        if type(IsMouseButtonDown)=="function" and not IsMouseButtonDown("LeftButton") then finishDrag(view); return end
+        local x,y=cursor(view.content)
+        d.commit=update(x-d.cx,d.cy-y)
+    end)
+    d.finish=function() finishDrag(view) end
+    return d
+end
+S.FinishBoardDrag=function() local v=S.views.workspace; if v then finishDrag(v) end end
+
+-- Card places ------------------------------------------------------------------------------------------
+local function place(frame,content,x,y,w,h)
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT",content,"TOPLEFT",x,-y)
+    frame:SetSize(w,h)
+    frame.anchor={x=x,y=y,w=w,h=h}
+end
+
+local function editOverlay(view,card)
+    local Theme=ns.Theme
+    local o=rawget(card,"edit")
+    if o then return o end
+    o=CreateFrame("Frame",nil,card,Theme.BACKDROP_TEMPLATE)
+    Theme.ApplyBackdrop(o,"dark","accent")
+    Theme.SetBackdropAlpha(o,"dark","accent",0.25)
+    o:SetAllPoints(card)
+    o:SetFrameLevel((card:GetFrameLevel() or 1)+5)
+    o:EnableMouse(true)
+    o.grip=CreateFrame("Frame",nil,o)
+    o.grip:SetSize(16,16); o.grip:SetPoint("BOTTOMRIGHT",0,0)
+    o.grip:EnableMouse(true)
+    o.grip.tex=o.grip:CreateTexture(nil,"OVERLAY")
+    o.grip.tex:SetAllPoints(); o.grip.tex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    local function items() return ns.NexusSpec.items(ws()) end
+    o:SetScript("OnMouseDown",function(_,button)
+        if button~="LeftButton" then return end
+        local w=ws()
+        local mode=L().page(w).layout
+        local a=card.anchor
+        startDrag(view,function(dx,dy)
+            local x,y=math.max(0,a.x+dx),math.max(0,a.y+dy)
+            card:ClearAllPoints(); card:SetPoint("TOPLEFT",view.content,"TOPLEFT",x,-y)
+            if mode=="grid" then
+                local gx,gy=L().snap(x,y,view.cell)
+                local pos=items()[card.index].pos
+                local px,py,pw,ph=L().rect({x=math.max(0,math.min(gx,L().COLS-pos.w)),y=math.max(0,gy),w=pos.w,h=pos.h},view.cell)
+                place(view.preview,view.content,px,py,pw,ph); view.preview:Show()
+                return function() L().move(items(),card.index,gx,gy) end
+            end
+            return function() L().moveFree(items(),card.index,x,y) end
+        end)
+    end)
+    o:SetScript("OnMouseUp",function(_,button)
+        if button=="RightButton" then S.OpenItemMenu(card) elseif view.drag and view.drag.finish then view.drag.finish() end
+    end)
+    o.grip:SetScript("OnMouseDown",function(_,button)
+        if button~="LeftButton" then return end
+        local mode=L().page(ws()).layout
+        local a=card.anchor
+        startDrag(view,function(dx,dy)
+            local w,h=math.max(40,a.w+dx),math.max(24,a.h-0+dy)
+            card:SetSize(w,h)
+            if mode=="grid" then
+                local gw=math.floor((w+L().GAP)/(view.cell+L().GAP)+0.5)
+                local gh=math.floor((h+L().GAP)/(L().ROW+L().GAP)+0.5)
+                local pos=items()[card.index].pos
+                local px,py,pw,ph=L().rect({x=pos.x,y=pos.y,w=math.max(1,gw),h=math.max(1,gh)},view.cell)
+                place(view.preview,view.content,px,py,pw,ph); view.preview:Show()
+                return function() L().resize(items(),card.index,gw,gh,kindOf(items()[card.index])) end
+            end
+            return function() L().resizeFree(items(),card.index,w,h) end
+        end)
+    end)
+    o.grip:SetScript("OnMouseUp",function() if view.drag and view.drag.finish then view.drag.finish() end end)
+    card.edit=o
+    return o
+end
+
+-- Annotations -------------------------------------------------------------------------------------------
+local function noteFrame(view,kind,n)
+    local pool=view.notePool[kind]
+    local f=pool[n]
+    if f then return f end
+    local layer=view.noteLayer
+    f=CreateFrame("Frame",nil,layer)
+    f.kind=kind
+    f:SetFrameLevel((layer:GetFrameLevel() or 1)+1)
+    if kind=="text" then
+        f.bg=f:CreateTexture(nil,"BACKGROUND"); f.bg:SetAllPoints()
+        f.text=f:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+        f.text:SetAllPoints()
+    elseif kind=="icon" then
+        f.tex=f:CreateTexture(nil,"ARTWORK"); f.tex:SetAllPoints()
+    else
+        f.lines={layer:CreateLine(nil,"OVERLAY"),layer:CreateLine(nil,"OVERLAY"),layer:CreateLine(nil,"OVERLAY")}
+        f.handles={}
+        for i=1,3 do
+            local h=CreateFrame("Frame",nil,layer)
+            h:SetSize(14,14); h:SetFrameLevel((layer:GetFrameLevel() or 1)+3)
+            h.tex=h:CreateTexture(nil,"OVERLAY"); h.tex:SetAllPoints(); h.tex:SetColorTexture(1,1,1,0.5)
+            f.handles[i]=h
+        end
+    end
+    pool[n]=f
+    return f
+end
+
+local function drawArrow(view,f,n)
+    local layer=view.noteLayer
+    local r,g,b=rgb(n.color)
+    local len,angle=L().arrowGeometry(n)
+    local head=math.min(len*0.6,8+n.size*2)
+    local function at(line,x1,y1,x2,y2)
+        line:SetStartPoint("TOPLEFT",layer,x1,-y1)
+        line:SetEndPoint("TOPLEFT",layer,x2,-y2)
+        line:SetThickness(n.size)
+        line:SetColorTexture(r,g,b,1)
+        line:Show()
+    end
+    at(f.lines[1],n.x,n.y,n.x2,n.y2)
+    for i,side in ipairs({1,-1}) do
+        local a=angle+math.pi+side*math.pi/6
+        at(f.lines[i+1],n.x2,n.y2,n.x2+head*math.cos(a),n.y2-head*math.sin(a))
+    end
+    f.anchor={x=n.x,y=n.y,x2=n.x2,y2=n.y2}
+end
+
+local function noteDrag(view,index,part)
+    local w=ws()
+    local n=L().page(w).notes[index]
+    if not n then return end
+    local start={x=n.x,y=n.y,x2=n.x2,y2=n.y2}
+    startDrag(view,function(dx,dy)
+        dx,dy=math.floor(dx+0.5),math.floor(dy+0.5)
+        local changes
+        if part=="tail" then changes={x=start.x+dx,y=start.y+dy}
+        elseif part=="tip" then changes={x2=start.x2+dx,y2=start.y2+dy}
+        else
+            changes={x=start.x+dx,y=start.y+dy}
+            if n.kind=="arrow" then changes.x2,changes.y2=start.x2+dx,start.y2+dy end
+        end
+        local preview={}
+        for k,v in pairs(n) do preview[k]=v end
+        for k,v in pairs(changes) do preview[k]=math.max(0,v) end
+        if n.kind=="arrow" then drawArrow(view,view.notePool.arrow[view.noteIndex[index]],preview)
+        else
+            local f=view.notePool[n.kind][view.noteIndex[index]]
+            f:ClearAllPoints(); f:SetPoint("TOPLEFT",view.noteLayer,"TOPLEFT",preview.x,-preview.y)
+        end
+        return function() L().setNote(w,index,changes) end
+    end)
+end
+
+function S.OpenNoteMenu(anchor,index)
+    return popup(anchor,{{T("NOTE_EDIT"),function() S.OpenNoteEditor(index) end},
+        {T("NOTE_DELETE"),function() L().removeNote(ws(),index); refresh() end},{T("CANCEL"),function() end}})
+end
+
+local function bindNote(view,f,index,editing)
+    f.index=index
+    local function down(part) return function(_,button) if button=="LeftButton" then noteDrag(view,index,part) end end end
+    local function up(_,button)
+        if button=="RightButton" then S.OpenNoteMenu(f,index)
+        elseif view.drag and view.drag.finish then view.drag.finish() end
+    end
+    if f.kind=="arrow" then
+        for i,h in ipairs(f.handles) do
+            h:EnableMouse(editing)
+            h:SetScript("OnMouseDown",down(i==1 and "tail" or i==2 and "tip" or "move"))
+            h:SetScript("OnMouseUp",up)
+            if editing then h:Show() else h:Hide() end
+        end
+    else
+        f:EnableMouse(editing)
+        f:SetScript("OnMouseDown",down("move"))
+        f:SetScript("OnMouseUp",up)
+    end
+end
+
+local function layoutNotes(view,w)
+    local notes=L().page(w).notes
+    local used={text=0,arrow=0,icon=0}
+    view.noteIndex={}
+    for _,kind in pairs({"text","arrow","icon"}) do
+        for _,f in ipairs(view.notePool[kind]) do
+            f:Hide()
+            if f.kind=="arrow" then for _,l in ipairs(f.lines) do l:Hide() end; for _,h in ipairs(f.handles) do h:Hide() end end
+        end
+    end
+    for index,n in ipairs(notes) do
+        used[n.kind]=used[n.kind]+1
+        local f=noteFrame(view,n.kind,used[n.kind])
+        view.noteIndex[index]=used[n.kind]
+        local r,g,b=rgb(n.color)
+        if n.kind=="text" then
+            place(f,view.noteLayer,n.x,n.y,n.w,n.h)
+            local font,_,flags=(GameFontHighlight and GameFontHighlight.GetFont and GameFontHighlight:GetFont())
+            if font then f.text:SetFont(font,n.size,flags or "") end
+            f.text:SetText(n.text)
+            f.text:SetTextColor(r,g,b)
+            f.text:SetJustifyH(n.alignH)
+            f.text:SetJustifyV(n.alignV)
+            if f.text.SetRotation then f.text:SetRotation(math.rad(n.rot)) end
+            if n.bg then local br,bg,bb=rgb(n.bg); f.bg:SetColorTexture(br,bg,bb,0.7); f.bg:Show() else f.bg:Hide() end
+            f:Show()
+        elseif n.kind=="icon" then
+            place(f,view.noteLayer,n.x,n.y,n.w,n.w)
+            setIcon(f.tex,n.icon)
+            if n.color~="#ffffff" then f.tex:SetVertexColor(r,g,b) else f.tex:SetVertexColor(1,1,1) end
+            if f.tex.SetRotation then f.tex:SetRotation(math.rad(n.rot)) end
+            f:Show()
+        else
+            drawArrow(view,f,n)
+            local mx,my=(n.x+n.x2)/2,(n.y+n.y2)/2
+            for i,p in ipairs({{n.x,n.y},{n.x2,n.y2},{mx,my}}) do
+                local h=f.handles[i]
+                h:ClearAllPoints(); h:SetPoint("CENTER",view.noteLayer,"TOPLEFT",p[1],-p[2])
+            end
+        end
+        bindNote(view,f,index,view.editing)
+    end
+    return #notes
+end
+
+function S.AddNote(kind)
+    local view=S.views.workspace
+    local w=ws()
+    local top=math.floor((tonumber(view.scroll and view.scroll:GetVerticalScroll()) or 0)+0.5)
+    local def={text={kind="text",x=20,y=top+20,w=220,h=60,text=T("BOARD_NEW_TEXT"),size=16,color="#ffffff",bg="#000000"},
+        arrow={kind="arrow",x=40,y=top+80,x2=160,y2=top+40,color="#ffd100",size=3},
+        icon={kind="icon",x=40,y=top+40,w=32,icon="star",color="#ffffff"}}
+    local index=L().addNote(w,def[kind])
+    if not index then return nil end
+    if not view.editing then view.editing=true end
+    refresh()
+    if kind~="arrow" then S.OpenNoteEditor(index) end
+    return index
+end
+
+-- Annotation editor ---------------------------------------------------------------------------------------
+local SIZES,THICK,ICON_SIZES={10,12,14,18,24,32},{2,3,5,8},{24,32,48,64}
+local COLORS={"#ffffff","#a0a0a0","#ffd100","#ff8000","#ff4040","#40c040","#4090ff","#c080ff"}
+function S.OpenNoteEditor(index)
+    local Theme=ns.Theme
+    local w=ws()
+    local n=L().page(w).notes[index]
+    if not n then return nil end
+    local d=S.noteEditor
+    if not d then
+        d=S.Dialog(T("NOTE_TITLE"),560,420)
+        local box=CreateFrame("Frame",nil,d,Theme.BACKDROP_TEMPLATE)
+        Theme.ApplyBackdrop(box,"dark","border")
+        box:SetPoint("TOPLEFT",14,-56); box:SetPoint("RIGHT",-14,0); box:SetHeight(90)
+        local scroll=CreateFrame("ScrollFrame",nil,box,"UIPanelScrollFrameTemplate")
+        scroll:SetPoint("TOPLEFT",6,-6); scroll:SetPoint("BOTTOMRIGHT",-26,6)
+        local edit=CreateFrame("EditBox",nil,scroll)
+        edit:SetMultiLine(true); edit:SetAutoFocus(false); edit:SetFontObject("GameFontHighlight")
+        edit:SetWidth(490); edit:SetMaxLetters(L().MAX_NOTE_TEXT)
+        edit:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+        scroll:SetScrollChild(edit)
+        box:EnableMouse(true); box:SetScript("OnMouseDown",function() edit:SetFocus() end)
+        d.box,d.edit=box,edit
+        d.textLabel=Theme.CreateText(d,"GameFontHighlightSmall","muted")
+        d.textLabel:SetPoint("BOTTOMLEFT",box,"TOPLEFT",0,4); d.textLabel:SetText(T("NOTE_TEXT"))
+        local function row(y,label)
+            local t=Theme.CreateText(d,"GameFontHighlightSmall","muted")
+            t:SetPoint("TOPLEFT",14,y); t:SetWidth(90); t:SetText(label)
+            return t
+        end
+        local function chips(y,label,values,name,width)
+            local list={label=row(y,label)}
+            for i,v in ipairs(values) do
+                local c=S.Chip(d,tostring(v[2]),function() d.pending[name]=v[1]; S.RefreshNoteEditor() end,width or 56)
+                c:SetPoint("TOPLEFT",110+(i-1)*((width or 56)+4),y+4)
+                c.value=v[1]
+                list[i]=c
+            end
+            d.groups[name]=list
+            return list
+        end
+        d.groups={}
+        local sizes,thick,iconSizes,ah,av,icons={}, {}, {}, {}, {}, {}
+        for _,v in ipairs(SIZES) do sizes[#sizes+1]={v,v} end
+        for _,v in ipairs(THICK) do thick[#thick+1]={v,v} end
+        for _,v in ipairs(ICON_SIZES) do iconSizes[#iconSizes+1]={v,v} end
+        for _,v in ipairs({"LEFT","CENTER","RIGHT"}) do ah[#ah+1]={v,T("A_"..v)} end
+        for _,v in ipairs({"TOP","MIDDLE","BOTTOM"}) do av[#av+1]={v,T("A_"..v)} end
+        chips(-160,T("NOTE_SIZE"),sizes,"size")
+        chips(-160,T("NOTE_THICK"),thick,"thick")
+        chips(-160,T("NOTE_SIZE"),iconSizes,"w")
+        chips(-188,T("NOTE_ALIGN_H"),ah,"alignH",80)
+        chips(-216,T("NOTE_ALIGN_V"),av,"alignV",80)
+        for i,id in ipairs(ns.NexusLayout.ICONS) do icons[i]={id,T("ICON_"..id)} end
+        -- icons: two rows of six
+        local iconList={label=row(-188,T("NOTE_ICON"))}
+        for i,v in ipairs(icons) do
+            local c=S.Chip(d,v[2],function() d.pending.icon=v[1]; S.RefreshNoteEditor() end,70)
+            c:SetPoint("TOPLEFT",110+((i-1)%6)*74,-184-math.floor((i-1)/6)*26)
+            c.value=v[1]
+            iconList[i]=c
+        end
+        d.groups.icon=iconList
+        d.rotLabel=row(-244,"")
+        d.rotMinus=Theme.CreateButton(d,"-15°",56,22,"default",function() d.pending.rot=((d.pending.rot or 0)-15)%360; S.RefreshNoteEditor() end)
+        d.rotMinus:SetPoint("TOPLEFT",110,-240)
+        d.rotPlus=Theme.CreateButton(d,"+15°",56,22,"default",function() d.pending.rot=((d.pending.rot or 0)+15)%360; S.RefreshNoteEditor() end)
+        d.rotPlus:SetPoint("LEFT",d.rotMinus,"RIGHT",4,0)
+        d.rotZero=Theme.CreateButton(d,"0°",44,22,"default",function() d.pending.rot=0; S.RefreshNoteEditor() end)
+        d.rotZero:SetPoint("LEFT",d.rotPlus,"RIGHT",4,0)
+        d.colorLabel=row(-276,T("NOTE_COLOR"))
+        d.swatches={}
+        for i,hex in ipairs(COLORS) do
+            local s=CreateFrame("Button",nil,d)
+            s:SetSize(22,22); s:SetPoint("TOPLEFT",110+(i-1)*26,-272)
+            s.tex=s:CreateTexture(nil,"ARTWORK"); s.tex:SetAllPoints(); s.tex:SetColorTexture(rgb(hex))
+            s:SetScript("OnClick",function() d.pending.color=hex; S.RefreshNoteEditor() end)
+            d.swatches[i]=s
+        end
+        d.pick=Theme.CreateButton(d,T("NOTE_PICK"),120,22,"default",function()
+            ns.NexusTheme.pick(d.pending.color,function(hex) d.pending.color=hex; S.RefreshNoteEditor() end,function(hex)
+                if hex then d.pending.color=hex end; S.RefreshNoteEditor()
+            end)
+        end)
+        d.pick:SetPoint("TOPLEFT",110+#COLORS*26+8,-272)
+        d.bg=Theme.CreateCheckbox(d,T("NOTE_BG"),function(self) d.pending.bg=self:GetChecked() and "#000000" or false; S.RefreshNoteEditor() end)
+        d.bg:SetPoint("TOPLEFT",14,-306)
+        d.status=Theme.CreateText(d,"GameFontHighlightSmall","accent")
+        d.status:SetPoint("BOTTOMLEFT",14,46); d.status:SetPoint("RIGHT",-14,0)
+        d.save=Theme.CreateButton(d,T("NOTE_SAVE"),140,24,"primary",function() S.SaveNoteEditor() end)
+        d.save:SetPoint("BOTTOMRIGHT",-14,12)
+        d.delete=Theme.CreateButton(d,T("NOTE_DELETE"),110,24,"default",function()
+            L().removeNote(ws(),d.index); d:Hide(); refresh()
+        end)
+        d.delete:SetPoint("RIGHT",d.save,"LEFT",-8,0)
+        S.noteEditor=d
+    end
+    d.index,d.kind=index,n.kind
+    d.pending={size=n.size,thick=n.size,w=n.w,alignH=n.alignH,alignV=n.alignV,rot=n.rot,color=n.color,bg=n.bg,icon=n.icon}
+    d.edit:SetText(n.text or "")
+    d.status:SetText("")
+    S.RefreshNoteEditor()
+    d:Show()
+    return d
+end
+function S.RefreshNoteEditor()
+    local d=S.noteEditor
+    if not d then return end
+    local kind,p=d.kind,d.pending
+    local show={size=kind=="text",thick=kind=="arrow",w=kind=="icon",alignH=kind=="text",alignV=kind=="text",icon=kind=="icon"}
+    for name,list in pairs(d.groups) do
+        local on=show[name]
+        if on then list.label:Show() else list.label:Hide() end
+        for _,c in ipairs(list) do
+            if on then c:Show() else c:Hide() end
+            c:SetActive(p[name]==c.value)
+        end
+    end
+    for _,f in ipairs({d.box,d.textLabel,d.bg}) do if kind=="text" then f:Show() else f:Hide() end end
+    local rot=kind~="arrow"
+    for _,f in ipairs({d.rotLabel,d.rotMinus,d.rotPlus,d.rotZero}) do if rot then f:Show() else f:Hide() end end
+    d.rotLabel:SetText(T("NOTE_ROT",p.rot or 0))
+    d.bg:SetChecked(p.bg and true or false)
+    d.colorLabel:SetText(T("NOTE_COLOR").."  "..tostring(p.color))
+end
+function S.SaveNoteEditor()
+    local d=S.noteEditor
+    local p=d.pending
+    local changes={color=p.color,rot=p.rot}
+    if d.kind=="text" then
+        changes.text=d.edit:GetText(); changes.size=p.size; changes.alignH=p.alignH; changes.alignV=p.alignV
+        changes.bg=p.bg or false
+    elseif d.kind=="arrow" then changes.size=p.thick; changes.rot=nil
+    else changes.icon=p.icon; changes.w=p.w end
+    local ok,why=L().setNote(ws(),d.index,changes)
+    if not ok then d.status:SetText(T("NOTE_INVALID",tostring(why))); return false end
+    d:Hide()
+    refresh()
+    return true
+end
+
+-- Board layout (called by the workspace page) --------------------------------------------------------------
+function S.LayoutBoard(view)
+    local w=ws()
+    local page=L().page(w)
+    local width=(view.scroll and view.scroll:GetWidth()) or (view:GetWidth() or 740)
+    view.content:SetWidth(width)
+    local cell=L().cell(width)
+    view.cell=cell
+    local items=ns.NexusSpec.items(w)
+    local mode=page.layout
+    if mode=="canvas" then L().toCanvas(items,kindOf,cell) else L().ensure(items,kindOf) end
+    for _,card in ipairs(view.cards) do
+        local it=items[card.index]
+        if it then
+            if mode=="canvas" then local f=it.free; place(card,view.content,f.x,f.y,f.w,f.h)
+            else place(card,view.content,L().rect(it.pos,cell)) end
+            local o=editOverlay(view,card)
+            if view.editing then o:Show() else o:Hide() end
+        end
+    end
+    -- guides
+    for i,g in ipairs(view.guides) do
+        if view.editing and mode=="grid" then
+            g:ClearAllPoints()
+            g:SetPoint("TOPLEFT",view.content,"TOPLEFT",i*(cell+L().GAP)-L().GAP/2,0)
+            g:SetPoint("BOTTOM",view.content,"BOTTOM",0,0)
+            g:SetWidth(1)
+            g:Show()
+        else g:Hide() end
+    end
+    local notes=layoutNotes(view,w)
+    local bottom=L().bottom(items,mode,cell)
+    for _,n in ipairs(page.notes) do bottom=math.max(bottom,(n.y2 or n.y)+(n.h or n.w or 0),n.y+(n.h or n.w or 0)) end
+    view.content:SetHeight(math.max(bottom+(view.editing and 200 or 20),1))
+    -- toolbar
+    view.pageButton:SetLabel(T("BOARD_PAGE",S.PageName(w,w.page)))
+    view.modeGrid:SetActive(mode=="grid"); view.modeCanvas:SetActive(mode=="canvas")
+    view.editButton:SetLabel(T(view.editing and "BOARD_DONE" or "BOARD_EDIT"))
+    if view.note then
+        view.note:SetText(view.editing and T("BOARD_EDIT_HINT")
+            or T(mode=="grid" and "BOARD_FOOT_GRID" or "BOARD_FOOT_CANVAS",#items,notes))
+    end
+    if view.empty then if #view.cards==0 and notes==0 then view.empty:Show() else view.empty:Hide() end end
+end
+
+-- Workspace sharing (workspace/1) ---------------------------------------------------------------------------
+function S.ExportWorkspaceLayout(w)
+    w=w or ws()
+    local index=1
+    for i,x in ipairs(S.nexus().workspaces) do if x==w then index=i end end
+    local text=ns.NexusSpec.encode(L().export(w,S.workspaceName(w,index)),true)
+    if ns.UI.ExportFrame and ns.UI.ExportFrame.ShowText then ns.UI.ExportFrame:ShowText(text,T("WS_SHARE_TITLE")) end
+    return text
+end
+
+local baseCheck,baseSave=S.CheckImport,S.SaveImport
+function S.CheckImport(text)
+    local value=ns.NexusJson.decode(text)
+    if type(value)~="table" or value.dossier~=L().FORMAT then return baseCheck(text) end
+    local clean,errs=L().validate(value)
+    if not clean then
+        local lines={}
+        for i=1,math.min(#errs,6) do lines[#lines+1]="• "..S.errorText(errs[i]) end
+        return nil,table.concat(lines,"\n")
+    end
+    local items,notes=#(clean.items or {}),0
+    for p,page in ipairs(clean.pages) do
+        notes=notes+#page.notes
+        if p>1 then items=items+#page.items end
+    end
+    if #S.nexus().workspaces>=S.MAX_WORKSPACES then return nil,T("IMP_WS_FULL",S.MAX_WORKSPACES) end
+    return {workspace=clean,components=errs},T("IMP_WORKSPACE",clean.name or "Workspace",#clean.pages,items,notes,#errs)
+end
+function S.SaveImport(result)
+    if not result.workspace then return baseSave(result) end
+    local clean=L().install(result.workspace,result.components)
+    if not clean then return {} end
+    local dest=S.addWorkspace(clean.name)
+    if not dest then return {} end
+    for k,v in pairs(clean) do if k~="id" then dest[k]=v end end
+    if ns.Diag then ns.Diag.info("nexus","imported workspace with %d page(s)",#clean.pages) end
+    S.RefreshTabs()
+    S.Select("workspace")
+    refresh()
+    return {dest.id},T("IMP_WS_DONE",clean.name or S.workspaceName(dest,#S.nexus().workspaces))
+end

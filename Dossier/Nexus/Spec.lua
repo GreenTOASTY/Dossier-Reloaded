@@ -233,6 +233,13 @@ end
 S.MAX_ITEMS=32
 S.ITEM_RANGES={session={last="session"},today={last="today"},week={days=7},all={last="all"}}
 function S.items(ws)
+    -- M4: pages after the first keep their own items (NexusLayout); page 1 stays in ws.items
+    local p=tonumber(ws.page)
+    if p and p>1 and type(ws.pages)=="table" and type(ws.pages[p])=="table" then
+        local page=ws.pages[p]
+        if type(page.items)~="table" then page.items={} end
+        return page.items
+    end
     if type(ws.items)~="table" then
         ws.items={}
         for _,id in ipairs(S.DEFAULT_ITEMS) do ws.items[#ws.items+1]={ref=id} end
