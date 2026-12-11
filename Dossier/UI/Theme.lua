@@ -23,6 +23,8 @@ Theme.COLORS = {
     warning = { 0.95, 0.74, 0.30, 1 },
     danger = { 0.95, 0.42, 0.36, 1 },
     dark = { 0.04, 0.05, 0.06, 1 },
+    -- text on an accent fill (Nexus: dark or white depending on the accent's brightness)
+    onAccent = { 0.04, 0.05, 0.06, 1 },
 }
 
 Theme.HEADER_HEIGHT = 56
@@ -248,7 +250,7 @@ local BUTTON_STYLES = {
         hover = "accent",
         border = "accent",
         hoverBorder = "text",
-        text = "dark",
+        text = "onAccent",
     },
 }
 

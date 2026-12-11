@@ -108,6 +108,7 @@ function Runtime:Emit(kind, fields, at, session, actor)
     end
     if not seq then fail(self,err); return nil, err end
     if ns.JournalStats then pcall(ns.JournalStats.add,seq,kind,fields,at,session,actor) end
+    if ns.NexusProvider then pcall(ns.NexusProvider.add,seq,kind,fields,at,session,actor) end
     return seq
 end
 

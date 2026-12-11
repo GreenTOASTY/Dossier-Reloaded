@@ -1,5 +1,6 @@
 local _,ns=...
--- P6.4 The new Dossier window (standalone interface): overview, recording, AI export, storage.
+-- P6.4 The new Dossier window (standalone interface), since Nexus M1 the Nexus frame: top bar with
+-- workspace tabs, colour orbs and recording state; navigation workspace, HUD, recording, storage, export, options.
 -- Opened by /dossier and the minimap button. The previous window stays reachable through
 -- "Classic view" until the new interface is complete (decision of the owner, 11.12.2026).
 local S={WIDTH=940,HEIGHT=620,NAV=176,pages={},order={}}
@@ -22,29 +23,239 @@ function S.RegisterPage(id,labelKey,build,refresh)
     S.pages[id]={id=id,label=labelKey,build=build,refresh=refresh}
 end
 
+-- Nexus M1: navigation order of the window. Pages registered under other ids are not shown.
+S.NAV_ORDER={"workspace","hud","recording","storage","export","options"}
+
+-- Workspaces (tabs in the top bar). DossierDB.nexus = {workspaces={{id,name?,profile?}}, active, next}.
+-- A workspace without a name shows the localized default name.
+function S.nexus()
+    DossierDB=DossierDB or {}
+    local n=DossierDB.nexus
+    if type(n)~="table" or type(n.workspaces)~="table" or #n.workspaces==0 then
+        n={workspaces={{id=1}},active=1,next=2}
+        DossierDB.nexus=n
+    end
+    return n
+end
+function S.workspaceName(ws,index)
+    if type(ws.name)=="string" and ws.name~="" then return ws.name end
+    return index==1 and T("WS_DEFAULT") or T("WS_NUMBER",index)
+end
+function S.activeWorkspace()
+    local n=S.nexus()
+    for i,ws in ipairs(n.workspaces) do if ws.id==n.active then return ws,i end end
+    n.active=n.workspaces[1].id
+    return n.workspaces[1],1
+end
+S.MAX_WORKSPACES=6
+function S.addWorkspace(name)
+    local n=S.nexus()
+    if #n.workspaces>=S.MAX_WORKSPACES then return nil end
+    local ws={id=n.next,name=name}
+    n.next=n.next+1
+    n.workspaces[#n.workspaces+1]=ws
+    n.active=ws.id
+    return ws
+end
+function S.renameWorkspace(id,name)
+    for _,ws in ipairs(S.nexus().workspaces) do
+        if ws.id==id then
+            name=type(name)=="string" and name:gsub("^%s+",""):gsub("%s+$",""):sub(1,24) or ""
+            ws.name=name~="" and name or nil
+        end
+    end
+end
+function S.removeWorkspace(id)
+    local n=S.nexus()
+    if #n.workspaces<=1 then return false end
+    for i,ws in ipairs(n.workspaces) do
+        if ws.id==id then table.remove(n.workspaces,i); break end
+    end
+    if n.active==id then n.active=n.workspaces[1].id end
+    return true
+end
+function S.selectWorkspace(id)
+    S.nexus().active=id
+    S.RefreshTabs()
+    S.Select("workspace")
+end
+
+local function topTab(parent,label,onClick)
+    local Theme=ns.Theme
+    local tab=CreateFrame("Button",nil,parent)
+    tab:SetHeight(30)
+    local text=Theme.CreateText(tab,"GameFontHighlight","muted")
+    text:SetPoint("CENTER",0,1); text:SetJustifyH("CENTER"); text:SetJustifyV("MIDDLE")
+    local bar=tab:CreateTexture(nil,"ARTWORK")
+    bar:SetTexture("Interface\\Buttons\\WHITE8x8")
+    bar:SetPoint("BOTTOMLEFT",6,0); bar:SetPoint("BOTTOMRIGHT",-6,0); bar:SetHeight(2)
+    bar:SetVertexColor(Theme.Color("accent"))
+    bar:Hide()
+    tab.label=text
+    function tab:SetLabel(v)
+        text:SetText(v or "")
+        local w=text:GetStringWidth() or 60
+        self:SetWidth(math.max(48,math.min(150,w+24)))
+    end
+    function tab:SetSelected(on)
+        self.selected=on and true or false
+        if on then bar:Show() else bar:Hide() end
+        text:SetTextColor(Theme.Color(on and "text" or "muted"))
+    end
+    tab:SetScript("OnEnter",function(self) if not self.selected then text:SetTextColor(Theme.Color("text")) end end)
+    tab:SetScript("OnLeave",function(self) if not self.selected then text:SetTextColor(Theme.Color("muted")) end end)
+    tab:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    tab:SetScript("OnClick",onClick)
+    tab:SetLabel(label)
+    return tab
+end
+
+-- A small round-looking colour swatch (the client has no circles without a texture: a square with
+-- a border is the honest fallback).
+local function orb(parent,tooltip,onClick)
+    local Theme=ns.Theme
+    local b=CreateFrame("Button",nil,parent,Theme.BACKDROP_TEMPLATE)
+    b:SetSize(18,18)
+    Theme.ApplyBackdrop(b,"header","edge")
+    local swatch=b:CreateTexture(nil,"ARTWORK")
+    swatch:SetPoint("TOPLEFT",2,-2); swatch:SetPoint("BOTTOMRIGHT",-2,2)
+    swatch:SetTexture("Interface\\Buttons\\WHITE8x8")
+    b.swatch=swatch
+    function b:SetHex(hex)
+        local N=ns.NexusTheme
+        if N and N.valid(hex) then swatch:SetVertexColor(N.rgb(hex)) end
+        self.hex=hex
+    end
+    b:SetScript("OnClick",onClick)
+    b:SetScript("OnEnter",function(self)
+        Theme.SetBorderColor(self,"accent")
+        if GameTooltip and GameTooltip.SetOwner then
+            GameTooltip:SetOwner(self,"ANCHOR_BOTTOM"); GameTooltip:SetText(tooltip); GameTooltip:Show()
+        end
+    end)
+    b:SetScript("OnLeave",function(self)
+        Theme.SetBorderColor(self,"edge")
+        if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
+    end)
+    return b
+end
+
+local function pickColor(button,setter)
+    local N=ns.NexusTheme
+    N.pick(button.hex,function(hex) button:SetHex(hex) end,function(hex)
+        if hex then setter(hex); S.Rebuild() else N.apply(); S.RefreshHeader() end
+    end)
+end
+
+local function renamePopup(ws,index)
+    if type(StaticPopupDialogs)~="table" or type(StaticPopup_Show)~="function" then return end
+    StaticPopupDialogs.DOSSIER_NEXUS_WORKSPACE={
+        text=T("WS_RENAME"),button1=OKAY or "OK",button2=CANCEL or T("CANCEL"),
+        button3=#S.nexus().workspaces>1 and T("WS_REMOVE") or nil,
+        hasEditBox=true,maxLetters=24,timeout=0,whileDead=true,hideOnEscape=true,preferredIndex=3,
+        OnShow=function(self) local box=self.editBox or self.EditBox; if box then box:SetText(S.workspaceName(ws,index)); box:HighlightText() end end,
+        OnAccept=function(self) local box=self.editBox or self.EditBox; S.renameWorkspace(ws.id,box and box:GetText()); S.RefreshTabs() end,
+        EditBoxOnEnterPressed=function(self) local p=self:GetParent(); S.renameWorkspace(ws.id,self:GetText()); S.RefreshTabs(); p:Hide() end,
+        OnAlt=function() if S.removeWorkspace(ws.id) then S.RefreshTabs(); S.Select(S.active or "workspace") end end,
+    }
+    StaticPopup_Show("DOSSIER_NEXUS_WORKSPACE")
+end
+
 local function header(frame)
     local Theme=ns.Theme
-    local h=Theme.CreateHeader(frame,T("TITLE"),T("SUBTITLE"))
-    local classic=Theme.CreateButton(h,T("CLASSIC"),110,22,"default",function()
-        ui().classic=true
-        frame:Hide()
-        if ns.UI.MainFrame then ns.UI.MainFrame:Show() end
-    end)
-    classic:SetPoint("RIGHT",h.close,"LEFT",-10,0)
-    h.classicButton=classic
-    local lang=Theme.CreateButton(h,"",130,22,"default",function()
-        L().cycle()
-        S.Rebuild()
-    end)
-    lang:SetPoint("RIGHT",classic,"LEFT",-8,0)
-    h.langButton=lang
+    local h=Theme.CreatePanel(frame,"header","border")
+    h:SetPoint("TOPLEFT",0,0); h:SetPoint("TOPRIGHT",0,0); h:SetHeight(Theme.HEADER_HEIGHT)
+    h:EnableMouse(true)
+    h:SetScript("OnMouseDown",function(_,button) if button=="LeftButton" then frame:StartMoving() end end)
+    h:SetScript("OnMouseUp",function() frame:StopMovingOrSizing(); S.SavePosition() end)
+    local logo=h:CreateTexture(nil,"ARTWORK")
+    logo:SetSize(30,30); logo:SetPoint("LEFT",14,0); logo:SetTexture(Theme.LogoPath())
+    local title=Theme.CreateText(h,"GameFontNormalLarge","text")
+    title:SetPoint("LEFT",logo,"RIGHT",10,0); title:SetJustifyV("MIDDLE")
+    title:SetText(string.upper(T("TITLE")))
+    h.title=title
+    h.close=Theme.CreateCloseButton(h,function() frame:Hide() end)
+    h.close:SetPoint("RIGHT",-12,0)
+    h.status=Theme.CreateText(h,"GameFontHighlightSmall","muted")
+    h.status:SetPoint("RIGHT",h.close,"LEFT",-16,0); h.status:SetJustifyH("RIGHT"); h.status:SetJustifyV("MIDDLE")
+    local N=ns.NexusTheme
+    h.accentOrb=orb(h,T("ORB_ACCENT"),function(self) pickColor(self,N.setAccent) end)
+    h.accentOrb:SetPoint("RIGHT",h.status,"LEFT",-16,0)
+    h.mainOrb=orb(h,T("ORB_MAIN"),function(self) pickColor(self,N.setMain) end)
+    h.mainOrb:SetPoint("RIGHT",h.accentOrb,"LEFT",-6,0)
+    h.tabs={}
+    h.add=topTab(h,"+",function() if S.addWorkspace() then S.RefreshTabs(); S.Select("workspace") end end)
     return h
+end
+
+function S.RefreshTabs()
+    local h=S.header
+    if not h then return end
+    local n=S.nexus()
+    local x=14+30+10+(h.title:GetStringWidth() or 80)+28
+    for i,ws in ipairs(n.workspaces) do
+        local tab=h.tabs[i]
+        if not tab then
+            tab=topTab(h,"",function(self,button)
+                local current=S.nexus().workspaces[self.index]
+                if not current then return end
+                if button=="RightButton" then renamePopup(current,self.index) else S.selectWorkspace(current.id) end
+            end)
+            h.tabs[i]=tab
+        end
+        tab.index=i
+        tab:SetLabel(S.workspaceName(ws,i))
+        tab:SetSelected(ws.id==n.active and S.active=="workspace")
+        tab:ClearAllPoints()
+        tab:SetPoint("BOTTOMLEFT",h,"BOTTOMLEFT",x,0)
+        tab:Show()
+        x=x+tab:GetWidth()+2
+    end
+    for i=#n.workspaces+1,#h.tabs do h.tabs[i]:Hide() end
+    h.add:ClearAllPoints()
+    h.add:SetPoint("BOTTOMLEFT",h,"BOTTOMLEFT",x,0)
+    if #n.workspaces>=S.MAX_WORKSPACES then h.add:Hide() else h.add:Show() end
+end
+
+function S.RefreshHeader()
+    local h=S.header
+    if not h then return end
+    local N=ns.NexusTheme
+    if N and N.current then h.mainOrb:SetHex(N.current.main); h.accentOrb:SetHex(N.current.accent) end
+    local J,R=ns.ReloadedJournal,ns.Recording
+    local status=J and J.status or "-"
+    local text
+    if status~="ready" then
+        text=ns.Theme.ColorCode("warning").."● |r"..T("OV_STATUS",tostring(status))
+    elseif R and R.settings().all==false then
+        text=ns.Theme.ColorCode("danger").."● |r"..T("REC_OFF")
+    else
+        text=ns.Theme.ColorCode("accent").."● |r"..T("REC_ACTIVE")
+    end
+    h.status:SetText(text)
+    S.RefreshTabs()
+end
+
+function S.SavePosition()
+    local f=S.frame
+    if not (f and f.GetPoint) then return end
+    local point,_,rel,x,y=f:GetPoint(1)
+    if type(point)=="string" and type(x)=="number" then ui().position={point,rel,x,y} end
+end
+local function restorePosition(frame)
+    local p=ui().position
+    if type(p)=="table" and type(p[1])=="string" and type(p[3])=="number" and type(p[4])=="number" then
+        frame:ClearAllPoints()
+        frame:SetPoint(p[1],UIParent,p[2] or p[1],p[3],p[4])
+    end
 end
 
 local function build()
     local Theme=ns.Theme
+    if ns.NexusTheme then ns.NexusTheme.apply() end
     local frame=Theme.CreateWindow("DossierStandaloneFrame",S.WIDTH,S.HEIGHT)
     S.frame=frame
+    restorePosition(frame)
     S.header=header(frame)
     local nav=Theme.CreatePanel(frame,"header","border")
     nav:SetPoint("TOPLEFT",0,-Theme.HEADER_HEIGHT)
@@ -55,18 +266,25 @@ local function build()
     body:SetPoint("BOTTOMRIGHT",-12,12)
     S.body=body
     S.tabs,S.views={},{}
-    for i,id in ipairs(S.order) do
+    local i=0
+    for _,id in ipairs(S.NAV_ORDER) do
         local page=S.pages[id]
-        local tab=Theme.CreateTab(nav,T(page.label),function() S.Select(id) end)
-        tab:SetPoint("TOPLEFT",0,-10-(i-1)*34)
-        tab:SetPoint("RIGHT",nav,"RIGHT",0,0)
-        S.tabs[id]=tab
+        if page then
+            i=i+1
+            local tab=Theme.CreateTab(nav,T(page.label),function() S.Select(id) end)
+            tab:SetPoint("TOPLEFT",0,-10-(i-1)*34)
+            tab:SetPoint("RIGHT",nav,"RIGHT",0,0)
+            S.tabs[id]=tab
+        end
     end
+    local version=Theme.CreateText(nav,"GameFontDisableSmall","muted")
+    version:SetPoint("BOTTOMLEFT",14,10)
+    version:SetText("v"..tostring(ns.constants and ns.constants.VERSION or ""))
 end
 
 function S.Select(id)
     if not S.frame then build() end
-    local page=S.pages[id] or S.pages[S.order[1]]
+    local page=S.pages[id] or S.pages[S.NAV_ORDER[1]] or S.pages[S.order[1]]
     id=page.id
     S.active=id
     for other,view in pairs(S.views) do if other~=id then view:Hide() end end
@@ -80,23 +298,23 @@ function S.Select(id)
     end
     view:Show()
     if page.refresh then page.refresh(view) end
+    S.RefreshHeader()
 end
 
 function S.Show(id)
     if not S.frame then build() end
-    S.header.langButton:SetLabel(T("LANGUAGE",T("LANG_"..L().choice())))
     S.frame:Show()
-    S.Select(id or S.active or "overview")
+    S.Select(id or S.active or "workspace")
 end
 function S.Hide() if S.frame then S.frame:Hide() end end
 function S.IsShown() return S.frame~=nil and S.frame:IsShown() end
 function S.Toggle()
     if S.IsShown() then S.Hide() else S.Show() end
 end
--- Language change: rebuild the window with the new texts.
+-- Language or colour change: rebuild the window with the new texts and colours.
 function S.Rebuild()
     local active=S.active
-    if S.frame then S.frame:Hide() end
+    if S.frame then S.SavePosition(); S.frame:Hide() end
     S.frame=nil
     S.Show(active)
 end
@@ -105,54 +323,16 @@ end
 function S.Open()
     if S.classic() and ns.UI.MainFrame then ns.UI.MainFrame:Toggle() else S.Toggle() end
 end
+function S.UseClassic()
+    ui().classic=true
+    if S.frame then S.frame:Hide() end
+    if ns.UI.MainFrame then ns.UI.MainFrame:Show() end
+end
 function S.UseNew()
     ui().classic=false
     if ns.UI.MainFrame then ns.UI.MainFrame:Hide() end
     S.Show()
 end
-
--- Overview -------------------------------------------------------------------------------------------
-local function overviewBuild(view)
-    local Theme=ns.Theme
-    local journal=Theme.CreateCard(view,T("OV_JOURNAL"))
-    journal:SetPoint("TOPLEFT"); journal:SetPoint("RIGHT"); journal:SetHeight(110)
-    view.status=Theme.CreateText(journal,"GameFontHighlight","text"); view.status:SetPoint("TOPLEFT",12,-30)
-    view.events=Theme.CreateText(journal,"GameFontHighlightSmall","muted"); view.events:SetPoint("TOPLEFT",view.status,"BOTTOMLEFT",0,-8)
-    view.today=Theme.CreateText(journal,"GameFontHighlightSmall","muted"); view.today:SetPoint("TOPLEFT",view.events,"BOTTOMLEFT",0,-6)
-    local rec=Theme.CreateCard(view,T("OV_RECORDING"))
-    rec:SetPoint("TOPLEFT",journal,"BOTTOMLEFT",0,-12); rec:SetPoint("RIGHT"); rec:SetHeight(90)
-    view.recording=Theme.CreateText(rec,"GameFontHighlight","text"); view.recording:SetPoint("TOPLEFT",12,-30)
-    view.recording:SetPoint("RIGHT",-12,0); view.recording:SetJustifyH("LEFT")
-    local adjust=Theme.CreateButton(rec,T("OV_ADJUST"),180,24,"primary",function() S.Select("recording") end)
-    adjust:SetPoint("BOTTOMLEFT",12,10)
-    local export=Theme.CreateButton(view,T("OV_EXPORT"),180,28,"default",function() S.Select("export") end)
-    export:SetPoint("TOPLEFT",rec,"BOTTOMLEFT",0,-16)
-    local storage=Theme.CreateButton(view,T("OV_STORAGE"),180,28,"default",function() S.Select("storage") end)
-    storage:SetPoint("LEFT",export,"RIGHT",10,0)
-end
-local function overviewRefresh(view)
-    local J,St,R,K=ns.ReloadedJournal,ns.JournalStats,ns.Recording,ns.Catalog
-    local Lx=L()
-    local store=J and J.store
-    view.status:SetText(T("OV_STATUS",tostring(J and J.status or "-")))
-    view.events:SetText(T("OV_EVENTS",Lx.number(store and store.size or 0),Lx.number(store and store.base or 0)))
-    if St then
-        local today=St.day(time())
-        local rows,bytes=St.total(nil,today,today)
-        view.today:SetText(T("OV_TODAY",Lx.number(rows),Lx.bytes(bytes),Lx.duration(St.played(today,today))))
-    end
-    if R and K then
-        local s=R.settings()
-        if s.all==false then view.recording:SetText(T("OV_GLOBAL_OFF")) else
-            local off,total=0,0
-            for kind,t in pairs(K.types) do
-                if not t.essential then total=total+1; if not R.state(kind) then off=off+1 end end
-            end
-            view.recording:SetText(off==0 and T("OV_ALL_ON") or T("OV_SOME_OFF",off,total))
-        end
-    end
-end
-S.RegisterPage("overview","NAV_OVERVIEW",overviewBuild,overviewRefresh)
 
 -- Recording ------------------------------------------------------------------------------------------
 local function recordingModel(view)
