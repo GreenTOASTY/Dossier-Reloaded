@@ -273,7 +273,7 @@ function Runtime:Summary()
     local size,bytes=store and store.size or 0,store and store.bytes or 0
     local events=self.active and size-self.active+1 or 0
     local sessionBytes=self.active and self.sessionBytes and bytes-self.sessionBytes or 0
-    return string.format("Journal: %s | Ereignisse gesamt: %d (ca. %s) | aktuelle Sitzung: %d (ca. %s) | Abschnitte: %d | Fehler: %d | Letzter Fehler: %s | Addon-RAM: %s",
-        self.status,size,mib(bytes),events,mib(sessionBytes),store and #store.data.segments or 0,
+    return string.format("Journal: %s | Ereignisse gesamt: %d (ca. %s in dieser Datei) | aktuelle Sitzung: %d (ca. %s) | archiviert und ausgelagert: %d | Abschnitte: %d | Fehler: %d | Letzter Fehler: %s | Addon-RAM: %s",
+        self.status,size,mib(bytes),events,mib(sessionBytes),store and store.base or 0,store and #store.data.segments or 0,
         self.errors,self.lastError or "-",ram)
 end
