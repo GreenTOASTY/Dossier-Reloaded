@@ -259,6 +259,9 @@ S.BUILTIN={
         {formula={query={source="pvp_match",measure={agg="sum",field="honor"}}}}),
     C("players-met","Häufig getroffene Spieler","Players met most often","list",{query={source="players",group="name",limit=6}}),
     C("players-distinct","Verschiedene Spieler gesehen","Distinct players seen","metric",{formula={query={source="players",measure={agg="distinct",field="guid"}}}}),
+    C("deaths","Eigene Tode","Own deaths","metric",{formula={query={source="life",where={{"state","eq","dead"}}}}}),
+    C("death-timeline","Tode und Wiederbelebungen","Deaths and revivals","timeline",{query={source="life",group="state"}}),
+    C("groupmates","Häufige Gruppenmitglieder","Frequent group members","list",{query={source="groupmates",group="name",limit=6}}),
     C("duel-results","Duellergebnisse","Duel results","table",{query={source="duels",group="result"}}),
     C("duel-opponents","Duelle nach Gegner","Duels by opponent","list",{query={source="duels",group="opponent",limit=6}}),
     -- enhanced.59: more building blocks for the starter workspaces (ANFORDERUNGSKATALOG A02, A03, A09, A11, A22, A24)

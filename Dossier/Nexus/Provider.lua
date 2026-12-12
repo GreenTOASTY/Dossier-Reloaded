@@ -37,6 +37,11 @@ P.sources={
     -- A17.01/A19.02: one record per nameplate sighting of another player, with the last seen details (local only)
     players={types={"combat.presence@1","combat.player@1"},label={"Spielerbegegnungen","Player encounters"},unit="count",
         fields={name={"text"},guid={"text"},faction={"text"},class={"int"},level={"int"},guild={"text"},map={"int"},actor={"int"}}},
+    -- A07.01: own deaths, ghost and revival with place; A21.01: group members joining (local only)
+    life={types={"player.life@1"},label={"Tode und Wiederbelebungen","Deaths and revivals"},unit="count",
+        fields={state={"text"},map={"int"},actor={"int"}}},
+    groupmates={types={"group.member@1"},label={"Gruppenmitglieder","Group members"},unit="count",
+        fields={name={"text"},class={"int"},level={"int"},role={"text"},actor={"int"}}},
     activity={types={},label={"Aktive Spielzeit","Active play time"},unit="seconds",fields={}},
 }
 
@@ -322,6 +327,13 @@ readers["combat.presence@1"]=function(seq,f,at)
     local known=P.state.players[f.guid] or {}
     push("players",{t=at,seq=seq,guid=f.guid,name=known.name,faction=known.faction,class=known.class,
         level=known.level,guild=known.guild,map=f.map})
+end
+readers["player.life@1"]=function(seq,f,at)
+    push("life",{t=at,seq=seq,state=f.state,map=f.map})
+end
+readers["group.member@1"]=function(seq,f,at)
+    if f.state~="joined" then return end
+    push("groupmates",{t=at,seq=seq,name=f.name,class=f.class,level=f.level,role=f.role})
 end
 readers["duel.state@1"]=function(seq,f,at)
     push("duels",{t=at,seq=seq,stage=f.stage,opponent=f.opponent})
