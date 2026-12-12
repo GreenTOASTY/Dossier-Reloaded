@@ -41,3 +41,72 @@ function B.score()
 end
 E.on("UPDATE_BATTLEFIELD_SCORE",B.score)
 E.on("PLAYER_ENTERING_WORLD",function() done=nil end)
+
+-- enhanced.60 (ANFORDERUNGSKATALOG A18, K003): objective states shown at the top of the screen in
+-- battlegrounds and world PvP zones (flags, bases, resources, towers). Read from the widgets the client
+-- already displays (C_UIWidgetManager, older clients GetWorldStateUIInfo); recorded only on change.
+-- Nothing is requested from the server.
+assert(J:RegisterType("pvp.objective@1","dossier.pvp",{"widget:int","kind:int?","text:text?","value:int?","max:int?",
+    "left:int?","right:int?","instance:text?","map:int?"}))
+B.WIDGET_GETTERS={[0]="GetIconAndTextWidgetVisualizationInfo",[1]="GetCaptureBarWidgetVisualizationInfo",
+    [2]="GetStatusBarWidgetVisualizationInfo",[3]="GetDoubleStatusBarWidgetVisualizationInfo",
+    [8]="GetTextWithStateWidgetVisualizationInfo",[14]="GetDoubleStateIconRowVisualizationInfo"}
+B.MAX_WIDGETS=24
+local seen={}
+local function strip(s)
+    s=text(s)
+    if not s then return nil end
+    s=s:gsub("|T.-|t",""):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    s=s:gsub("^%s+",""):gsub("%s+$","")
+    return s~="" and s:sub(1,200) or nil
+end
+local function record(id,kind,info)
+    if type(info)~="table" then return end
+    if info.shownState==0 then return end
+    local f={widget=id,kind=kind,text=strip(info.text or info.tooltip),value=int(info.barValue),max=int(info.barMax),
+        left=int(info.leftBarValue),right=int(info.rightBarValue)}
+    if not (f.text or f.value or f.left or f.right) then return end
+    local key=tostring(f.text).."|"..tostring(f.value).."|"..tostring(f.max).."|"..tostring(f.left).."|"..tostring(f.right)
+    if seen[id]==key then return end
+    seen[id]=key
+    local name,_,_,_,_,_,_,map=read(GetInstanceInfo)
+    f.instance=text(name); f.map=int(map)
+    if J.active and J.inWorld and not J.loggingOut then J:Emit("pvp.objective@1",f,int(read(time))) end
+end
+function B.widget(id,kind)
+    if not id then return end
+    local W=C_UIWidgetManager
+    local getter=W and B.WIDGET_GETTERS[kind] and W[B.WIDGET_GETTERS[kind]]
+    if type(getter)~="function" then return end
+    record(id,kind,(read(getter,id)))
+end
+function B.objectives()
+    local W=C_UIWidgetManager
+    if W and type(W.GetTopCenterWidgetSetID)=="function" and type(W.GetAllWidgetsBySetID)=="function" then
+        local set=int(read(W.GetTopCenterWidgetSetID))
+        local list=set and read(W.GetAllWidgetsBySetID,set)
+        if type(list)=="table" then
+            for i=1,math.min(#list,B.MAX_WIDGETS) do
+                local w=list[i]
+                if type(w)=="table" then B.widget(int(w.widgetID),int(w.widgetType)) end
+            end
+        end
+        return
+    end
+    -- older clients: world state texts
+    if type(GetNumWorldStateUI)=="function" and type(GetWorldStateUIInfo)=="function" then
+        for i=1,math.min(n(read(GetNumWorldStateUI)),B.MAX_WIDGETS) do
+            local _,state,hidden,label=read(GetWorldStateUIInfo,i)
+            if not hidden then record(1000+i,nil,{text=label,barValue=state}) end
+        end
+    end
+end
+E.on("UPDATE_UI_WIDGET",function(info)
+    local W=C_UIWidgetManager
+    if type(info)~="table" or not W or type(W.GetTopCenterWidgetSetID)~="function" then return end
+    if int(info.widgetSetID)~=int(read(W.GetTopCenterWidgetSetID)) then return end
+    B.widget(int(info.widgetID),int(info.widgetType))
+end)
+E.on("UPDATE_ALL_UI_WIDGETS",B.objectives)
+E.on("UPDATE_WORLD_STATES",B.objectives)
+E.on("PLAYER_ENTERING_WORLD",function() for k in pairs(seen) do seen[k]=nil end; B.objectives() end)

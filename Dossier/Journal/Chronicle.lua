@@ -23,6 +23,12 @@ define("world.holiday",{"title:text","kind:text?","event:int?","starts:text?","e
 define("world.explored",{"map:int","areas:ints","overlays:int?"})
 define("pvp.stats",{"trigger:text","hk:int?","dk:int?","rank:int?","sessionHK:int?","sessionHonor:int?",
     "yesterdayHK:int?","yesterdayHonor:int?"})
+-- enhanced.60 (PvP, ANFORDERUNGSKATALOG A17/A18/A38): weekly honor and rank progress of the classic honor
+-- system, and the battleground queue life cycle (queued, invitation, inside, left) with waiting times.
+-- Only what the client reports for the own character; nothing is requested, no queue is joined or left.
+define("pvp.week",{"trigger:text","thisHK:int?","thisHonor:int?","lastHK:int?","lastDK:int?","lastHonor:int?",
+    "lastStanding:int?","rank:int?","progress:int?"})
+define("pvp.queue",{"slot:int","status:text","map:text?","waited:int?","estimate:int?","expires:int?","instance:int?"})
 define("character.equipset",{"set:int","name:text?","equipped:bool?","slots:ints","items:ints"})
 
 local function num(v)
@@ -176,6 +182,43 @@ function H.pvp(trigger)
     end
 end
 
+function H.pvpWeek(trigger)
+    local thk,thonor=read(GetPVPThisWeekStats)
+    local lhk,ldk,lhonor,lstanding=read(GetPVPLastWeekStats)
+    local rank=read(UnitPVPRank,"player")
+    local progress=read(GetPVPRankProgress)
+    progress=type(progress)=="number" and not E.restricted(progress) and progress==progress and math.floor(progress*1000+0.5) or nil
+    local f={trigger=trigger,thisHK=num(thk),thisHonor=num(thonor),lastHK=num(lhk),lastDK=num(ldk),lastHonor=num(lhonor),
+        lastStanding=num(lstanding),rank=num(rank),progress=progress}
+    if (f.thisHK or f.lastHK or f.rank) and changed("pvpweek",{tostring(f.thisHK),tostring(f.thisHonor),tostring(f.lastHK),
+            tostring(f.lastHonor),tostring(f.lastStanding),tostring(f.rank),tostring(f.progress)}) then
+        emit("pvp.week",f)
+    end
+end
+-- One entry per queue slot and status change; "none" after another status means the queue was left
+-- or the battleground ended. Times in seconds.
+H.QUEUES=3
+local queueState={}
+function H.pvpQueue()
+    if type(GetBattlefieldStatus)~="function" then return end
+    local slots=num(read(GetMaxBattlefieldID)) or H.QUEUES
+    for i=1,math.min(slots,6) do
+        local status,map,instance=read(GetBattlefieldStatus,i)
+        status=text(status) or "none"
+        map=text(map)
+        local key=status.."|"..tostring(map)
+        local prev=queueState[i]
+        if prev~=key and not (prev==nil and status=="none") then
+            queueState[i]=key
+            local function sec(fn,div) local v=num(type(fn)=="function" and read(fn,i) or nil); return v and math.floor(v/(div or 1)) or nil end
+            emit("pvp.queue",{slot=i,status=status,map=map,instance=num(instance),
+                waited=status=="queued" and sec(GetBattlefieldTimeWaited,1000) or nil,
+                estimate=status=="queued" and sec(GetBattlefieldEstimatedWaitTime,1000) or nil,
+                expires=status=="confirm" and sec(GetBattlefieldPortExpiration) or nil})
+        end
+    end
+end
+
 function H.equipsets()
     local S=C_EquipmentSet
     if not (S and S.GetEquipmentSetIDs and S.GetEquipmentSetInfo) then return end
@@ -209,17 +252,19 @@ for _,event in ipairs({"ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_A
     E.on(event,function() later("explored",H.explored) end)
 end
 for _,event in ipairs({"PLAYER_PVP_KILLS_CHANGED","HONOR_CURRENCY_UPDATE","PLAYER_PVP_RANK_CHANGED"}) do
-    E.on(event,function() later("pvp",H.pvp) end)
+    E.on(event,function() later("pvp",H.pvp); later("pvpweek",H.pvpWeek) end)
 end
+E.on("UPDATE_BATTLEFIELD_STATUS",function() H.pvpQueue() end)
 for _,event in ipairs({"EQUIPMENT_SETS_CHANGED","EQUIPMENT_SWAP_FINISHED","PLAYER_EQUIPMENT_CHANGED"}) do
     E.on(event,function() later("sets",H.equipsets,2) end)
 end
 local function initial(trigger)
     if not (J.active and J.inWorld) then return end
-    later("pvp",H.pvp); later("sets",H.equipsets,2); later("holidays",H.holidays,3); later("explored",H.explored)
+    later("pvp",H.pvp); later("pvpweek",H.pvpWeek); later("queue",H.pvpQueue); later("sets",H.equipsets,2); later("holidays",H.holidays,3); later("explored",H.explored)
 end
 E.on("DOSSIER_SESSION_STARTED",function()
     for k in pairs(last) do last[k]=nil end
+    for k in pairs(queueState) do queueState[k]=nil end
     initial("session-start")
 end)
 E.on("PLAYER_ENTERING_WORLD",function() initial("enter-world") end)
