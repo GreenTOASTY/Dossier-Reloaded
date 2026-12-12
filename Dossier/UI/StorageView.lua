@@ -11,7 +11,7 @@ local TEXT={
         ST_FILES="Lokale Dateien",ST_MEASURED="Zuletzt mit dem Companion gemessen: %s",
         ST_NO_MEASURE="Noch keine Messung. Nach dem Archivieren im Companion erscheint sie im Spiel.",
         ST_FILE_LINE="%s: %s",ST_FILE_UNKNOWN="unbekannt",ST_RAM="Dossier-Arbeitsspeicher: nicht separat messbar",
-        ST_FILE_SUM="Summe erfasster Dateigrößen",ST_PARTIAL_SUM="Teilsumme erfasster Dateigrößen",
+        ST_FILE_SUM="Summe erfasster Dateigrößen",ST_DISK="Belegter Plattenplatz dieser Dateien (nach Clustern, jede Datei einmal)",ST_PARTIAL_SUM="Teilsumme erfasster Dateigrößen",
         ST_FILE_SIZES="Logische Dateigrößen ohne Dateisystem-Overhead. Archiv, Historie und Exporte sind eigene Dateien; ihre Inhalte überschneiden sich.",
         ST_FILE_saves="Dossier-SavedVariables und .bak",ST_FILE_combat="Combat Log im Spielordner",
         ST_FILE_archiveBytes="Journalarchiv des zuletzt archivierten Kontos",ST_FILE_historyBytes="Dossier_History",
@@ -50,7 +50,7 @@ local TEXT={
         ST_FILES="Local files",ST_MEASURED="Last measured by the Companion: %s",
         ST_NO_MEASURE="No measurement yet. Archive with the Companion to see it in the game.",
         ST_FILE_LINE="%s: %s",ST_FILE_UNKNOWN="unknown",ST_RAM="Dossier memory usage: not measured separately",
-        ST_FILE_SUM="Total measured file sizes",ST_PARTIAL_SUM="Subtotal of measured file sizes",
+        ST_FILE_SUM="Total measured file sizes",ST_DISK="Disk space these files occupy (by cluster, each file once)",ST_PARTIAL_SUM="Subtotal of measured file sizes",
         ST_FILE_SIZES="Logical file sizes exclude filesystem overhead. Archive, history and exports are separate files with overlapping contents.",
         ST_FILE_saves="Dossier SavedVariables and .bak",ST_FILE_combat="Combat Log in the game folder",
         ST_FILE_archiveBytes="Journal archive for the last archived account",ST_FILE_historyBytes="Dossier_History",
@@ -171,6 +171,7 @@ local function build(view)
     view.fileSizes={}
     for _,key in ipairs(STORAGE_FIELDS) do view.fileSizes[key]=line(files) end
     view.fileSum=line(files,"GameFontHighlight")
+    view.disk=line(files)
     view.fileNote=line(files,nil,"muted")
     view.memory=line(files,nil,"muted")
     local growth=card(content,T("ST_GROWTH"),files)
@@ -309,6 +310,10 @@ local function build(view)
             local label=known==#STORAGE_FIELDS and "ST_FILE_SUM" or "ST_PARTIAL_SUM"
             view.fileSum:SetText(T("ST_FILE_LINE",T(label),L.bytes(total)))
         end
+        local disk=measured and measurement.diskBytes
+        local diskValid=type(disk)=="number" and disk>=0 and disk<2^53
+        view.disk:SetShown(diskValid)
+        if diskValid then view.disk:SetText(T("ST_FILE_LINE",T("ST_DISK"),L.bytes(disk))) end
         view.fileNote:SetText(T("ST_FILE_SIZES"))
         view.fileNote:SetShown(measured)
         view.memory:SetText(T("ST_RAM"))
