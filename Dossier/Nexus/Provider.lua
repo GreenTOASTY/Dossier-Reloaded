@@ -22,6 +22,15 @@ P.sources={
         fields={map={"int"},zone={"text"},subzone={"text"},instance={"text"},actor={"int"}}},
     movement={types={"movement.block@1","movement.block@2"},label={"Bewegung","Movement"},unit="count",
         fields={map={"int"},samples={"int"},actor={"int"}}},
+    pvp_week={types={"pvp.week@1"},label={"PvP-Wochenstände","Weekly PvP snapshots"},unit="count",
+        fields={thisHonor={"int"},thisHK={"int"},lastHonor={"int"},lastHK={"int"},lastDK={"int"},lastStanding={"int"},
+            rank={"int"},progress={"int"},actor={"int"}}},
+    pvp_queue={types={"pvp.queue@1"},label={"Schlachtfeld-Warteschlange","Battleground queue"},unit="count",
+        fields={status={"text"},name={"text"},slot={"int"},waited={"int","seconds"},estimate={"int","seconds"},
+            expires={"int","seconds"},actor={"int"}}},
+    pvp_match={types={"pvp.match@1"},label={"Schlachtfeldergebnisse","Battleground results"},unit="count",
+        fields={name={"text"},map={"int"},winner={"int"},seconds={"int","seconds"},honor={"int"},
+            killingBlows={"int"},honorableKills={"int"},deaths={"int"},damage={"int"},healing={"int"},actor={"int"}}},
     activity={types={},label={"Aktive Spielzeit","Active play time"},unit="seconds",fields={}},
 }
 
@@ -274,6 +283,24 @@ local function closeSession(previous)
         end
     end
     s.signals[previous]=nil
+end
+readers["pvp.week@1"]=function(seq,f,at)
+    push("pvp_week",{t=at,seq=seq,thisHonor=f.thisHonor,thisHK=f.thisHK,lastHonor=f.lastHonor,
+        lastHK=f.lastHK,lastDK=f.lastDK,lastStanding=f.lastStanding,rank=f.rank,progress=f.progress})
+end
+readers["pvp.queue@1"]=function(seq,f,at)
+    push("pvp_queue",{t=at,seq=seq,status=f.status,name=f.map,slot=f.slot,waited=f.waited,
+        estimate=f.estimate,expires=f.expires})
+end
+readers["pvp.match@1"]=function(seq,f,at)
+    local rec={t=at,seq=seq,name=f.instance,map=f.map,winner=f.winner,seconds=f.seconds}
+    if f.own and f.own>=1 then
+        for _,field in ipairs({"honor","killingBlows","honorableKills","deaths","damage","healing"}) do
+            local scores=f[field]
+            if type(scores)=="table" then rec[field]=scores[f.own] end
+        end
+    end
+    push("pvp_match",rec)
 end
 readers["player.xp@1"]=function(seq,f,at)
     local s=P.state
