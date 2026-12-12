@@ -69,7 +69,7 @@ local TEXT={
         HUD_OPT_TITLE="HUD-Anzeige · Darstellung",HUD_OPT_W="Breite (px)",HUD_OPT_H="Höhe (px)",HUD_OPT_ALPHA="Deckkraft: %d %%",
         HUD_OPT_LOCK="Fixiert (klickdurchlässig)",HUD_OPT_CLEAR="Transparenter Hintergrund",HUD_OPT_BARE="Nur Wert anzeigen (Mini-HUD)",
         HUD_OPT_INFO="Das Original im Dossier bleibt unverändert. Nur diese Anzeige wird eingestellt.",HUD_OPT_SAVE="Speichern",HUD_OPT_CANCEL="Abbrechen",
-        OPT_LOOK="Erscheinungsbild",OPT_MAIN="Hauptfarbe wählen",OPT_ACCENT="Akzentfarbe wählen",WS_DUP="Duplizieren",WS_COPY="%s · Kopie",WS_DELETE="Workspace löschen?",WS_PACKAGE="Komponenten exportieren",
+        OPT_LOOK="Erscheinungsbild",OPT_MAIN="Hauptfarbe wählen",OPT_ACCENT="Akzentfarbe wählen",WS_DUP="Duplizieren",WS_COPY="%s · Kopie",WS_NEW_STD="Neuer Workspace (Standard)",WS_NEW_STARTER="Vorlage: %s",WS_DELETE="Workspace löschen?",WS_PACKAGE="Komponenten exportieren",
         OPT_LOOK_HINT="Presets setzen Haupt- und Akzentfarbe. Die Kugeln oben rechts öffnen denselben Farbwähler.",
         OPT_VIEW="Sprache und Ansicht",OPT_CLASSIC_HINT="Die alte Ansicht bleibt erreichbar, bis Nexus alles abdeckt.",
         REP_TITLE="Fehler melden oder Vorschlag machen",REP_HINT="Was ist passiert? (optional, kurz)",
@@ -142,7 +142,7 @@ local TEXT={
         HUD_OPT_TITLE="HUD display · Appearance",HUD_OPT_W="Width (px)",HUD_OPT_H="Height (px)",HUD_OPT_ALPHA="Opacity: %d %%",
         HUD_OPT_LOCK="Locked (click-through)",HUD_OPT_CLEAR="Transparent background",HUD_OPT_BARE="Show value only (mini HUD)",
         HUD_OPT_INFO="The original in Dossier stays unchanged. Only this display is configured.",HUD_OPT_SAVE="Save",HUD_OPT_CANCEL="Cancel",
-        OPT_LOOK="Appearance",OPT_MAIN="Choose main colour",OPT_ACCENT="Choose accent colour",WS_DUP="Duplicate",WS_COPY="%s · Copy",WS_DELETE="Delete workspace?",WS_PACKAGE="Export components",
+        OPT_LOOK="Appearance",OPT_MAIN="Choose main colour",OPT_ACCENT="Choose accent colour",WS_DUP="Duplicate",WS_COPY="%s · Copy",WS_NEW_STD="New workspace (standard)",WS_NEW_STARTER="Template: %s",WS_DELETE="Delete workspace?",WS_PACKAGE="Export components",
         OPT_LOOK_HINT="Presets set main and accent colour. The orbs at the top right open the same colour picker.",
         OPT_VIEW="Language and view",OPT_CLASSIC_HINT="The classic view stays available until Nexus covers everything.",
         REP_TITLE="Report a problem or suggest something",REP_HINT="What happened? (optional, short)",
@@ -179,6 +179,7 @@ local FORMAT={
     ratio=function(v) return v and L.number(math.floor(v*1000+0.5)/10).." %" or "–" end,
     ["count/h"]=function(v) return v and L.number(math.floor(v*10+0.5)/10).." /h" or "–" end,
     ["copper/count"]=money,
+    ["xp/count"]=function(v) return v and L.number(math.floor(v+0.5)).." "..T("XP_UNIT") or "–" end,
 }
 local function format(unit,v) return (FORMAT[unit] or FORMAT.count)(v) end
 

@@ -211,10 +211,31 @@ local function header(frame)
     h.status:SetPoint("RIGHT",h.mainOrb,"LEFT",-14,0); h.status:SetJustifyH("RIGHT"); h.status:SetJustifyV("MIDDLE")
     h.tabs={}
     h.workspaceMenu=false
-    h.add=topTab(h,"+",function() if S.addWorkspace() then S.RefreshTabs(); S.Select("workspace") end end)
+    -- M8: "+" offers an empty standard workspace or a starter for an archetype
+    h.add=topTab(h,"+",function(self) S.OpenNewWorkspaceMenu(self) end)
     return h
 end
 
+function S.NewWorkspace(starter)
+    local Spec=ns.NexusSpec
+    local ws=S.addWorkspace()
+    if not ws then return nil end
+    if starter and Spec and Spec.applyStarter then
+        Spec.applyStarter(ws,starter,ns.Locale.lang and ns.Locale.lang() or "de")
+    end
+    S.RefreshTabs(); S.Select("workspace")
+    return ws
+end
+function S.OpenNewWorkspaceMenu(anchor)
+    local Spec=ns.NexusSpec
+    local full=#S.nexus().workspaces>=S.MAX_WORKSPACES
+    local entries={{T("WS_NEW_STD"),function() S.NewWorkspace(nil) end,not full}}
+    local lang=ns.Locale.lang and ns.Locale.lang() or "de"
+    for _,st in ipairs(Spec and Spec.STARTERS or {}) do
+        entries[#entries+1]={T("WS_NEW_STARTER",lang=="en" and st.en or st.de),function() S.NewWorkspace(st.id) end,not full}
+    end
+    return S.BoardPopup(anchor or S.header.add,entries)
+end
 function S.RefreshTabs()
     local h=S.header
     if not h then return end

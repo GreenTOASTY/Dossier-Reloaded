@@ -20,7 +20,7 @@ S.VIEWS={metric=true,list=true,bar=true,line=true,table=true,timeline=true}
 -- M5: card kind of a view (UI/NexusPages.lua builds one frame type per kind)
 S.CARD_KINDS={metric="metric",list="rows",bar="bars",line="line",table="table",timeline="timeline"}
 function S.cardKind(def) return def and S.CARD_KINDS[def.view] or "metric" end
-S.UNITS={count=true,number=true,ratio=true,copper=true,["copper/h"]=true,["copper/count"]=true,xp=true,["xp/h"]=true,seconds=true,["count/h"]=true}
+S.UNITS={count=true,number=true,ratio=true,copper=true,["copper/h"]=true,["copper/count"]=true,xp=true,["xp/count"]=true,["xp/h"]=true,seconds=true,["count/h"]=true}
 S.LABELS={cause=true}
 local KEYS={dossier=true,id=true,title=true,view=true,formula=true,defs=true,query=true,unit=true,
     caption=true,range=true,labels=true,description=true,style=true}
@@ -233,7 +233,53 @@ S.BUILTIN={
     C("kill-timeline","Kill-Zeitleiste","Kill timeline","timeline",{query={source="kills",group="name"}}),
     C("gold-timeline","Gold-Zeitleiste","Gold timeline","timeline",{query={source="money",group="cause",measure={agg="sum",field="amount"}},labels="cause"}),
     C("zone-timeline","Gebiets-Zeitleiste","Zone timeline","timeline",{query={source="zones",group="zone"}}),
+    -- enhanced.59: more building blocks for the starter workspaces (ANFORDERUNGSKATALOG A02, A03, A09, A11, A22, A24)
+    C("mob-kinds","Gegnerarten","Enemy types","metric",{formula={query={source="kills",measure={agg="distinct",field="name"}}}}),
+    C("zones-visited","Besuchte Gebiete","Zones visited","metric",{formula={query={source="zones",measure={agg="distinct",field="zone"}}}}),
+    C("subzones-visited","Besuchte Orte","Places visited","metric",{formula={query={source="zones",measure={agg="distinct",field="subzone"}}}}),
+    C("xp-per-kill","Erfahrung je Kill","Experience per kill","metric",{formula={op="div",args={sum("xp","amount"),{query={source="kills"}}}}}),
+    C("income-per-hour","Einnahmen/h","Income/h","metric",{formula={op="per_hour",args={sum("money","income")}},caption="per-active"}),
+    C("expense-per-hour","Ausgaben/h","Expenses/h","metric",{formula={op="per_hour",args={sum("money","expense")}},caption="per-active"}),
+    C("loot-gold","Beutegold","Loot gold","metric",{formula={query={source="money",where={{"cause","in",{"loot","loot-model"}}},measure={agg="sum",field="income"}}}}),
+    C("vendor-gold","Händlererlös","Vendor income","metric",{formula={query={source="money",where={{"cause","eq","merchant"}},measure={agg="sum",field="income"}}}}),
+    C("auction-net","Auktionshaus netto","Auction house net","metric",{formula={query={source="money",where={{"cause","eq","auction"}},measure={agg="sum",field="amount"}}}}),
+    C("travel-cost","Reisekosten","Travel costs","metric",{formula={query={source="money",where={{"cause","eq","taxi"}},measure={agg="sum",field="expense"}}}}),
+    C("income-by-cause","Einnahmen nach Anlass","Income by cause","list",{query={source="money",group="cause",measure={agg="sum",field="income"},limit=6},labels="cause"}),
+    C("expense-by-cause","Ausgaben nach Anlass","Expenses by cause","list",{query={source="money",group="cause",measure={agg="sum",field="expense"},limit=6},labels="cause"}),
+    C("xp-by-level","Erfahrung je Stufe","Experience per level","table",{query={source="xp",group="level",measure={agg="sum",field="amount"},sort="key",limit=60}}),
+    C("place-table","Orte-Tabelle","Place table","table",{query={source="zones",group="subzone",limit=12}}),
+    C("play-by-day","Spielzeit je Tag","Play time per day","bar",{query={source="activity",group="day",sort="key",limit=14}}),
+    C("play-by-weekday","Spielzeit je Wochentag","Play time per weekday","bar",{query={source="activity",group="weekday",limit=7}}),
+    C("kills-by-weekday","Kills je Wochentag","Kills per weekday","bar",{query={source="kills",group="weekday",limit=7}}),
+    C("gold-by-weekday","Gold je Wochentag","Gold per weekday","bar",{query={source="money",group="weekday",measure={agg="sum",field="amount"},limit=7}}),
 }
+-- Starter workspaces (M8, owner 12.12.2026: farmer, trader, PvE, traveller, collector). Each is a name,
+-- a range and a list of library ids; places come from NexusLayout (auto placement).
+S.STARTERS={
+    {id="farmer",de="Farmer",en="Farmer",range="session",items={"gold-per-hour","kills-per-hour","loot-gold","gold-per-kill","gold-trend","top-mobs","kill-timeline","mob-kinds"}},
+    {id="trader",de="Händler",en="Trader",range="week",items={"net-gold","income","expense","auction-net","vendor-gold","income-by-cause","expense-by-cause","gold-by-day","gold-timeline"}},
+    {id="pve",de="PvE und Leveln",en="PvE and levelling",range="session",items={"kills","xp-per-hour","xp-per-kill","kills-per-hour","xp-trend","mob-table","kills-by-hour","xp-by-level"}},
+    {id="traveller",de="Reisender",en="Traveller",range="all",items={"zones-visited","subzones-visited","zone-changes","travel-cost","active-time","zone-table","place-table","zone-timeline"}},
+    {id="collector",de="Sammler",en="Collector",range="all",items={"mob-kinds","zones-visited","subzones-visited","loot-gold","expense","mob-table","zone-table","play-by-day"}},
+}
+function S.starter(id)
+    for _,s in ipairs(S.STARTERS) do if s.id==id then return s end end
+end
+-- Fills a (new) workspace from a starter; returns true or nil. Unknown library ids are skipped.
+function S.applyStarter(ws,id,lang)
+    local st=S.starter(id)
+    if not st or type(ws)~="table" then return nil end
+    ws.items={}
+    for _,ref in ipairs(st.items) do
+        local def=S.get(ref)
+        if def and def.builtin and #ws.items<S.MAX_ITEMS then ws.items[#ws.items+1]={ref=ref} end
+    end
+    ws.range=st.range
+    ws.starter=st.id
+    ws.name=ws.name or (lang=="en" and st.en or st.de)
+    if ns.NexusLayout then ws.grid=ns.NexusLayout.GRID end
+    return true
+end
 S.DEFAULT_ITEMS={"kills","net-gold","gold-per-hour","xp-per-hour","active-time","income","top-mobs","gold-by-cause"}
 local builtinById={}
 for _,d in ipairs(S.BUILTIN) do builtinById[d.id]=d end
@@ -405,14 +451,15 @@ function S.describe(lang)
         or "Answer with exactly ONE JSON object (component or package), no prose, no comments, no null. The user pastes it in Dossier under Workspace → Library → Import.")
     add("")
     add("## Component")
-    add('{"dossier":"component/1","id":"<a-z0-9-_, max 40>","title":"<max 40, no pipe character>","view":"metric|list|bar",')
+    add('{"dossier":"component/1","id":"<a-z0-9-_, max 40>","title":"<max 40, no pipe character>","view":"metric|list|bar|line|table|timeline",')
     add(' "formula":FORMULA (metric only), "defs":{"name":FORMULA} (optional, metric only),')
-    add(' "query":QUERY with "group" (list/bar only), "unit":UNIT (optional), "labels":"cause" (optional, list/bar of money by cause),')
+    add(' "query":QUERY with "group" (list/bar/line/table; timeline: group optional, names each event), "unit":UNIT (optional), "labels":"cause" (optional, money by cause),')
+    add(' line = values over time (group hour/day, sort key); table = key, value, count, share; timeline = each single record on a time axis (newest 60).')
     add(' "range":RANGE (optional, fixed period; otherwise the workspace period), "caption":"<max 200>", "description":"<max 200>", "style":{"accent":"#rrggbb"}}')
     add("## component/2")
     add('Same fields as component/1, plus optional "shape": "rect", "round", "diamond", "triangle", "none".')
     add('Optional "scope": "character" or "all". If absent the instance uses the workspace character filter.')
-    add('Optional "parts": title, meta, value (metric), chart (list/bar), axis (bar), caption, menu; each uses RECT.')
+    add('Optional "parts": title, meta, value (metric), chart (list/bar/line/table/timeline), axis (bar/line/timeline), caption, menu; each uses RECT.')
     add('RECT = {"x":0,"y":0,"w":1000,"h":1000,"align":"LEFT/CENTER/RIGHT","hide":false}.')
     add('Coordinates are per mille of the block; origin top left. x/y/w/h are required. Omitted built-in parts use the default layout.')
     add('parts.labels: up to '..ns.NexusParts.MAX_LABELS..' RECTs with "text" (max '..ns.NexusParts.MAX_LABEL_TEXT..' bytes) and optional "color":"#rrggbb".')
