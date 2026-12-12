@@ -38,6 +38,24 @@ local function store()
     return J and J.store
 end
 
+-- M11: rows 1..base left the game file; Dossier_History (Nexus/History.lua) may still hold them. The
+-- readers get a view whose Get answers those rows from the history and every other row from the store.
+local function rows(st)
+    local H=ns.NexusHistory
+    local covered=st.base>0 and H and H.through(st.data.stream) or 0
+    if covered<=0 then return st,0 end
+    local view=setmetatable({},{__index=st})
+    function view:Get(seq)
+        if type(seq)=="number" and seq<=st.base and seq<=covered then
+            local row=H.Get(seq)
+            if row then return row end
+        end
+        return st:Get(seq)
+    end
+    return view,math.min(covered,st.base)
+end
+P.rows=rows
+
 -- evidence: the session recorded loot money messages; signals: loot windows and kills per session
 local function evidence(session)
     if session then P.state.evidence[session]=true end
@@ -319,20 +337,26 @@ function P.ensure()
     if s.building then return false end
     s.building=true
     local started=type(debugprofilestop)=="function" and debugprofilestop() or nil
-    if s.upto<st.base then s.upto=st.base; s.archived=st.base>0 end
+    local src,covered=rows(st)
+    s.view=src
+    if s.upto<st.base and s.upto>=covered then s.upto=st.base end
+    s.archived=st.base>covered or nil
     local timer=C_Timer and C_Timer.After
     local function step()
         local cur=store()
         if cur~=st or P.state~=s then return end
         local stop=math.min(st.size,s.upto+P.BATCH)
         for seq=s.upto+1,stop do
-            local row=st:Get(seq)
-            if row then index(seq,row.type,row.fields,row.observedAt,row.session,st,row.actor) else s.upto=seq end
+            -- after the history the indexing continues behind the base
+            if seq>covered and seq<=st.base then s.upto=st.base; break end
+            local row=src:Get(seq)
+            if row then index(seq,row.type,row.fields,row.observedAt,row.session,src,row.actor) else s.upto=seq end
         end
         if s.upto<st.size then
             if timer then timer(0,step) else step() end
         else
             s.building=false; s.ready=true
+            if covered>0 and ns.NexusHistory then ns.NexusHistory.forget() end
             if started then P.buildMs=math.floor(debugprofilestop()-started) end
             if ns.Diag then ns.Diag.info("provider","index ready upto=%d kills=%d money=%d ms=%s",s.upto,
                 #s.records.kills,#s.records.money,tostring(P.buildMs)) end
@@ -356,8 +380,7 @@ function P.coverage(id,from,to)
     for _,kind in ipairs(src.types) do
         if not R or R.enabled(kind) then off=false end
     end
-    local st=store()
-    local archived=(st and st.base or 0)>0 or s.archived
+    local archived=s.archived
     if s.first and from and from<s.first and archived then
         out.status=(to and to<s.first) and "archived" or "partial"
     elseif #s.records[id]==0 and id~="activity" then
@@ -390,7 +413,7 @@ end
 -- Movement samples of one block row as map points {t,x,y} (map coordinates 0..1), decoded on demand.
 function P.points(rec,out)
     out=out or {}
-    local st=store()
+    local st=P.state.view or store()
     local row=st and st:Get(rec.seq)
     local data=row and row.fields and row.fields.data
     if type(data)~="string" then return out end
