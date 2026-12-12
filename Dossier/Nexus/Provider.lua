@@ -408,7 +408,9 @@ function P.coverage(id,from,to)
         if not R or R.enabled(kind) then off=false end
     end
     local archived=s.archived
+    out.recordingOff=off or nil
     if s.first and from and from<s.first and archived then
+        out.historyMissing=true
         out.status=(to and to<s.first) and "archived" or "partial"
     elseif #s.records[id]==0 and id~="activity" then
         out.status=off and "off" or "empty"

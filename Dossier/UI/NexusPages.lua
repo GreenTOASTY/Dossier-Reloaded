@@ -15,7 +15,10 @@ local TEXT={
         SCOPE_CHAR="Dieser Charakter",SCOPE_ALL="Alle Charaktere",
         K_KILLS="Kills",K_NET="Netto-Gold",K_GOLD_H="Gold pro Stunde",K_XP_H="Erfahrung pro Stunde",K_ACTIVE="Aktive Spielzeit",
         K_INCOME="Einnahmen",K_TOP_MOBS="Häufigste Gegner",K_MONEY_BY="Gold nach Anlass",
-        C_INDEXING="Daten werden aufgebaut …",C_PARTIAL="Unvollständig: ältere Daten sind archiviert",
+        C_INDEXING="Daten werden aufgebaut …",
+        HISTORY_TITLE="Historische Daten fehlen in dieser Ansicht",
+        HISTORY_TOOLTIP="Das Ergebnis kann unvollständig sein, weil frühere Daten im Archiv liegen. Aktiviere bzw. lade Dossier_History, damit Nexus sie verwenden kann.",
+        HISTORY_SHOW="Historienhinweise anzeigen",HISTORY_HIDE="Historienhinweise ausblenden",
         C_PARTIAL_OFF="Unvollständig: teilweise nicht aufgezeichnet",C_ARCHIVED="Zeitraum liegt im Archiv",
         C_OFF="Wird nicht aufgezeichnet",C_NODATA="Noch keine Daten",C_PER_ACTIVE="je aktiver Stunde",
         C_ACTIVE="Pausen über 5 min zählen nicht",C_EMPTY_LIST="Noch keine Einträge.",XP_UNIT="EP",
@@ -88,7 +91,10 @@ local TEXT={
         SCOPE_CHAR="This character",SCOPE_ALL="All characters",
         K_KILLS="Kills",K_NET="Net gold",K_GOLD_H="Gold per hour",K_XP_H="Experience per hour",K_ACTIVE="Active play time",
         K_INCOME="Income",K_TOP_MOBS="Most killed",K_MONEY_BY="Gold by cause",
-        C_INDEXING="Building data …",C_PARTIAL="Incomplete: older data is archived",
+        C_INDEXING="Building data …",
+        HISTORY_TITLE="Historical data is unavailable in this view",
+        HISTORY_TOOLTIP="The result may be incomplete because older data is archived. Enable or load Dossier_History to use it in Nexus.",
+        HISTORY_SHOW="Show history notices",HISTORY_HIDE="Hide history notices",
         C_PARTIAL_OFF="Incomplete: partly not recorded",C_ARCHIVED="Period lies in the archive",
         C_OFF="Not recorded",C_NODATA="No data yet",C_PER_ACTIVE="per active hour",
         C_ACTIVE="Breaks over 5 min do not count",C_EMPTY_LIST="No entries yet.",XP_UNIT="XP",
@@ -185,7 +191,7 @@ local function format(unit,v) return (FORMAT[unit] or FORMAT.count)(v) end
 
 local COVERAGE={indexing="C_INDEXING",archived="C_ARCHIVED",off="C_OFF",["no-data"]="C_NODATA",empty="C_NODATA"}
 local function caption(status,default)
-    if status=="partial" then return T("C_PARTIAL") end
+    if status=="partial" then return T("C_PARTIAL_OFF") end
     return COVERAGE[status] and T(COVERAGE[status]) or default or ""
 end
 
@@ -256,22 +262,28 @@ function S.evaluateItem(item,ws,definition)
     local scopeId=item.scope or def.scope or ws.scope
     local scope=S.filterScope(ws,item)
     if scopeId=="character" and J and J.actor then scope=scope or {}; scope.actor=J.actor end
-    local values={}
+    local values,historyMissing={}
     for i,part in ipairs(def.parts and def.parts.values or {}) do
         local r=Q.evaluate(part.formula,def.defs,range,scope)
+        historyMissing=historyMissing or r.historyMissing
         values[i]={value=r.value,unit=part.unit or r.unit,status=r.status}
     end
     if def.view=="metric" then
         local r=Q.evaluate(def.formula,def.defs,range,scope)
-        return {def=def,kind="metric",values=values,value=r.value,unit=def.unit or r.unit,status=r.status}
+        return {def=def,kind="metric",values=values,value=r.value,unit=def.unit or r.unit,status=r.status,
+            historyMissing=historyMissing or r.historyMissing,primaryHistoryMissing=r.historyMissing,recordingOff=r.recordingOff}
     end
     if def.view=="timeline" then
         local e=Q.events(def.query,range,scope,TL_MAX)
         return {def=def,kind="events",values=values,events=e.events or {},from=e.from,to=e.to,unit=def.unit or e.unit,
-            status=e.coverage and e.coverage.status or (e.error and "error") or "ok"}
+            status=e.coverage and e.coverage.status or (e.error and "error") or "ok",
+            historyMissing=historyMissing or (e.coverage and e.coverage.historyMissing),
+            primaryHistoryMissing=e.coverage and e.coverage.historyMissing,recordingOff=e.coverage and e.coverage.recordingOff}
     end
     local r=Q.run(def.query,range,scope)
-    return {def=def,kind="rows",values=values,rows=r.rows or {},unit=def.unit or r.unit,status=r.coverage and r.coverage.status or r.status}
+    return {def=def,kind="rows",values=values,rows=r.rows or {},unit=def.unit or r.unit,status=r.coverage and r.coverage.status or r.status,
+        historyMissing=historyMissing or (r.coverage and r.coverage.historyMissing),
+        primaryHistoryMissing=r.coverage and r.coverage.historyMissing,recordingOff=r.coverage and r.coverage.recordingOff}
 end
 
 local ROWS,BARS=6,24
@@ -310,6 +322,24 @@ local function newCard(content,kind)
     card.menu:SetScript("OnClick",function() if S.OpenItemMenu then S.OpenItemMenu(card) end end)
     card.menu:SetScript("OnEnter",function(self) self.glyph:SetColor("text") end)
     card.menu:SetScript("OnLeave",function(self) self.glyph:SetColor("muted") end)
+    card.historyNotice=CreateFrame("Frame",nil,card)
+    card.historyNotice:SetSize(14,16); card.historyNotice:SetPoint("TOPRIGHT",-27,-6)
+    card.historyNotice:EnableMouse(true)
+    local notice=C.text(card.historyNotice,"meta","muted")
+    notice:SetPoint("CENTER"); notice:SetText("!")
+    card.historyNotice:SetScript("OnEnter",function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self,"ANCHOR_TOP")
+        GameTooltip:SetText(T("HISTORY_TITLE"))
+        GameTooltip:AddLine(T("HISTORY_TOOLTIP"),0.8,0.8,0.8,true)
+        GameTooltip:Show()
+    end)
+    local function hideTooltip(self)
+        if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end
+    card.historyNotice:SetScript("OnLeave",hideTooltip)
+    card.historyNotice:SetScript("OnHide",hideTooltip)
+    card.historyNotice:Hide()
     if kind=="metric" then
         card.box.value=box(card)
         card.value=boxText(card,card.box.value,"value","accent")
@@ -658,6 +688,15 @@ end
 local SELECT_SKIP={day=true,hour=true,weekday=true,session=true}
 local function fillCard(card,ws)
     local r=S.evaluateItem(card.item,ws,rawget(card,"def"))
+    local ui=DossierDB and DossierDB.ui
+    if r.historyMissing and not card.item.hideHistoryNotice and not (ui and ui.hideHistoryNotice) then
+        card.historyNotice:Show()
+    else
+        card.historyNotice:Hide()
+    end
+    if r.primaryHistoryMissing and (r.status=="archived" or r.status=="partial") then
+        r.status=r.recordingOff and "partial" or "ok"
+    end
     if r.missing then
         if card.kind=="metric" then card.value:SetText("–")
         elseif card.kind=="rows" then
@@ -2324,13 +2363,22 @@ local function optionsBuild(view)
     hint:SetPoint("TOPLEFT",12,-100); hint:SetPoint("RIGHT",-12,0)
     hint:SetText(T("OPT_LOOK_HINT"))
     local lv=Theme.CreateCard(view,T("OPT_VIEW"))
-    lv:SetPoint("TOPLEFT",look,"BOTTOMLEFT",0,-12); lv:SetPoint("RIGHT"); lv:SetHeight(100)
+    lv:SetPoint("TOPLEFT",look,"BOTTOMLEFT",0,-12); lv:SetPoint("RIGHT"); lv:SetHeight(128)
     view.lang=Theme.CreateButton(lv,"",180,24,"default",function() L.cycle(); S.Rebuild() end)
     view.lang:SetPoint("TOPLEFT",12,-30)
     view.classic=Theme.CreateButton(lv,T("CLASSIC"),180,24,"default",function() S.UseClassic() end)
     view.classic:SetPoint("LEFT",view.lang,"RIGHT",8,0)
+    view.history=Theme.CreateButton(lv,"",195,24,"default",function()
+        ns.NexusTheme.settings()
+        DossierDB.ui.hideHistoryNotice=not DossierDB.ui.hideHistoryNotice or nil
+        local board=S.views and S.views.workspace
+        if board and board.content then S.RefreshBoard() end
+        S.RefreshHUD()
+        view.history:SetLabel(T(DossierDB.ui.hideHistoryNotice and "HISTORY_SHOW" or "HISTORY_HIDE"))
+    end)
+    view.history:SetPoint("TOPLEFT",12,-61)
     local ch=Theme.CreateText(lv,"GameFontHighlightSmall","muted")
-    ch:SetPoint("TOPLEFT",12,-64); ch:SetPoint("RIGHT",-12,0)
+    ch:SetPoint("TOPLEFT",12,-94); ch:SetPoint("RIGHT",-12,0)
     ch:SetText(T("OPT_CLASSIC_HINT"))
     -- error report (owner's wish 11.12.2026: one or two clicks, evidence included)
     local rep=Theme.CreateCard(view,T("REP_TITLE"))
@@ -2370,6 +2418,7 @@ end
 local function optionsRefresh(view)
     local N=ns.NexusTheme
     local t=N.settings()
+    view.history:SetLabel(T(DossierDB.ui.hideHistoryNotice and "HISTORY_SHOW" or "HISTORY_HIDE"))
     for _,b in ipairs(view.presets) do b:SetActive(b.id==t.preset and t.accent==t.preset and t.main==nil) end
     view.lang:SetLabel(T("LANGUAGE",T("LANG_"..L.choice())))
     if ns.Diag then

@@ -360,18 +360,26 @@ function Q.evaluate(node,defs,range,scope)
     local unit,err=Q.check(node,defs)
     if not unit then return {error=err} end
     local worst="ok"
-    local function note(s) if (RANK[s] or 0)>(RANK[worst] or 0) then worst=s end end
+    local historyMissing,recordingOff
+    local function note(coverage)
+        if not coverage then return end
+        local s=coverage.status
+        if (RANK[s] or 0)>(RANK[worst] or 0) then worst=s end
+        historyMissing=historyMissing or coverage.historyMissing
+        recordingOff=recordingOff or coverage.recordingOff
+    end
     local function eval(n)
         if n.const~=nil then return n.const end
         if n.query then
             local r=Q.run(n.query,range,scope)
-            note(r.coverage and r.coverage.status or "ok")
+            note(r.coverage)
             return r.value
         end
         if n.ref then return eval(defs[n.ref]) end
         local a=eval(n.args[1])
         if n.op=="per_hour" then
             local from,to=Q.resolveRange(nil,range)
+            note(P.coverage("activity",from,to))
             local seconds=P.activeSeconds(from,to,type(scope)=="table" and scope.actor or nil)
             if a==nil or seconds<=0 then return nil end
             return a*3600/seconds
@@ -392,5 +400,5 @@ function Q.evaluate(node,defs,range,scope)
     if value~=nil and (value~=value or value==math.huge or value==-math.huge) then value=nil end
     local status=worst
     if value==nil and status=="ok" then status="no-data" end
-    return {value=value,unit=unit,status=status}
+    return {value=value,unit=unit,status=status,historyMissing=historyMissing,recordingOff=recordingOff}
 end

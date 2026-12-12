@@ -9,7 +9,7 @@ local Loc=ns.Locale
 local function T(key,...) return Loc.get(key,...) end
 
 local TEXT={
-    de={PARTS_EDIT="Inhalt gestalten",PARTS_DONE="Fertig",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elemente",PARTS_SHAPE="Form",
+    de={PARTS_HISTORY_SHOW="Historienhinweis anzeigen",PARTS_HISTORY_HIDE="Historienhinweis ausblenden",PARTS_EDIT="Inhalt gestalten",PARTS_DONE="Fertig",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elemente",PARTS_SHAPE="Form",
         PARTS_SHOW="Einblenden: %s",PARTS_RESET="Standardanordnung",PARTS_HIDE="Ausblenden",PARTS_DELETE="Löschen",PARTS_RENAME="Text ändern",
         PARTS_LEFT="Links ausrichten",PARTS_CENTER="Mittig ausrichten",PARTS_RIGHT="Rechts ausrichten",PARTS_ASK="Text für dieses Element",
         PART_title="Titel",PART_meta="Zeitraum und Art",PART_value="Kennzahl",PART_chart="Diagramm",PART_caption="Beschriftung",PART_axis="Diagrammachsen",PART_EXTRA="Kennzahl %d",PARTS_ARROW="+ Pfeil",ARROW_right="Nach rechts",ARROW_left="Nach links",ARROW_up="Nach oben",ARROW_down="Nach unten",
@@ -34,7 +34,7 @@ local TEXT={
         E_PAGES="Seitenliste fehlt oder ist zu lang",E_PAGE="Ungültige Seite",E_ITEMS="Ungültige Komponentenliste",
         E_REF="Komponente unbekannt",E_NOTES="Ungültige Anmerkungsliste",E_NOTE="Ungültige Anmerkung",E_COMPONENTS="Ungültige Definitionsliste",
         E_COMPONENT="Ungültige Definition"},
-    en={PARTS_EDIT="Design content",PARTS_DONE="Done",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elements",PARTS_SHAPE="Shape",
+    en={PARTS_HISTORY_SHOW="Show history notice",PARTS_HISTORY_HIDE="Hide history notice",PARTS_EDIT="Design content",PARTS_DONE="Done",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elements",PARTS_SHAPE="Shape",
         PARTS_SHOW="Show: %s",PARTS_RESET="Default arrangement",PARTS_HIDE="Hide",PARTS_DELETE="Delete",PARTS_RENAME="Change text",
         PARTS_LEFT="Align left",PARTS_CENTER="Align centre",PARTS_RIGHT="Align right",PARTS_ASK="Text for this element",
         PART_title="Title",PART_meta="Period and kind",PART_value="Value",PART_chart="Chart",PART_caption="Caption",PART_axis="Chart axes",PART_EXTRA="Value %d",PARTS_ARROW="+ Arrow",ARROW_right="Right",ARROW_left="Left",ARROW_up="Up",ARROW_down="Down",
@@ -1015,6 +1015,10 @@ function S.OpenPartElements(card,anchor)
         local name=v and T("PART_EXTRA",v) or T("PART_"..id)
         entries[#entries+1]={T("PARTS_SHOW",name),function() P().setHidden(item,card.kind,w,h,id,false,def); changed(card) end}
     end
+    entries[#entries+1]={T(item.hideHistoryNotice and "PARTS_HISTORY_SHOW" or "PARTS_HISTORY_HIDE"),function()
+        item.hideHistoryNotice=not item.hideHistoryNotice or nil
+        changed(card)
+    end}
     entries[#entries+1]={T("PARTS_RESET"),function() P().reset(item); changed(card) end}
     return popup(anchor or card,entries)
 end

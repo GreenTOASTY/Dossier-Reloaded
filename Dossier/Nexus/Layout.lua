@@ -376,7 +376,7 @@ end
 -- Workspace export and import (workspace/1) ---------------------------------------------------------
 -- Definitions only: pages, layout modes, places, instance settings, annotations and the player's own
 -- components the workspace uses. Never recorded data.
-local ITEM_KEYS={ref=true,title=true,range=true,scope=true,pos=true,free=true,parts=true,shape=true,where=true}
+local ITEM_KEYS={ref=true,title=true,range=true,scope=true,pos=true,free=true,parts=true,shape=true,where=true,hideHistoryNotice=true}
 function L.export(ws,name)
     local Spec=ns.NexusSpec
     L.pages(ws)
@@ -454,6 +454,7 @@ function L.validate(t)
                             clean.free=freeRect(it.free)
                             if it.parts~=nil then clean.parts=ns.NexusParts.validate(it.parts) end
                             clean.shape=ns.NexusParts.validShape(it.shape)
+                            clean.hideHistoryNotice=it.hideHistoryNotice==true or nil
                             if it.where~=nil then
                                 local def=knownDefs[it.ref] or Spec.get(it.ref)
                                 clean.where=Spec.checkWhere(def,it.where)
