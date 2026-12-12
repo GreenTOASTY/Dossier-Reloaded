@@ -200,10 +200,6 @@ local function OnEvent(_, event, arg1)
 
         InitializeCommands()
         WarnIfOldAddonLoaded()
-        if ns.UI and ns.UI.Standalone and ns.UI.Standalone.RefreshHUD then
-            ns.UI.Standalone.RefreshHUD()
-        end
-
         return
     end
 
@@ -331,6 +327,10 @@ RegisterEventIfAvailable("UPDATE_INSTANCE_INFO")
 eventFrame:SetScript("OnEvent", function(frame, event, ...)
     OnEvent(frame, event, ...)
     if ns.ReloadedJournal then ns.ReloadedJournal:Dispatch(event, ...) end
+    -- Start recording before optional HUD initialization, which can fail independently.
+    if event == "PLAYER_LOGIN" and ns.UI and ns.UI.Standalone and ns.UI.Standalone.RefreshHUD then
+        ns.UI.Standalone.RefreshHUD()
+    end
 end)
 
 function ns:IsBankOpen()

@@ -1968,7 +1968,7 @@ local function positionProjection(card,entry)
     S.AdaptCard(card,w,h)
 end
 local function refreshHUDView()
-    local view=S.views.hud
+    local view=S.views and S.views.hud
     if view and S.active=="hud" then S.pages.hud.refresh(view) end
 end
 local function projectionFrame(root,entry)
