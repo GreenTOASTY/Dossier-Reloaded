@@ -9,6 +9,8 @@ I.define("ammo",{"slot:int","variant:ref?","quantity:int?","state:text"})
 -- Loot sources as the client reports them per slot (GetLootSourceInfo): non-player GUIDs only.
 I.define("lootsource",{"slot:int","action:ref?","context:ref?","slotType:int?","guids:texts","counts:ints"})
 I.define("lootposition",{"context:ref?","ms:int?","anchor:ref?","map:int?","mx:int?","my:int?","wx:int?","wy:int?","z:int?","instance:int?"})
+-- 12.12.2026 (ANFORDERUNGSKATALOG A04): what kind of loot window this is, as the client reports it.
+I.define("lootkind",{"context:ref?","fishing:bool"})
 local craft, use, loot, ammoKey
 local spells={}
 local function now() return int(read(time)) end
@@ -129,6 +131,9 @@ local function lootWindow()
         local ms,anchor=movement.now()
         I.emit("lootposition",{context=E.contexts.loot,ms=ms,anchor=anchor,map=map,instance=instance,
             mx=v[1],my=v[2],wx=v[3],wy=v[4],z=v[13]})
+    end
+    if J.inWorld and type(IsFishingLoot)=="function" then
+        I.emit("lootkind",{context=E.contexts.loot,fishing=read(IsFishingLoot)==true})
     end
     for slot=1,count do
         local ref=I.variant(read(GetLootSlotLink,slot))

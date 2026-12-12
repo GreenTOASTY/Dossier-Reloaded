@@ -49,12 +49,15 @@ P.sources={
         fields={state={"text"},spell={"int"},harmful={"text"},duration={"int","seconds"},actor={"int"}}},
     gear={types={"character.equipment@1"},label={"Ausrüstung","Equipment"},unit="count",
         fields={slot={"int"},item={"int"},actor={"int"}}},
+    -- A04: fishing loot windows with the map of the loot position of the same window
+    fishing={types={"item.lootkind@1","item.lootposition@1"},label={"Angeln","Fishing"},unit="count",
+        fields={map={"int"},actor={"int"}}},
     activity={types={},label={"Aktive Spielzeit","Active play time"},unit="seconds",fields={}},
 }
 
 local function fresh()
     local s={upto=0,first=nil,last=nil,version=0,records={},seen={},npcNames={},sessions={},spans={},
-        xp={},own={},players={},interactions={},windows={},claims={},pending={},offers={},mails={},evidence={},signals={},building=false,ready=false}
+        xp={},own={},players={},lootAt={},interactions={},windows={},claims={},pending={},offers={},mails={},evidence={},signals={},building=false,ready=false}
     for id in pairs(P.sources) do s.records[id]={} end
     return s
 end
@@ -356,6 +359,13 @@ readers["character.equipment@1"]=function(seq,f,at)
         local id=type(links[i])=="string" and tonumber(links[i]:match("item:(%d+)"))
         if id then push("gear",{t=at,seq=seq,slot=slot,item=id}) end
     end
+end
+readers["item.lootposition@1"]=function(seq,f)
+    if f.context then P.state.lootAt[f.context]=f.map end
+end
+readers["item.lootkind@1"]=function(seq,f,at)
+    if f.fishing~=true then return end
+    push("fishing",{t=at,seq=seq,map=f.context and P.state.lootAt[f.context] or nil})
 end
 readers["duel.state@1"]=function(seq,f,at)
     push("duels",{t=at,seq=seq,stage=f.stage,opponent=f.opponent})
