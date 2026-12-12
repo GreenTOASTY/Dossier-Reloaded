@@ -67,7 +67,7 @@ function M.create(parent,t,menu)
     name:SetPoint("TOPLEFT",root,"TOPLEFT",0,0)
     name:SetPoint("RIGHT",root,"RIGHT",0,0)
     name:SetWordWrap(false)
-    local textures,markers={},{}
+    local textures,markers,paths={},{},{}
     local function marker()
         local point=CreateFrame("Frame",nil,map)
         point:EnableMouse(true)
@@ -133,6 +133,25 @@ function M.create(parent,t,menu)
             tex:Show()
         end
         for i=#tiles+1,#textures do textures[i]:Hide() end
+        local used=0
+        local scale=ns.NexusRoute and ns.NexusRoute.SCALE or 1
+        for _,path in ipairs(group.routes or {}) do
+            for i=2,#path do
+                used=used+1
+                local line=paths[used]
+                if not line then
+                    line=map:CreateLine(nil,"OVERLAY")
+                    line:SetThickness(2)
+                    line:SetColorTexture(ns.Theme.Color("accent"))
+                    paths[used]=line
+                end
+                local a,b=path[i-1],path[i]
+                line:SetStartPoint("TOPLEFT",map,a[1]/scale*width,-a[2]/scale*height)
+                line:SetEndPoint("TOPLEFT",map,b[1]/scale*width,-b[2]/scale*height)
+                line:Show()
+            end
+        end
+        for i=used+1,#paths do paths[i]:Hide() end
         for i,p in ipairs(group.points) do
             local dot=markers[i]
             if not dot then dot=marker(); markers[i]=dot end

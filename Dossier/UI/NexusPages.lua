@@ -38,6 +38,16 @@ local TEXT={
         ORIGIN_builtin="eingebaut",ORIGIN_own="eigene",ORIGIN_import="importiert",
         V_METRIC="Kennzahl",V_LIST="Liste",V_BAR="Balken",V_LINE="Linie",V_TABLE="Tabelle",V_TIMELINE="Zeitleiste",V_MAP="Karte",
         MAP_EMPTY="Keine Kills mit Position", MAP_TILES="Kartengrafik nicht verfügbar",
+        ROUTE_MENU="Laufweg aus Aufzeichnung", ROUTE_TITLE="Aufgezeichneten Laufweg teilen",
+        ROUTE_FROM="Beginn (JJJJ-MM-TT HH:MM:SS)", ROUTE_TO="Ende (JJJJ-MM-TT HH:MM:SS)",
+        ROUTE_NOTE="Der Export enthält Karten und Wegpunkte. Leer bedeutet frühester bzw. jüngster verfügbarer Zeitpunkt.",
+        ROUTE_EXPORT="Als Text öffnen", ROUTE_PLACE="Im Workspace speichern", ROUTE_NAME="Laufweg",
+        ROUTE_SCOPE="Für diese Auswahl ist kein eigener aktiver Charakter bekannt.",
+        ROUTE_TIME="Bitte gib einen gültigen Zeitraum ein.", ROUTE_FULL="Dieser Workspace ist voll.",
+        ROUTE_empty="Für den Zeitraum gibt es keinen durchgehenden Laufweg.",
+        ROUTE_limit="Dieser Laufweg ist zu lang. Wähle einen kürzeren Zeitraum.",
+        ROUTE_indexing="Der Index wird aufgebaut. Versuche es gleich erneut.",
+        ROUTE_history="Für diesen Zeitraum fehlt die Historie. Lade sie oder wähle einen kürzeren Zeitraum.",
         MAP_COUNT="%s Kills", MAP_ZONE="Karte %d", MAP_CYCLE="%s  >",
         FILTER_ADD="+ Filter",FILTER_SEL="Auswahl",FILTER_WS_TITLE="Filter für den Workspace",FILTER_CARD_TITLE="Filter dieser Karte",
         FILTER_FIELD="Feld",FILTER_VALUE="Wert",FILTER_APPLY="Hinzufügen",FILTER_CLEAR="Alle entfernen",FILTER_HINT="Gilt für alle Karten, deren Quelle das Feld kennt. Klick auf eine Zeile oder Säule wählt aus.",
@@ -116,6 +126,16 @@ local TEXT={
         ORIGIN_builtin="built-in",ORIGIN_own="own",ORIGIN_import="imported",
         V_METRIC="Figure",V_LIST="List",V_BAR="Bars",V_LINE="Line",V_TABLE="Table",V_TIMELINE="Timeline",V_MAP="Map",
         MAP_EMPTY="No kills with a position", MAP_TILES="Map artwork unavailable",
+        ROUTE_MENU="Route from recording", ROUTE_TITLE="Share a recorded route",
+        ROUTE_FROM="Start (YYYY-MM-DD HH:MM:SS)", ROUTE_TO="End (YYYY-MM-DD HH:MM:SS)",
+        ROUTE_NOTE="The export contains maps and waypoints. Blank uses the earliest or latest available time.",
+        ROUTE_EXPORT="Open as text", ROUTE_PLACE="Save in workspace", ROUTE_NAME="Route",
+        ROUTE_SCOPE="There is no active character for the selected scope.",
+        ROUTE_TIME="Enter a valid time range.", ROUTE_FULL="This workspace is full.",
+        ROUTE_empty="No continuous route was recorded during this time.",
+        ROUTE_limit="This route is too long. Select a shorter range.",
+        ROUTE_indexing="The index is building. Try again shortly.",
+        ROUTE_history="History is missing for this range. Load it or select a shorter range.",
         MAP_COUNT="%s kills", MAP_ZONE="Map %d", MAP_CYCLE="%s  >",
         FILTER_ADD="+ Filter",FILTER_SEL="Selection",FILTER_WS_TITLE="Workspace filter",FILTER_CARD_TITLE="Filter of this card",
         FILTER_FIELD="Field",FILTER_VALUE="Value",FILTER_APPLY="Add",FILTER_CLEAR="Remove all",FILTER_HINT="Applies to every card whose source has the field. Clicking a row or column selects.",
@@ -278,6 +298,9 @@ function S.evaluateItem(item,ws,definition)
             historyMissing=historyMissing or r.historyMissing,primaryHistoryMissing=r.historyMissing,recordingOff=r.recordingOff}
     end
     if def.view=="map" then
+        if def.route then
+            return {def=def,kind="map",values=values,maps=ns.NexusRoute.groups(def.route),status="ok"}
+        end
         local r=Q.mapPoints(def.query,range,scope)
         local c=r.coverage
         return {def=def,kind="map",values=values,maps=r.maps,status=c.status,
@@ -1198,7 +1221,8 @@ local MENU={{"MENU_EDIT",function(c) S.OpenBuilder(c.index) end},
     {"CREATE_CARD_MENU",function(c) S.SaveCardComponent(c) end},
     {"MENU_FILTER",function(c) S.OpenFilter(c) end},
     {"HUD_ADD",function(c) S.AddHUDCard(c.item,workspaceSettings(),c:GetWidth(),c:GetHeight()) end},
-    {"MENU_REMOVE",function(c) ns.NexusSpec.removeItem(workspaceSettings(),c.index); refreshWorkspace() end}}
+    {"MENU_REMOVE",function(c) ns.NexusSpec.removeItem(workspaceSettings(),c.index); refreshWorkspace() end},
+    {"ROUTE_MENU",function(c) S.OpenRouteDialog(c) end}}
 function S.OpenItemMenu(card)
     S.CloseWindowChildren()
     local Theme=ns.Theme
@@ -1219,10 +1243,90 @@ function S.OpenItemMenu(card)
         S.itemMenu=menu
     end
     menu.card=card
+    local canRoute=card.kind=="map" and type(rawget(card,"def"))=="table" and card.def.query~=nil
+    menu.buttons.ROUTE_MENU:SetShown(canRoute)
+    menu:SetHeight(8+(#MENU-(canRoute and 0 or 1))*26)
     menu:ClearAllPoints()
     menu:SetPoint("TOPLEFT",card,"TOPLEFT",20,-20)
     S.ShowPopup(menu)
     return menu
+end
+
+local function routeTime(text,default)
+    if text=="" then return default end
+    local stamp,format=time or os.time,date or os.date
+    local y,m,d,h,mi,s=text:match("^(%d%d%d%d)%-(%d%d)%-(%d%d) (%d%d):(%d%d):(%d%d)$")
+    if not y or tonumber(y)<1970 or tonumber(y)>2099 then return nil end
+    local ok,at=pcall(stamp,{year=tonumber(y),month=tonumber(m),day=tonumber(d),hour=tonumber(h),
+        min=tonumber(mi),sec=tonumber(s)})
+    if ok and at and at>=0 and format("%Y-%m-%d %H:%M:%S",at)==text then return at end
+end
+
+function S.OpenRouteDialog(card)
+    local Spec,Q,Theme=ns.NexusSpec,ns.NexusQuery,ns.Theme
+    local d=rawget(S,"routeDialog")
+    if not d then
+        d=dialog(T("ROUTE_TITLE"),455,242)
+        local function row(key,y)
+            local label=Theme.CreateText(d,"GameFontHighlightSmall","muted")
+            label:SetPoint("TOPLEFT",14,y); label:SetText(T(key))
+            local field=CreateFrame("EditBox",nil,d,Theme.BACKDROP_TEMPLATE)
+            Theme.ApplyBackdrop(field,"dark","border")
+            field:SetPoint("TOPLEFT",14,y-17); field:SetSize(220,24)
+            field:SetFontObject("GameFontHighlightSmall")
+            field:SetTextInsets(8,8,0,0); field:SetAutoFocus(false); field:SetMaxLetters(19)
+            field:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+            return field
+        end
+        d.from,d.to=row("ROUTE_FROM",-41),row("ROUTE_TO",-87)
+        d.note=Theme.CreateText(d,"GameFontHighlightSmall","muted")
+        d.note:SetPoint("TOPLEFT",14,-136); d.note:SetPoint("RIGHT",-14,0)
+        d.note:SetJustifyH("LEFT"); d.note:SetText(T("ROUTE_NOTE"))
+        d.status=Theme.CreateText(d,"GameFontHighlightSmall","accent")
+        d.status:SetPoint("TOPLEFT",14,-173); d.status:SetPoint("RIGHT",-14,0)
+        d.status:SetJustifyH("LEFT")
+
+        local function capture()
+            local at=(time or os.time)()
+            local from,to=routeTime(d.from:GetText(),0),routeTime(d.to:GetText(),at)
+            if not (from and to and from<=to and to<=at) then d.status:SetText(T("ROUTE_TIME")); return end
+            if d.single and d.actor==nil then d.status:SetText(T("ROUTE_SCOPE")); return end
+            local route,why=ns.NexusRoute.capture({from=from,to=to},d.actor)
+            if not route then d.status:SetText(T("ROUTE_"..why)); return end
+            return assert(Spec.validate({dossier=Spec.FORMAT2,id="recorded-route",title=T("ROUTE_NAME"),
+                view="map",route=route}))
+        end
+        d.export=Theme.CreateButton(d,T("ROUTE_EXPORT"),175,24,"default",function()
+            local def=capture()
+            if def and ns.UI.ExportFrame and ns.UI.ExportFrame.ShowText then
+                d:Hide()
+                ns.UI.ExportFrame:ShowText(Spec.encode(def),T("ROUTE_TITLE"))
+            end
+        end)
+        d.export:SetPoint("BOTTOMLEFT",14,12)
+        local place=Theme.CreateButton(d,T("ROUTE_PLACE"),196,24,"default",function()
+            local ws=workspaceSettings()
+            if #Spec.items(ws)>=Spec.MAX_ITEMS then d.status:SetText(T("ROUTE_FULL")); return end
+            local def=capture()
+            if not def then return end
+            local id,err=Spec.store(def,"own")
+            if not id then d.status:SetText(S.errorText(err[1])); return end
+            if Spec.addItem(ws,id) then d:Hide(); refreshWorkspace() end
+        end)
+        place:SetPoint("BOTTOMRIGHT",-14,12)
+        S.routeDialog=d
+    end
+    local ws,item,def=workspaceSettings(),card.item,card.def
+    local range=item.range and Spec.ITEM_RANGES[item.range] or def.range or rangeOf(ws)
+    local from,to=Q.resolveRange(def.query.range,range)
+    local fmt=date or os.date
+    d.from:SetText(from>0 and fmt("%Y-%m-%d %H:%M:%S",from) or "")
+    d.to:SetText(fmt("%Y-%m-%d %H:%M:%S",to))
+    d.single=(item.scope or def.scope or ws.scope)=="character"
+    d.actor=d.single and ns.ReloadedJournal and ns.ReloadedJournal.actor or nil
+    d.status:SetText("")
+    S.ShowWindowChild(d)
+    return d
 end
 
 -- Export of one item (the definition, with the instance title and period) --------------------------------
@@ -1939,8 +2043,8 @@ function S.CheckImport(text)
             local r=Q.evaluate(def.formula,def.defs,def.range or rangeOf(ws),nil)
             preview=format(def.unit or r.unit,r.value)
         elseif def.view=="map" then
-            local r=Q.mapPoints(def.query,def.range or rangeOf(ws),nil)
-            preview=T("IMP_ROWS",#r.maps)
+            local maps=def.route and ns.NexusRoute.groups(def.route) or Q.mapPoints(def.query,def.range or rangeOf(ws),nil).maps
+            preview=T("IMP_ROWS",#maps)
         else
             local r=Q.run(def.query,def.range or rangeOf(ws),nil)
             preview=T("IMP_ROWS",#(r.rows or {}))

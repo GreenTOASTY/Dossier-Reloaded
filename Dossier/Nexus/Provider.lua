@@ -321,8 +321,8 @@ end
 readers["world.zone@1"]=function(seq,f,at)
     push("zones",{t=at,seq=seq,map=f.map,zone=f.zone,subzone=f.subzone,instance=f.instanceType})
 end
-local function block(seq,f,at)
-    push("movement",{t=at,seq=seq,map=f.map,samples=f.samples or 0,data=nil})
+local function block(seq,f,at,_,session)
+    push("movement",{t=at,seq=seq,map=f.map,samples=f.samples or 0,session=session})
 end
 readers["movement.block@1"]=block
 readers["movement.block@2"]=block
@@ -447,7 +447,7 @@ function P.points(rec,out)
     local data=row and row.fields and row.fields.data
     if type(data)~="string" then return out end
     local base={}
-    local ms,rows=0,{}
+    local ms,rows,gap=0,{},false
     for line in data:gmatch("[^;]+") do
         local col,i=line..",",0
         local vals={}
@@ -459,10 +459,19 @@ function P.points(rec,out)
         local x,y=tonumber(vals[2]),tonumber(vals[3])
         if x then base[1]=(base[1] or 0)+x end
         if y then base[2]=(base[2] or 0)+y end
-        if x and y and base[1] and base[2] then rows[#rows+1]={ms=ms,x=base[1]/1e6,y=base[2]/1e6} end
+        if x and y and base[1] and base[2] then
+            rows[#rows+1]={ms=ms,x=base[1]/1e6,y=base[2]/1e6,gap=gap}
+            gap=false
+        else
+            gap=true
+        end
     end
+    local f=row.fields
+    local anchor=type(f.anchor)=="number" and st:Get(f.anchor)
+    local epoch=anchor and anchor.type=="time.anchor@1" and anchor.fields and anchor.fields.epoch
+    local starts=type(epoch)=="number" and type(f.start)=="number" and epoch+f.start/1000
     for _,r in ipairs(rows) do
-        out[#out+1]={t=rec.t-(ms-r.ms)/1000,x=r.x,y=r.y,map=rec.map}
+        out[#out+1]={t=starts and starts+r.ms/1000 or rec.t-(ms-r.ms)/1000,x=r.x,y=r.y,map=rec.map,gap=r.gap}
     end
     return out
 end

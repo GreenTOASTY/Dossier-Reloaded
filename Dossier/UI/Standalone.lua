@@ -464,7 +464,7 @@ end
 -- Language or colour change: rebuild the window with the new texts and colours.
 -- Menus, dialogs and the library are made once and hang on the window; the new window needs new ones
 -- (otherwise they would open on the hidden old window and stay invisible).
-S.WINDOW_CHILDREN={"boardMenu","noteEditor","itemMenu","importDialog","exportDialog","libraryPanel","builder","componentBuilder","hudOptions","filterDialog"}
+S.WINDOW_CHILDREN={"boardMenu","noteEditor","itemMenu","importDialog","exportDialog","libraryPanel","builder","componentBuilder","hudOptions","filterDialog","routeDialog"}
 function S.ClosePopup()
     if S.activePopup then
         S.activePopup:Hide()
