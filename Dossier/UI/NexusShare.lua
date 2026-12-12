@@ -19,7 +19,7 @@ local TEXT={
         SHARE_NO_GROUP="Du bist in keiner Gruppe.",SHARE_NO_RAID="Du bist in keinem Schlachtzug.",SHARE_NO_GUILD="Du bist in keiner Gilde.",
         SHARE_TOO_LARGE="Zu groß zum Teilen im Spiel. Bitte als Text exportieren.",SHARE_FAILED="Senden fehlgeschlagen.",
         SHARE_FROM="Empfangen von %s. Bitte prüfen und nur bei Vertrauen übernehmen.",SHARE_EMPTY="Nichts zum Teilen.",
-        SHARE_KIND_component="Baustein",SHARE_KIND_package="Paket"},
+        SHARE_KIND_component="Baustein",SHARE_KIND_package="Paket",SHARE_KIND_workspace="Workspace mit Anordnung"},
     en={MENU_SHARE="Share in game …",WS_SEND="Share in game",SHARE_TITLE="Share in game",
         SHARE_WHAT="Sharing: %s (%s)",SHARE_TARGET="Player name (for “To player”)",
         SHARE_WHISPER="To player",SHARE_PARTY="Party",SHARE_RAID="Raid",SHARE_GUILD="Guild",
@@ -29,7 +29,7 @@ local TEXT={
         SHARE_NO_GROUP="You are not in a group.",SHARE_NO_RAID="You are not in a raid.",SHARE_NO_GUILD="You are not in a guild.",
         SHARE_TOO_LARGE="Too large to share in game. Please export as text.",SHARE_FAILED="Sending failed.",
         SHARE_FROM="Received from %s. Please check it and save only if you trust it.",SHARE_EMPTY="Nothing to share.",
-        SHARE_KIND_component="Component",SHARE_KIND_package="Package"}}
+        SHARE_KIND_component="Component",SHARE_KIND_package="Package",SHARE_KIND_workspace="Workspace with layout"}}
 for lang,t in pairs(TEXT) do for k,v in pairs(t) do L.TEXT[lang][k]=v end end
 
 local function call(fn,...)
@@ -141,10 +141,14 @@ function S.ShareItem(index)
     local out=Spec.exportItem(def,item,lang())
     return S.OpenShare(Spec.encode(out),out.title or def.title,"component")
 end
+-- The whole workspace (pages, arrangement, notes and the player's own components), as workspace/2.
 function S.ShareWorkspace(ws)
-    local text,name=S.WorkspacePackageText(ws)
-    if not text then return nil end
-    return S.OpenShare(text,name,"package")
+    ws=ws or S.activeWorkspace()
+    local index=1
+    for i,x in ipairs(S.nexus().workspaces) do if x==ws then index=i end end
+    local name=S.workspaceName(ws,index)
+    local text=ns.NexusSpec.encode(ns.NexusLayout.export(ws,name))
+    return S.OpenShare(text,name,"workspace")
 end
 
 -- Receiving -----------------------------------------------------------------------------------------------
@@ -189,7 +193,7 @@ function S.OnShareMessage(prefix,message,channel,sender)
     if lastFrom[sender] and now-lastFrom[sender]<S.SHARE_COOLDOWN then return nil,"cooldown" end
     if #pending>=S.SHARE_PENDING then return nil,"queue" end
     local info,errs=H.inspect(value)
-    if not info or info.kind=="workspace" then
+    if not info then
         if ns.Diag then ns.Diag.info("nexus","shared definition rejected") end
         return nil,"invalid"
     end
