@@ -7,7 +7,11 @@ local F=ns.Forecast
 local function T(key,...) return L.get(key,...) end
 
 local TEXT={
-    de={ST_NOW="Aktueller Stand",ST_GROWTH="Dein Wachstum",ST_FORECAST="Prognose (vorläufig)",ST_LARGEST="Größte Datentypen, letzte 30 Tage",
+    de={ST_NOW="Aktueller Stand",ST_GROWTH="Dein Wachstum",ST_FORECAST="Prognose (vorläufig)",ST_LARGEST="Datentypen der letzten 30 Tage",
+        ST_SORT="Sortierung: %s", ST_SORT_bytes_desc="Speicher ↓",ST_SORT_bytes_asc="Speicher ↑",
+        ST_SORT_rows_desc="Ereignisse ↓",ST_SORT_rows_asc="Ereignisse ↑",
+        ST_SORT_name="Alphabetisch",ST_SORT_category="Kategorien", ST_UNKNOWN="Sonstige",
+        ST_BREAKDOWN="%s: %s · %s Ereignisse%s",ST_BREAKDOWN_EMPTY="Für diesen Zeitraum liegen keine Messwerte vor.",
         ST_SIZE="Gespeichert im Spiel: ≈ %s · %s Ereignisse · %s archiviert",ST_STAGE="Stufe: %s",
         STAGE_ok="unbedenklich",STAGE_notice="Hinweis",STAGE_warning="Warnung",STAGE_critical="kritisch",
         ST_RATE="≈ %s je Spielstunde · ≈ %s Spielzeit je Tag · ≈ %s je Tag",
@@ -33,7 +37,11 @@ local TEXT={
         STAGE_protect="Schutz aktiv: nur Kompaktprofil",STAGE_emergency="Notschutz: nur Notwendiges",
         ST_ADVICE_protect="Dringend: Die Speicherdatei ist fast voll. Bitte den Companion ausführen (Archivieren und Entlasten); danach zeichnet Dossier wieder alles auf.",
         ST_ADVICE_emergency="Sofort: Die Speicherdatei ist fast an der Ladegrenze. Den Companion ausführen, bevor du weiterspielst."},
-    en={ST_NOW="Current state",ST_GROWTH="Your growth",ST_FORECAST="Forecast (preliminary)",ST_LARGEST="Largest data types, last 30 days",
+    en={ST_NOW="Current state",ST_GROWTH="Your growth",ST_FORECAST="Forecast (preliminary)",ST_LARGEST="Data types in the last 30 days",
+        ST_SORT="Sort: %s", ST_SORT_bytes_desc="Storage ↓",ST_SORT_bytes_asc="Storage ↑",
+        ST_SORT_rows_desc="Events ↓",ST_SORT_rows_asc="Events ↑",
+        ST_SORT_name="Alphabetical",ST_SORT_category="Categories", ST_UNKNOWN="Other",
+        ST_BREAKDOWN="%s: %s · %s events%s",ST_BREAKDOWN_EMPTY="No measurements are available for this period.",
         ST_SIZE="Stored in the game: ≈ %s · %s events · %s archived",ST_STAGE="Stage: %s",
         STAGE_ok="fine",STAGE_notice="notice",STAGE_warning="warning",STAGE_critical="critical",
         ST_RATE="≈ %s per played hour · ≈ %s played per day · ≈ %s per day",
@@ -63,6 +71,34 @@ local TEXT={
 for lang,t in pairs(TEXT) do for k,v in pairs(t) do L.TEXT[lang][k]=v end end
 
 local HOURS={"auto",1,2,4,8}
+local SORTS={"bytes_desc","bytes_asc","rows_desc","rows_asc","name","category"}
+local function breakdown(mode)
+    local K=ns.Catalog
+    local list=F.volumeByType()
+    local total=0
+    for _,e in ipairs(list) do
+        local entry=K.types[e.kind]
+        e.label=entry and L.label(entry) or e.kind
+        local categories={}
+        for _,id in ipairs(K.path(entry and entry.category)) do
+            if id~="all" and K.categories[id] then categories[#categories+1]=L.label(K.categories[id]) end
+        end
+        e.category=#categories>0 and table.concat(categories," / ") or T("ST_UNKNOWN")
+        total=total+e.bytes
+    end
+    local field,direction=mode:match("^(%a+)_(%a+)$")
+    table.sort(list,function(a,b)
+        if field and a[field]~=b[field] then
+            if direction=="asc" then return a[field]<b[field] end
+            return a[field]>b[field]
+        end
+        if mode=="category" and a.category~=b.category then return a.category<b.category end
+        local x,y=a.label:lower(),b.label:lower()
+        if x~=y then return x<y end
+        return a.kind<b.kind
+    end)
+    return list,total
+end
 
 -- M4e: the page scrolls and its cards grow with their text, so nothing overlaps in a small window
 -- (ingame report enhanced.52). view.layout() stacks the lines after each refresh and on resize.
@@ -135,10 +171,27 @@ local function build(view)
     view.note=Theme.CreateText(forecast,"GameFontHighlightSmall","muted")
     local largest=card(content,T("ST_LARGEST"),forecast)
     view.types={}
-    for i=1,6 do
-        local t=Theme.CreateText(largest,"GameFontHighlightSmall","text")
-        t:SetJustifyH("LEFT"); t:SetWordWrap(false)
-        view.types[i]=t
+    view.sort=Theme.CreateButton(largest,"",220,22,"default",function()
+        local settings=F.settings()
+        local idx=1
+        for i,mode in ipairs(SORTS) do if mode==settings.breakdownSort then idx=i; break end end
+        settings.breakdownSort=SORTS[idx%#SORTS+1]
+        view.refresh()
+    end)
+    view.sort:SetPoint("TOPLEFT",12,-30)
+    local function setBreakdownRow(index,text,indent,color)
+        local row=view.types[index]
+        if not row then
+            row=Theme.CreateText(largest,"GameFontHighlightSmall","text")
+            row:SetJustifyH("LEFT"); row:SetWordWrap(false)
+            view.types[index]=row
+        end
+        row:SetText(text)
+        row:SetTextColor(Theme.Color(color))
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT",12+indent,-60-(index-1)*18)
+        row:SetPoint("RIGHT",-12,0)
+        row:Show()
     end
     view.advice=Theme.CreateText(content,"GameFontHighlightSmall","text")
     view.advice:SetPoint("TOPLEFT",largest,"BOTTOMLEFT",0,-12); view.advice:SetPoint("RIGHT"); view.advice:SetJustifyH("LEFT")
@@ -177,7 +230,7 @@ local function build(view)
         end
         forecast:SetHeight(-y+8)
         total=total+(-y+8)+10
-        y=grid(largest,view.types,-28,width)
+        y=-60-(view.typeCount or 0)*18
         largest:SetHeight(-y+10)
         total=total+(-y+10)+12
         total=total+height(view.advice)+8+height(view.archived)+6+height(view.steady)+8
@@ -186,7 +239,6 @@ local function build(view)
     scroll:SetScript("OnSizeChanged",function() view.layout() end)
 
     function view.refresh()
-        local K=ns.Catalog
         local J=ns.ReloadedJournal
         local store=J and J.store
         local f=F.forecast()
@@ -217,12 +269,24 @@ local function build(view)
         end
         view.next:SetText(f.next and f.nextDays and T("ST_NEXT",T("STAGE_"..f.next),L.number(f.nextDays)) or T("ST_NONEXT"))
         view.note:SetText(T("ST_NOTE"))
-        local list=F.largest(6)
-        for i=1,6 do
-            local e=list[i]
-            local entry=e and K.types[e.kind]
-            view.types[i]:SetText(e and T("ST_TYPE",entry and L.label(entry) or e.kind,L.bytes(e.bytes)) or "")
+        local mode=s.breakdownSort or SORTS[1]
+        if not L.TEXT[L.lang()]["ST_SORT_"..mode] then mode=SORTS[1] end
+        view.sort:SetLabel(T("ST_SORT",T("ST_SORT_"..mode)))
+        local list,total=breakdown(mode)
+        local category,index=nil,0
+        for _,e in ipairs(list) do
+            if mode=="category" and category~=e.category then
+                category=e.category
+                index=index+1
+                setBreakdownRow(index,category,0,"accent")
+            end
+            index=index+1
+            local share=total>0 and (" · "..L.number(math.floor(e.bytes*1000/total+0.5)/10).." %") or ""
+            setBreakdownRow(index,T("ST_BREAKDOWN",e.label,L.bytes(e.bytes),L.number(e.rows),share),category and 12 or 0,"text")
         end
+        if index==0 then index=1; setBreakdownRow(index,T("ST_BREAKDOWN_EMPTY"),0,"muted") end
+        for i=index+1,#view.types do view.types[i]:Hide() end
+        view.typeCount=index
         local worst=stage
         for _,row in ipairs(f.rows) do if row.days<=90 and row.stage~="ok" and worst=="ok" then worst="notice" end end
         view.advice:SetText(T("ST_ADVICE_"..worst))

@@ -112,8 +112,8 @@ function F.forecast(now)
     return out
 end
 
--- Largest types of the last 30 days, for the recommendation.
-function F.largest(limit,now)
+-- Merge versions of each recorded data type over the last 30 days.
+function F.volumeByType(now)
     local St=ns.JournalStats
     local by=St.byKind(St.day((now or time())-29*86400))
     local merged,list={},{}
@@ -123,7 +123,16 @@ function F.largest(limit,now)
         if not e then e={kind=kind,rows=0,bytes=0}; merged[kind]=e; list[#list+1]=e end
         e.rows=e.rows+t[1]; e.bytes=e.bytes+t[2]
     end
-    table.sort(list,function(a,b) return a.bytes>b.bytes end)
+    return list
+end
+
+-- Largest types of the last 30 days, for the recommendation.
+function F.largest(limit,now)
+    local list=F.volumeByType(now)
+    table.sort(list,function(a,b)
+        if a.bytes==b.bytes then return a.kind<b.kind end
+        return a.bytes>b.bytes
+    end)
     local out={}
     for i=1,math.min(limit or 6,#list) do out[i]=list[i] end
     return out
