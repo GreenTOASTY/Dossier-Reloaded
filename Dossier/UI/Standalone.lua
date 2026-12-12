@@ -143,7 +143,7 @@ local function tabMenu(tab,ws,index)
         Theme.ApplyBackdrop(menu,"panel","accent")
         menu:SetFrameStrata("DIALOG")
         menu:EnableMouse(true)
-        menu:SetSize(220,164)
+        menu:SetSize(220,190)
         menu.buttons={}
         local function option(key,fn)
             local button=Theme.CreateButton(menu,T(key),204,22,"default",function()
@@ -157,6 +157,7 @@ local function tabMenu(tab,ws,index)
         option("WS_RENAME",renamePopup)
         option("WS_SHARE",function(w) S.ExportWorkspaceLayout(w) end)
         option("WS_PACKAGE",function(w) S.ExportWorkspace(w) end)
+        option("WS_SEND",function(w) S.ShareWorkspace(w) end)
         menu.duplicate=option("WS_DUP",function(w,i)
             local copy=ns.NexusSpec.copy(w)
             local dest=S.addWorkspace(T("WS_COPY",S.workspaceName(w,i)))
@@ -464,7 +465,7 @@ end
 -- Language or colour change: rebuild the window with the new texts and colours.
 -- Menus, dialogs and the library are made once and hang on the window; the new window needs new ones
 -- (otherwise they would open on the hidden old window and stay invisible).
-S.WINDOW_CHILDREN={"boardMenu","noteEditor","itemMenu","importDialog","exportDialog","libraryPanel","builder","componentBuilder","hudOptions","filterDialog","routeDialog","mapEditor"}
+S.WINDOW_CHILDREN={"boardMenu","noteEditor","itemMenu","importDialog","exportDialog","libraryPanel","builder","componentBuilder","hudOptions","filterDialog","routeDialog","mapEditor","shareDialog"}
 function S.ClosePopup()
     if S.activePopup then
         S.activePopup:Hide()

@@ -1223,6 +1223,7 @@ S.Dialog=dialog
 local MENU={{"MENU_EDIT",function(c) S.OpenBuilder(c.index) end},
     {"PARTS_EDIT",function(c) S.EditParts(c) end},
     {"MENU_EXPORT",function(c) S.ExportItem(c.index) end},
+    {"MENU_SHARE",function(c) S.ShareItem(c.index) end},
     {"CREATE_CARD_MENU",function(c) S.SaveCardComponent(c) end},
     {"MENU_FILTER",function(c) S.OpenFilter(c) end},
     {"HUD_ADD",function(c) S.AddHUDCard(c.item,workspaceSettings(),c:GetWidth(),c:GetHeight()) end},
@@ -1357,7 +1358,8 @@ function S.ExportItem(index)
 end
 
 -- The active workspace's components as one package (definitions only, no recorded data).
-function S.ExportWorkspace(ws)
+-- Returns the package text and the workspace name, or nil when there is nothing to export.
+function S.WorkspacePackageText(ws,pretty)
     local Spec=ns.NexusSpec
     ws=ws or workspaceSettings()
     local defs,seen={},{}
@@ -1372,7 +1374,12 @@ function S.ExportWorkspace(ws)
     if #defs==0 then return nil end
     local index=1
     for i,w in ipairs(S.nexus().workspaces) do if w==ws then index=i end end
-    local text=Spec.encodePackage(S.workspaceName(ws,index),defs,true)
+    local name=S.workspaceName(ws,index)
+    return Spec.encodePackage(name,defs,pretty),name
+end
+function S.ExportWorkspace(ws)
+    local text=S.WorkspacePackageText(ws,true)
+    if not text then return nil end
     if ns.UI.ExportFrame and ns.UI.ExportFrame.ShowText then
         S.CloseWindowChildren()
         ns.UI.ExportFrame:ShowText(text,T("EXPORT_PACKAGE_TITLE"))
