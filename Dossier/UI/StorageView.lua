@@ -8,6 +8,15 @@ local function T(key,...) return L.get(key,...) end
 
 local TEXT={
     de={ST_NOW="Aktueller Stand",ST_GROWTH="Dein Wachstum",ST_FORECAST="Prognose (vorläufig)",ST_LARGEST="Datentypen der letzten 30 Tage",
+        ST_FILES="Lokale Dateien",ST_MEASURED="Zuletzt mit dem Companion gemessen: %s",
+        ST_NO_MEASURE="Noch keine Messung. Nach dem Archivieren im Companion erscheint sie im Spiel.",
+        ST_FILE_LINE="%s: %s",ST_FILE_UNKNOWN="unbekannt",ST_RAM="Dossier-Arbeitsspeicher: nicht separat messbar",
+        ST_FILE_SUM="Summe erfasster Dateigrößen",ST_PARTIAL_SUM="Teilsumme erfasster Dateigrößen",
+        ST_FILE_SIZES="Logische Dateigrößen ohne Dateisystem-Overhead. Archiv, Historie und Exporte sind eigene Dateien; ihre Inhalte überschneiden sich.",
+        ST_FILE_saves="Dossier-SavedVariables und .bak",ST_FILE_combat="Combat Log im Spielordner",
+        ST_FILE_archiveBytes="Journalarchiv des zuletzt archivierten Kontos",ST_FILE_historyBytes="Dossier_History",
+        ST_FILE_vault="Gemeinsame Sicherung von Journal und Combat Log",
+        ST_FILE_sqlite="SQLite-Analysen im aktuellen Exportordner",ST_FILE_zipBytes="ZIP-Pakete im aktuellen Exportordner",
         ST_SORT="Sortierung: %s", ST_SORT_bytes_desc="Speicher ↓",ST_SORT_bytes_asc="Speicher ↑",
         ST_SORT_rows_desc="Ereignisse ↓",ST_SORT_rows_asc="Ereignisse ↑",
         ST_SORT_name="Alphabetisch",ST_SORT_category="Kategorien", ST_UNKNOWN="Sonstige",
@@ -38,6 +47,15 @@ local TEXT={
         ST_ADVICE_protect="Dringend: Die Speicherdatei ist fast voll. Bitte den Companion ausführen (Archivieren und Entlasten); danach zeichnet Dossier wieder alles auf.",
         ST_ADVICE_emergency="Sofort: Die Speicherdatei ist fast an der Ladegrenze. Den Companion ausführen, bevor du weiterspielst."},
     en={ST_NOW="Current state",ST_GROWTH="Your growth",ST_FORECAST="Forecast (preliminary)",ST_LARGEST="Data types in the last 30 days",
+        ST_FILES="Local files",ST_MEASURED="Last measured by the Companion: %s",
+        ST_NO_MEASURE="No measurement yet. Archive with the Companion to see it in the game.",
+        ST_FILE_LINE="%s: %s",ST_FILE_UNKNOWN="unknown",ST_RAM="Dossier memory usage: not measured separately",
+        ST_FILE_SUM="Total measured file sizes",ST_PARTIAL_SUM="Subtotal of measured file sizes",
+        ST_FILE_SIZES="Logical file sizes exclude filesystem overhead. Archive, history and exports are separate files with overlapping contents.",
+        ST_FILE_saves="Dossier SavedVariables and .bak",ST_FILE_combat="Combat Log in the game folder",
+        ST_FILE_archiveBytes="Journal archive for the last archived account",ST_FILE_historyBytes="Dossier_History",
+        ST_FILE_vault="Combined journal and Combat Log backup",
+        ST_FILE_sqlite="SQLite analyses in the current export folder",ST_FILE_zipBytes="ZIP packages in the current export folder",
         ST_SORT="Sort: %s", ST_SORT_bytes_desc="Storage ↓",ST_SORT_bytes_asc="Storage ↑",
         ST_SORT_rows_desc="Events ↓",ST_SORT_rows_asc="Events ↑",
         ST_SORT_name="Alphabetical",ST_SORT_category="Categories", ST_UNKNOWN="Other",
@@ -71,6 +89,7 @@ local TEXT={
 for lang,t in pairs(TEXT) do for k,v in pairs(t) do L.TEXT[lang][k]=v end end
 
 local HOURS={"auto",1,2,4,8}
+local STORAGE_FIELDS={"saves","combat","archiveBytes","historyBytes","vault","sqlite","zipBytes"}
 local SORTS={"bytes_desc","bytes_asc","rows_desc","rows_asc","name","category"}
 local function breakdown(mode)
     local K=ns.Catalog
@@ -147,7 +166,14 @@ local function build(view)
     view.stage=line(now)
     view.limit=line(now)
     view.limitHint=line(now,nil,"muted")
-    local growth=card(content,T("ST_GROWTH"),now)
+    local files=card(content,T("ST_FILES"),now)
+    view.fileDate=line(files,nil,"muted")
+    view.fileSizes={}
+    for _,key in ipairs(STORAGE_FIELDS) do view.fileSizes[key]=line(files) end
+    view.fileSum=line(files,"GameFontHighlight")
+    view.fileNote=line(files,nil,"muted")
+    view.memory=line(files,nil,"muted")
+    local growth=card(content,T("ST_GROWTH"),files)
     view.rate=line(growth)
     view.basis=line(growth,nil,"muted")
     view.quality=line(growth,nil,"muted")
@@ -206,19 +232,21 @@ local function build(view)
     toRecording:SetPoint("BOTTOMLEFT",0,4)
     local toCompanion=Theme.CreateButton(view,T("ST_TO_COMPANION"),150,26,"default",function() S.ShowCompanionDialog() end)
     toCompanion:SetPoint("LEFT",toRecording,"RIGHT",8,0)
-    view.cards={now=now,growth=growth,forecast=forecast,largest=largest}
+    view.cards={now=now,files=files,growth=growth,forecast=forecast,largest=largest}
 
     function view.layout()
         local width=tonumber(scroll:GetWidth()) or 700
         content:SetWidth(width)
         local total=0
-        for _,c in ipairs({now,growth}) do
+        for _,c in ipairs({now,files,growth}) do
             local y=-28
             for i,t in ipairs(c.lines) do
                 t:ClearAllPoints()
                 -- the play time button sits top right in "growth": keep the first line clear of it
-                t:SetPoint("TOPLEFT",12,y); t:SetPoint("RIGHT",(c==growth and i==1) and -210 or -12,0)
-                y=y-height(t)-4
+                if t:IsShown() then
+                    t:SetPoint("TOPLEFT",12,y); t:SetPoint("RIGHT",(c==growth and i==1) and -210 or -12,0)
+                    y=y-height(t)-4
+                end
             end
             c:SetHeight(-y+8)
             total=total+(-y+8)+10
@@ -259,6 +287,31 @@ local function build(view)
             if G and not G.running() then G.scan(function() if view:IsShown() then view.refresh() end end) end
         end
         view.limitHint:SetText(T("ST_LIMIT_HINT"))
+        local measurement=ns.StorageReceipt
+        local stamp=type(measurement)=="table" and measurement.version==1 and measurement.measuredAt
+        local measured=type(stamp)=="number" and stamp>0 and stamp<4102444800
+        view.fileDate:SetText(measured and T("ST_MEASURED",date("%d.%m.%Y %H:%M",stamp)) or T("ST_NO_MEASURE"))
+        local total,known=0,0
+        for _,key in ipairs(STORAGE_FIELDS) do
+            local row=view.fileSizes[key]
+            if measured then
+                local value=measurement[key]
+                local valid=type(value)=="number" and value>=0 and value<2^53
+                if valid then total=total+value; known=known+1 end
+                row:SetText(T("ST_FILE_LINE",T("ST_FILE_"..key),valid and L.bytes(value) or T("ST_FILE_UNKNOWN")))
+                row:Show()
+            else
+                row:Hide()
+            end
+        end
+        view.fileSum:SetShown(known>0)
+        if known>0 then
+            local label=known==#STORAGE_FIELDS and "ST_FILE_SUM" or "ST_PARTIAL_SUM"
+            view.fileSum:SetText(T("ST_FILE_LINE",T(label),L.bytes(total)))
+        end
+        view.fileNote:SetText(T("ST_FILE_SIZES"))
+        view.fileNote:SetShown(measured)
+        view.memory:SetText(T("ST_RAM"))
         view.rate:SetText(T("ST_RATE",L.bytes(m.bytesPerHour),L.duration(m.hoursPerDay*3600),L.bytes(m.bytesPerDay)))
         view.basis:SetText(T("ST_BASIS",L.number(m.days),L.duration(m.hours*3600)))
         view.quality:SetText(T("QUALITY_"..m.quality))
