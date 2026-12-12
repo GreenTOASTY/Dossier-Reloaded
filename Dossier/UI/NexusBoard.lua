@@ -9,12 +9,12 @@ local Loc=ns.Locale
 local function T(key,...) return Loc.get(key,...) end
 
 local TEXT={
-    de={PARTS_EDIT="Inhalt gestalten",PARTS_DONE="Fertig",PARTS_MOVE_BLOCK="Block ziehen",PARTS_SIZE_BLOCK="Blockgröße ziehen",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elemente",PARTS_SHAPE="Form",
+    de={PARTS_EDIT="Inhalt gestalten",PARTS_DONE="Fertig",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elemente",PARTS_SHAPE="Form",
         PARTS_SHOW="Einblenden: %s",PARTS_RESET="Standardanordnung",PARTS_HIDE="Ausblenden",PARTS_DELETE="Löschen",PARTS_RENAME="Text ändern",
         PARTS_LEFT="Links ausrichten",PARTS_CENTER="Mittig ausrichten",PARTS_RIGHT="Rechts ausrichten",PARTS_ASK="Text für dieses Element",
         PART_title="Titel",PART_meta="Zeitraum und Art",PART_value="Kennzahl",PART_chart="Diagramm",PART_caption="Beschriftung",PART_axis="Diagrammachsen",PART_EXTRA="Kennzahl %d",PARTS_ARROW="+ Pfeil",ARROW_right="Nach rechts",ARROW_left="Nach links",ARROW_up="Nach oben",ARROW_down="Nach unten",
         SHAPE_rect="Rechteck",SHAPE_round="Rund",SHAPE_diamond="Raute",SHAPE_triangle="Dreieck",SHAPE_none="Ohne Fläche",
-        PARTS_HINT="Elemente ziehen, an der Ecke skalieren, Rechtsklick für Ausrichten und Ausblenden. „Fertig“ fixiert sie.",
+        PARTS_HINT="Elemente ziehen und an ihrer Ecke skalieren; freie Blockfläche verschiebt den Block, die Blockecke ändert seine Größe. Rechtsklick: Ausrichten, Ausblenden. „Fertig“ fixiert.",
         BOARD_EDIT="Layout bearbeiten",BOARD_DONE="Bearbeitung beenden",BOARD_GRID="Raster",BOARD_CANVAS="Frei",
         BOARD_PAGE="Seite: %s",BOARD_PAGE_N="Seite %d",BOARD_NEW_PAGE="+ Neue Seite",BOARD_RENAME_PAGE="Seite umbenennen",
         BOARD_REMOVE_PAGE="Seite löschen",BOARD_REMOVE_PAGE_Q="Diese Seite mit ihren Komponenten und Anmerkungen löschen?",
@@ -34,12 +34,12 @@ local TEXT={
         E_PAGES="Seitenliste fehlt oder ist zu lang",E_PAGE="Ungültige Seite",E_ITEMS="Ungültige Komponentenliste",
         E_REF="Komponente unbekannt",E_NOTES="Ungültige Anmerkungsliste",E_NOTE="Ungültige Anmerkung",E_COMPONENTS="Ungültige Definitionsliste",
         E_COMPONENT="Ungültige Definition"},
-    en={PARTS_EDIT="Design content",PARTS_DONE="Done",PARTS_MOVE_BLOCK="Drag block",PARTS_SIZE_BLOCK="Drag block size",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elements",PARTS_SHAPE="Shape",
+    en={PARTS_EDIT="Design content",PARTS_DONE="Done",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elements",PARTS_SHAPE="Shape",
         PARTS_SHOW="Show: %s",PARTS_RESET="Default arrangement",PARTS_HIDE="Hide",PARTS_DELETE="Delete",PARTS_RENAME="Change text",
         PARTS_LEFT="Align left",PARTS_CENTER="Align centre",PARTS_RIGHT="Align right",PARTS_ASK="Text for this element",
         PART_title="Title",PART_meta="Period and kind",PART_value="Value",PART_chart="Chart",PART_caption="Caption",PART_axis="Chart axes",PART_EXTRA="Value %d",PARTS_ARROW="+ Arrow",ARROW_right="Right",ARROW_left="Left",ARROW_up="Up",ARROW_down="Down",
         SHAPE_rect="Rectangle",SHAPE_round="Round",SHAPE_diamond="Diamond",SHAPE_triangle="Triangle",SHAPE_none="No surface",
-        PARTS_HINT="Drag elements, resize at the corner, right-click to align or hide. \"Done\" fixes them.",
+        PARTS_HINT="Drag elements and resize them at their corner; the free block area moves the block, the block corner resizes it. Right-click: align, hide. \"Done\" fixes.",
         BOARD_EDIT="Edit layout",BOARD_DONE="Finish editing",BOARD_GRID="Grid",BOARD_CANVAS="Free",
         BOARD_PAGE="Page: %s",BOARD_PAGE_N="Page %d",BOARD_NEW_PAGE="+ New page",BOARD_RENAME_PAGE="Rename page",
         BOARD_REMOVE_PAGE="Delete page",BOARD_REMOVE_PAGE_Q="Delete this page with its components and annotations?",
@@ -352,6 +352,7 @@ local function editOverlay(view,card)
     o:EnableMouse(true)
     o.grip=CreateFrame("Frame",nil,o)
     o.grip:SetSize(16,16); o.grip:SetPoint("BOTTOMRIGHT",0,0)
+    o.grip:SetFrameLevel((card:GetFrameLevel() or 1)+12)
     o.grip:EnableMouse(true)
     o.grip.tex=o.grip:CreateTexture(nil,"OVERLAY")
     o.grip.tex:SetAllPoints(); o.grip.tex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
@@ -763,8 +764,17 @@ function S.LayoutBoard(view)
         if it then
             if mode=="canvas" then local f=it.free; place(card,view.content,f.x,f.y,f.w,f.h)
             else place(card,view.content,L().rect(it.pos,cell)) end
+            -- M5c (owner 12.12.2026): in "Inhalt gestalten" the block stays movable and resizable exactly
+            -- as in edit mode. The overlay lies under the element frames (free block area moves the
+            -- block, an element moves the element) and its corner grip lies above them.
             local o=editOverlay(view,card)
-            if view.editing and rawget(view,"partCard")~=card then o:Show() else o:Hide() end
+            local designing=rawget(view,"partCard")==card
+            if view.editing then o:Show() else o:Hide() end
+            if designing then
+                ns.Theme.SetBackgroundColor(o,"none"); ns.Theme.SetBorderColor(o,"accent")
+            else
+                ns.Theme.SetBackdropAlpha(o,"dark","accent",0.25)
+            end
             S.LayoutPartEditor(view,card)
         end
     end
@@ -909,12 +919,12 @@ local function partBar(view)
     local bar=rawget(view,"partBar")
     if bar then return bar end
     bar=Theme.CreatePanel(view.content,"header","accent")
-    bar:SetSize(330,57)
+    bar:SetSize(330,30)
     bar:SetFrameLevel((view.content:GetFrameLevel() or 1)+60)
     local x=4
     local function add(key,width,style,fn)
         local b=Theme.CreateButton(bar,T(key),width,22,style,fn)
-        b:SetPoint("TOPLEFT",x,-4)
+        b:SetPoint("LEFT",x,0)
         x=x+width+4
         return b
     end
@@ -929,24 +939,6 @@ local function partBar(view)
     bar.shape=add("PARTS_SHAPE",64,"default",function(self) S.OpenPartShapes(view.partCard,self) end)
     bar.done=add("PARTS_DONE",98,"primary",function() S.EditParts(nil) end)
     bar:SetWidth(x)
-    local function handle(key,xPos,width,action)
-        local button=Theme.CreateButton(bar,T(key),width,22,"default")
-        button:SetPoint("TOPLEFT",xPos,-30)
-        button:SetScript("OnMouseDown",function(self,mouseButton)
-            local card=rawget(view,"partCard")
-            if card and mouseButton=="LeftButton" then
-                local edit=editOverlay(view,card)
-                edit[action](self,mouseButton)
-            end
-        end)
-        button:SetScript("OnMouseUp",function()
-            local drag=rawget(view,"drag")
-            if drag then drag.finish() end
-        end)
-        return button
-    end
-    bar.move=handle("PARTS_MOVE_BLOCK",4,123,"startMove")
-    bar.resize=handle("PARTS_SIZE_BLOCK",131,142,"startResize")
     view.partBar=bar
     return bar
 end

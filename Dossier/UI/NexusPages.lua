@@ -55,8 +55,16 @@ local TEXT={
         J_NULL="null ist nicht erlaubt",J_UNEXPECTED="Unerwartetes Zeichen",J_BAD_NUMBER="Ungültige Zahl",J_TRAILING_TEXT="Text nach dem Ende",
         J_TOO_LARGE="Zu groß",
         HUD_TITLE="HUD",HUD_TEXT="Ziehe im Bearbeitungsmodus eine Karte aus dem Dossier-Fenster oder wähle im Kartenmenü „Auf HUD anzeigen“.",
-        HUD_ADD="Auf HUD anzeigen",HUD_EMPTY="Keine Anzeigen auf dem HUD.",HUD_LOCK="Position fixieren",HUD_UNLOCK="Position bearbeiten",
+        HUD_ADD="Auf HUD anzeigen",HUD_EMPTY="Keine Anzeigen auf dem HUD.",HUD_LOCK="Sperren",HUD_UNLOCK="Entsperren",
         HUD_REMOVE="Vom HUD entfernen",HUD_STATE_LOCKED="fixiert",HUD_STATE_FREE="verschiebbar",HUD_MAX="Das HUD enthält bereits %d Anzeigen.",
+        HUD_EYEBROW="SPIELOBERFLÄCHE",HUD_SUMMARY="%d Anzeigen · %d sichtbar",HUD_SHOW_ALL="Alle einblenden",HUD_HIDE_ALL="Alle ausblenden",
+        HUD_SEARCH="Anzeigen durchsuchen …",HUD_SHOW="Einblenden",HUD_HIDE="Ausblenden",HUD_LOCATE="Anzeigen",HUD_OPTIONS="Optionen",
+        HUD_STATE_HIDDEN="ausgeblendet",HUD_GEOM="%d × %d · X %d / Y %d · %s",HUD_NONE_MATCH="Keine passenden Anzeigen.",
+        HUD_NEW="Neue Anzeige: %s",HUD_ADD_BUTTON="+ Zum HUD hinzufügen",HUD_VIEW="Dossier schließen und HUD ansehen",
+        HUD_NOTE="Ausblenden und Entfernen betreffen nur die HUD-Anzeige; die Komponente bleibt im Dossier.",
+        HUD_OPT_TITLE="HUD-Anzeige · Darstellung",HUD_OPT_W="Breite (px)",HUD_OPT_H="Höhe (px)",HUD_OPT_ALPHA="Deckkraft: %d %%",
+        HUD_OPT_LOCK="Fixiert (klickdurchlässig)",HUD_OPT_CLEAR="Transparenter Hintergrund",HUD_OPT_BARE="Nur Wert anzeigen (Mini-HUD)",
+        HUD_OPT_INFO="Das Original im Dossier bleibt unverändert. Nur diese Anzeige wird eingestellt.",HUD_OPT_SAVE="Speichern",HUD_OPT_CANCEL="Abbrechen",
         OPT_LOOK="Erscheinungsbild",OPT_MAIN="Hauptfarbe wählen",OPT_ACCENT="Akzentfarbe wählen",WS_DUP="Duplizieren",WS_COPY="%s · Kopie",WS_DELETE="Workspace löschen?",WS_PACKAGE="Komponenten exportieren",
         OPT_LOOK_HINT="Presets setzen Haupt- und Akzentfarbe. Die Kugeln oben rechts öffnen denselben Farbwähler.",
         OPT_VIEW="Sprache und Ansicht",OPT_CLASSIC_HINT="Die alte Ansicht bleibt erreichbar, bis Nexus alles abdeckt.",
@@ -116,8 +124,16 @@ local TEXT={
         J_NULL="null is not allowed",J_UNEXPECTED="Unexpected character",J_BAD_NUMBER="Invalid number",J_TRAILING_TEXT="Text after the end",
         J_TOO_LARGE="Too large",
         HUD_TITLE="HUD",HUD_TEXT="In layout edit mode, drag a card out of the Dossier window or choose “Show on HUD” from its menu.",
-        HUD_ADD="Show on HUD",HUD_EMPTY="No displays on the HUD.",HUD_LOCK="Lock position",HUD_UNLOCK="Edit position",
+        HUD_ADD="Show on HUD",HUD_EMPTY="No displays on the HUD.",HUD_LOCK="Lock",HUD_UNLOCK="Unlock",
         HUD_REMOVE="Remove from HUD",HUD_STATE_LOCKED="locked",HUD_STATE_FREE="movable",HUD_MAX="The HUD already has %d displays.",
+        HUD_EYEBROW="GAME SCREEN",HUD_SUMMARY="%d displays · %d visible",HUD_SHOW_ALL="Show all",HUD_HIDE_ALL="Hide all",
+        HUD_SEARCH="Search displays …",HUD_SHOW="Show",HUD_HIDE="Hide",HUD_LOCATE="Locate",HUD_OPTIONS="Options",
+        HUD_STATE_HIDDEN="hidden",HUD_GEOM="%d × %d · X %d / Y %d · %s",HUD_NONE_MATCH="No matching displays.",
+        HUD_NEW="New display: %s",HUD_ADD_BUTTON="+ Add to HUD",HUD_VIEW="Close Dossier and view HUD",
+        HUD_NOTE="Hiding and removing only affect the HUD display; the component stays in Dossier.",
+        HUD_OPT_TITLE="HUD display · Appearance",HUD_OPT_W="Width (px)",HUD_OPT_H="Height (px)",HUD_OPT_ALPHA="Opacity: %d %%",
+        HUD_OPT_LOCK="Locked (click-through)",HUD_OPT_CLEAR="Transparent background",HUD_OPT_BARE="Show value only (mini HUD)",
+        HUD_OPT_INFO="The original in Dossier stays unchanged. Only this display is configured.",HUD_OPT_SAVE="Save",HUD_OPT_CANCEL="Cancel",
         OPT_LOOK="Appearance",OPT_MAIN="Choose main colour",OPT_ACCENT="Choose accent colour",WS_DUP="Duplicate",WS_COPY="%s · Copy",WS_DELETE="Delete workspace?",WS_PACKAGE="Export components",
         OPT_LOOK_HINT="Presets set main and accent colour. The orbs at the top right open the same colour picker.",
         OPT_VIEW="Language and view",OPT_CLASSIC_HINT="The classic view stays available until Nexus covers everything.",
@@ -1615,7 +1631,10 @@ function S.RefreshHUD()
             for _,col in ipairs(rawget(card,"columns") or {}) do col:EnableMouse(not entry.locked) end
             positionProjection(card,entry)
             fillCard(card,entry)
-            card:Show()
+            card:SetAlpha(math.max(0.2,math.min(1,tonumber(entry.opacity) or 1)))
+            if entry.clear then ns.Theme.SetBackdropAlpha(card,"card","border",0)
+            else ns.Theme.SetBackgroundColor(card,"card"); ns.Theme.SetBorderColor(card,"border") end
+            if entry.hidden then card:Hide() else card:Show() end
         end
     end
     for entry,card in pairs(root.cards) do
@@ -1641,48 +1660,248 @@ function S.AddHUDCard(item,ws,w,h,x,y)
     return entry
 end
 
+-- M5c (owner 12.12.2026): the HUD page follows Prototype_v5: one row per display with direct
+-- actions (show/hide, lock, locate, options, remove), search, show/hide all and adding from the library.
+local function hudTitle(entry) return ns.NexusSpec.titleOf(entry.def,entry.item,lang()) end
+local function hudState(entry)
+    return T(entry.hidden and "HUD_STATE_HIDDEN" or entry.locked and "HUD_STATE_LOCKED" or "HUD_STATE_FREE")
+end
+local BARE_HIDE={"title","meta","caption"}
+-- "Show value only" hides title, meta line and caption of this display (its own copy of the item).
+local function setBare(entry,on)
+    local P=ns.NexusParts
+    if not (P and entry.def.view=="metric") then entry.bare=nil; return end
+    local w,h=tonumber(entry.w) or 150,tonumber(entry.h) or 70
+    if on and not entry.bare then
+        entry.savedParts=entry.item.parts and ns.NexusSpec.copy(entry.item.parts) or false
+        for _,id in ipairs(BARE_HIDE) do P.setHidden(entry.item,"metric",w,h,id,true,entry.def) end
+        P.set(entry.item,"metric",w,h,"value",0,0,w,h,entry.def)
+        entry.bare=true
+    elseif not on and entry.bare then
+        entry.item.parts=entry.savedParts or nil
+        entry.savedParts,entry.bare=nil,nil
+    end
+end
+local function flashProjection(entry)
+    local root=S.hudRoot
+    local card=root and root.cards[entry]
+    if not card then return end
+    local f=rawget(card,"flash")
+    if not f then
+        f=ns.Theme.CreatePanel(card,"none","accent")
+        f:SetPoint("TOPLEFT",-3,3); f:SetPoint("BOTTOMRIGHT",3,-3)
+        f:SetFrameLevel((card:GetFrameLevel() or 1)+20)
+        card.flash=f
+    end
+    local left=2
+    f:SetAlpha(1); f:Show()
+    f:SetScript("OnUpdate",function(self,dt)
+        left=left-(dt or 0)
+        if left<=0 then self:SetScript("OnUpdate",nil); self:Hide() else self:SetAlpha(math.min(1,left)) end
+    end)
+end
+function S.OpenHUDOptions(entry)
+    local Theme,C=ns.Theme,ns.NexusChrome
+    local d=S.hudOptions
+    if not d then
+        d=dialog(T("HUD_OPT_TITLE"),420,300)
+        local function field(key,y)
+            local l=C.text(d,"small","muted"); l:SetPoint("TOPLEFT",14,y); l:SetText(T(key))
+            local e=CreateFrame("EditBox",nil,d,Theme.BACKDROP_TEMPLATE)
+            Theme.ApplyBackdrop(e,"dark","border")
+            e:SetPoint("TOPLEFT",150,y+5); e:SetSize(90,22)
+            e:SetFontObject("GameFontHighlightSmall"); e:SetTextInsets(6,6,0,0)
+            e:SetAutoFocus(false); e:SetNumeric(true); e:SetMaxLetters(4)
+            e:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+            e:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+            return e
+        end
+        d.w=field("HUD_OPT_W",-44)
+        d.h=field("HUD_OPT_H",-74)
+        d.alphaLabel=C.text(d,"small","muted"); d.alphaLabel:SetPoint("TOPLEFT",14,-106)
+        d.alpha=Theme.CreateSlider(d,160,20,100,5,function(_,v) d.alphaValue=v; d.alphaLabel:SetText(T("HUD_OPT_ALPHA",v)) end)
+        d.alpha:SetPoint("TOPLEFT",150,-108)
+        d.lock=Theme.CreateCheckbox(d,T("HUD_OPT_LOCK")); d.lock:SetPoint("TOPLEFT",14,-136)
+        d.clear=Theme.CreateCheckbox(d,T("HUD_OPT_CLEAR")); d.clear:SetPoint("TOPLEFT",14,-160)
+        d.bare=Theme.CreateCheckbox(d,T("HUD_OPT_BARE")); d.bare:SetPoint("TOPLEFT",14,-184)
+        local info=C.text(d,"small","muted"); info:SetPoint("TOPLEFT",14,-212); info:SetPoint("RIGHT",-14,0)
+        info:SetJustifyH("LEFT"); info:SetText(T("HUD_OPT_INFO"))
+        d.save=Theme.CreateButton(d,T("HUD_OPT_SAVE"),110,24,"primary",function()
+            local e=rawget(d,"entry")
+            if not e then return end
+            local sw,sh=UIParent:GetWidth() or 1920,UIParent:GetHeight() or 1080
+            local bare=d.bare:IsShown() and d.bare:GetChecked() and true or false
+            local minW,minH=bare and 24 or 60,bare and 16 or 32
+            e.w=math.max(minW,math.min(sw,tonumber(d.w:GetText()) or e.w or 150))
+            e.h=math.max(minH,math.min(sh,tonumber(d.h:GetText()) or e.h or 70))
+            e.opacity=math.max(0.2,math.min(1,(tonumber(rawget(d,"alphaValue")) or 100)/100))
+            e.locked=d.lock:GetChecked() and true or false
+            e.clear=d.clear:GetChecked() and true or nil
+            setBare(e,false); setBare(e,bare)
+            d:Hide()
+            S.RefreshHUD()
+        end)
+        d.save:SetPoint("BOTTOMRIGHT",-14,12)
+        d.cancel=Theme.CreateButton(d,T("HUD_OPT_CANCEL"),100,24,"default",function() d:Hide() end)
+        d.cancel:SetPoint("RIGHT",d.save,"LEFT",-8,0)
+        S.hudOptions=d
+    end
+    d.entry=entry
+    d.w:SetText(tostring(math.floor((tonumber(entry.w) or 150)+0.5)))
+    d.h:SetText(tostring(math.floor((tonumber(entry.h) or 70)+0.5)))
+    local alpha=math.floor((tonumber(entry.opacity) or 1)*100+0.5)
+    d.alphaValue=alpha
+    d.alpha:SetValue(alpha); d.alphaLabel:SetText(T("HUD_OPT_ALPHA",alpha))
+    d.lock:SetChecked(entry.locked and true or false)
+    d.clear:SetChecked(entry.clear and true or false)
+    d.bare:SetChecked(entry.bare and true or false)
+    if entry.def.view=="metric" then d.bare:Show() else d.bare:Hide() end
+    S.ShowWindowChild(d)
+    return d
+end
+local function hudRow(view,i)
+    local Theme,C=ns.Theme,ns.NexusChrome
+    local row=view.rows[i]
+    if row then return row end
+    row=Theme.CreatePanel(view.list,"card","border")
+    row:SetHeight(44)
+    local function button(key,width,fn,style)
+        local b=Theme.CreateButton(row,T(key),width,22,style or "default",function() if row.entry then fn(row.entry) end end)
+        return b
+    end
+    row.remove=button("HUD_REMOVE",26,function(entry)
+        local list=hudEntries()
+        for k,e in ipairs(list) do if e==entry then table.remove(list,k); break end end
+        S.RefreshHUD()
+    end)
+    row.remove:SetLabel("×")
+    row.remove:SetPoint("RIGHT",-8,0)
+    row.options=button("HUD_OPTIONS",78,function(entry) S.OpenHUDOptions(entry) end)
+    row.options:SetPoint("RIGHT",row.remove,"LEFT",-4,0)
+    row.locate=button("HUD_LOCATE",78,function(entry)
+        entry.hidden=nil
+        S.RefreshHUD()
+        S.Hide()
+        flashProjection(entry)
+    end)
+    row.locate:SetPoint("RIGHT",row.options,"LEFT",-4,0)
+    row.lock=button("HUD_LOCK",88,function(entry) entry.locked=not entry.locked; S.RefreshHUD() end)
+    row.lock:SetPoint("RIGHT",row.locate,"LEFT",-4,0)
+    row.vis=button("HUD_HIDE",92,function(entry) entry.hidden=not entry.hidden or nil; S.RefreshHUD() end)
+    row.vis:SetPoint("RIGHT",row.lock,"LEFT",-4,0)
+    row.title=C.text(row,"body","text")
+    row.title:SetPoint("TOPLEFT",10,-6); row.title:SetPoint("RIGHT",row.vis,"LEFT",-8,0)
+    row.title:SetJustifyH("LEFT"); row.title:SetWordWrap(false)
+    row.geom=C.text(row,"small","muted")
+    row.geom:SetPoint("TOPLEFT",10,-25); row.geom:SetPoint("RIGHT",row.vis,"LEFT",-8,0)
+    row.geom:SetJustifyH("LEFT"); row.geom:SetWordWrap(false)
+    view.rows[i]=row
+    return row
+end
 local function refreshHUDPage(view)
     local entries=hudEntries()
-    if not entries[view.selected] then view.selected=#entries>0 and 1 or nil end
-    local entry=entries[view.selected]
-    if entry then
-        view.pick:SetLabel(ns.NexusSpec.titleOf(entry.def,entry.item,lang()).." · "..T(entry.locked and "HUD_STATE_LOCKED" or "HUD_STATE_FREE"))
-        view.lock:SetLabel(T(entry.locked and "HUD_UNLOCK" or "HUD_LOCK"))
-    else
-        view.pick:SetLabel(T("HUD_EMPTY"))
+    local visible=0
+    for _,e in ipairs(entries) do if not e.hidden then visible=visible+1 end end
+    view.summary:SetText(T("HUD_SUMMARY",#entries,visible))
+    local q=(view.search:GetText() or ""):lower()
+    local shown=0
+    for _,entry in ipairs(entries) do
+        local title=hudTitle(entry)
+        if q=="" or title:lower():find(q,1,true) then
+            shown=shown+1
+            local row=hudRow(view,shown)
+            row.entry=entry
+            row.title:SetText(title)
+            row.geom:SetText(T("HUD_GEOM",math.floor((tonumber(entry.w) or 0)+0.5),math.floor((tonumber(entry.h) or 0)+0.5),
+                math.floor((tonumber(entry.x) or 0)+0.5),math.floor((tonumber(entry.y) or 0)+0.5),hudState(entry)))
+            row.vis:SetLabel(T(entry.hidden and "HUD_SHOW" or "HUD_HIDE"))
+            row.lock:SetLabel(T(entry.locked and "HUD_UNLOCK" or "HUD_LOCK"))
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT",view.list,"TOPLEFT",0,-(shown-1)*48)
+            row:SetPoint("RIGHT",view.list,"RIGHT",0,0)
+            row:Show()
+        end
     end
-    view.lock:SetEnabled(entry~=nil)
-    view.remove:SetEnabled(entry~=nil)
+    for i=shown+1,#view.rows do view.rows[i].entry=nil; view.rows[i]:Hide() end
+    view.list:SetHeight(math.max(1,shown*48))
+    if shown==0 then
+        view.empty:SetText(#entries==0 and (T("HUD_EMPTY").." "..T("HUD_TEXT")) or T("HUD_NONE_MATCH"))
+        view.empty:Show()
+    else view.empty:Hide() end
+    local def=rawget(view,"newRef") and ns.NexusSpec.get(view.newRef)
+    if not def then
+        local first=ns.NexusSpec.list()[1]
+        def=first and first.def
+        view.newRef=def and def.id
+    end
+    view.pick:SetLabel(T("HUD_NEW",def and ns.NexusSpec.titleOf(def,nil,lang()) or "–"))
+    view.add:SetEnabled(def~=nil and #entries<MAX_HUD)
+    view.showAll:SetEnabled(visible<#entries)
+    view.hideAll:SetEnabled(visible>0)
 end
 S.RegisterPage("hud","NAV_HUD",function(view)
     local Theme,C=ns.Theme,ns.NexusChrome
-    local card=Theme.CreateCard(view,T("HUD_TITLE"))
-    card:SetPoint("TOPLEFT"); card:SetPoint("RIGHT"); card:SetHeight(135)
-    local text=Theme.CreateText(card,"GameFontHighlight","muted")
-    text:SetPoint("TOPLEFT",12,-31); text:SetPoint("RIGHT",-12,0)
-    text:SetText(T("HUD_TEXT"))
-    view.pick=C.dropdown(card,235,function(self)
+    view.rows={}
+    local eyebrow=C.eyebrow(view,T("HUD_EYEBROW"))
+    eyebrow:SetPoint("TOPLEFT",0,0)
+    view.summary=C.text(view,"h1","text")
+    view.summary:SetPoint("TOPLEFT",0,-16)
+    local function setAll(hidden)
+        for _,e in ipairs(hudEntries()) do e.hidden=hidden or nil end
+        S.RefreshHUD()
+    end
+    view.hideAll=Theme.CreateButton(view,T("HUD_HIDE_ALL"),120,23,"default",function() setAll(true) end)
+    view.hideAll:SetPoint("TOPRIGHT",0,-4)
+    view.showAll=Theme.CreateButton(view,T("HUD_SHOW_ALL"),120,23,"default",function() setAll(false) end)
+    view.showAll:SetPoint("RIGHT",view.hideAll,"LEFT",-6,0)
+    local search=CreateFrame("EditBox",nil,view,Theme.BACKDROP_TEMPLATE)
+    Theme.ApplyBackdrop(search,"dark","border")
+    search:SetPoint("TOPLEFT",0,-48); search:SetPoint("RIGHT",0,0); search:SetHeight(26)
+    search:SetFontObject("GameFontHighlightSmall"); search:SetTextInsets(8,8,0,0)
+    search:SetAutoFocus(false); search:SetMaxLetters(60)
+    search:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+    search:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+    local hint=C.text(search,"small","muted")
+    hint:SetPoint("LEFT",8,0); hint:SetText(T("HUD_SEARCH"))
+    search:SetScript("OnTextChanged",function(self)
+        if (self:GetText() or "")=="" then hint:Show() else hint:Hide() end
+        refreshHUDPage(view)
+    end)
+    view.search=search
+    local scroll=CreateFrame("ScrollFrame",nil,view,"UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT",0,-84); scroll:SetPoint("BOTTOMRIGHT",-24,96)
+    view.list=CreateFrame("Frame",nil,scroll)
+    view.list:SetSize(600,1)
+    scroll:SetScrollChild(view.list)
+    scroll:SetScript("OnSizeChanged",function(self,w) view.list:SetWidth(math.max(200,tonumber(w) or self:GetWidth() or 600)) end)
+    view.scroll=scroll
+    view.empty=C.text(view,"body","muted")
+    view.empty:SetPoint("TOPLEFT",0,-92); view.empty:SetPoint("RIGHT",0,0); view.empty:SetJustifyH("LEFT")
+    local rule=C.rule(view,false)
+    rule:SetPoint("BOTTOMLEFT",0,88); rule:SetPoint("BOTTOMRIGHT",0,88)
+    view.pick=C.dropdown(view,300,function(self)
         local choices={}
-        for i,entry in ipairs(hudEntries()) do
-            local title=ns.NexusSpec.titleOf(entry.def,entry.item,lang())
-            choices[#choices+1]={i..". "..title,function() view.selected=i; refreshHUDPage(view) end}
+        for _,e in ipairs(ns.NexusSpec.list()) do
+            local id=e.def.id
+            choices[#choices+1]={ns.NexusSpec.titleOf(e.def,nil,lang()),function() view.newRef=id; refreshHUDPage(view) end}
         end
         if #choices>0 then S.BoardPopup(self,choices) end
     end)
-    view.pick:SetPoint("TOPLEFT",12,-88)
-    view.lock=Theme.CreateButton(card,T("HUD_LOCK"),128,23,"default",function()
-        local entry=hudEntries()[view.selected]
-        if not entry then return end
-        entry.locked=not entry.locked
-        S.RefreshHUD()
+    view.pick:SetPoint("BOTTOMLEFT",0,52)
+    view.add=Theme.CreateButton(view,T("HUD_ADD_BUTTON"),170,23,"primary",function()
+        local id=rawget(view,"newRef")
+        if not id then return end
+        local n=#hudEntries()
+        local sw,sh=UIParent:GetWidth() or 1920,UIParent:GetHeight() or 1080
+        local w,h=220,90
+        S.AddHUDCard({ref=id},workspaceSettings(),w,h,(sw-w)/2+n*24,(sh+h)/2-n*24)
     end)
-    view.lock:SetPoint("LEFT",view.pick,"RIGHT",8,0)
-    view.remove=Theme.CreateButton(card,T("HUD_REMOVE"),128,23,"default",function()
-        if not view.selected then return end
-        table.remove(hudEntries(),view.selected)
-        S.RefreshHUD()
-    end)
-    view.remove:SetPoint("LEFT",view.lock,"RIGHT",8,0)
+    view.add:SetPoint("LEFT",view.pick,"RIGHT",8,0)
+    view.viewHUD=Theme.CreateButton(view,T("HUD_VIEW"),240,23,"default",function() S.Hide() end)
+    view.viewHUD:SetPoint("BOTTOMRIGHT",0,52)
+    local note=C.text(view,"small","muted")
+    note:SetPoint("BOTTOMLEFT",0,20); note:SetPoint("RIGHT",0,0); note:SetJustifyH("LEFT")
+    note:SetText(T("HUD_NOTE"))
 end,refreshHUDPage)
 
 -- Options -------------------------------------------------------------------------------------------
