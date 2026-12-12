@@ -114,6 +114,7 @@ T("combat.model","combat.units",2,"","Modell einer NPC-Art","NPC model","Modelld
 T("combat.target","combat.units",2,"","Ziel","Target","Wechsel des eigenen Ziels und Fokus.","Changes of the own target and focus.","ziel fokus target focus")
 T("combat.threat","combat.units",3,"","Bedrohung","Threat","Bedrohungswerte gegenüber Gegnern.","Threat values against enemies.","bedrohung aggro threat")
 T("combat.player","combat.players",2,"PH","Gesehener Spieler","Seen player","Spielercharakter in der Nähe mit Klasse, Stufe, Rasse, Gilde und Ort.","Nearby player character with class, level, race, guild and location.","spieler fremde klasse gilde player class guild")
+T("combat.presence","combat.players",2,"PH","Spielerbegegnung","Player sighting","Erscheinen und Verschwinden sichtbarer Spielernamensplaketten mit eigenem Standort.","Player nameplates appearing and disappearing, with your own location.","begegnung sichtbarkeit namensplakette encounter sighting nameplate")
 T("combat.state","combat.encounters",1,"","Kampfbeginn und -ende","Combat start and end","Eintritt in den Kampf und Ende des Kampfes.","Entering and leaving combat.","kampf kampfzeit combat fight")
 T("combat.message","combat.encounters",2,"","Kampfmeldung","Combat message","Erfahrungs- und Todesmeldungen des Kampfes.","Experience and death messages of combat.","kampf erfahrung tod meldung combat message xp")
 T("encounter.state","combat.encounters",1,"","Bosskampf","Encounter","Beginn und Ende eines Bosskampfes mit Erfolg.","Start and end of a boss encounter with success.","boss bosskampf raid dungeon encounter wipe")
@@ -251,6 +252,10 @@ Catalog.fields={
     action=ref,counterparty=ref,samples=ref,contexts=ref,
     flags={"Bits: 1 fallend, 2 fliegend, 4 schwimmend, 8 unter Wasser, 16 Reittier, 32 drinnen, 64 Flugroute, 128 Kampf, 256 tot, 512 Erholung, 1024 verstohlen, 2048 AFK",
         "bits: 1 falling, 2 flying, 4 swimming, 8 submerged, 16 mounted, 32 indoors, 64 taxi, 128 combat, 256 dead, 512 resting, 1024 stealth, 2048 AFK"},
+    ["combat.presence.sighting"]={"Sichtungskennung innerhalb der Sitzung","sighting ID within the session"},
+    ["combat.presence.stage"]={"appeared: eingeblendet, removed: ausgeblendet","appeared: shown, removed: hidden"},
+    ["combat.presence.x"]={"Eigener Kartenstandort (0 bis 1)","own map position (0 to 1)"},
+    ["combat.presence.y"]={"Eigener Kartenstandort (0 bis 1)","own map position (0 to 1)"},
     ["cooldown.start.duration"]={"Millisekunden","milliseconds"},["cooldown.start.remaining"]={"Millisekunden","milliseconds"},
     ["character.itemlevels.average"]={"Gegenstandsstufe × 100","item level × 100"},
     ["character.itemlevels.equipped"]={"Gegenstandsstufe × 100","item level × 100"},

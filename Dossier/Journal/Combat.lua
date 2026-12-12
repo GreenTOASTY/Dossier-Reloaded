@@ -22,6 +22,7 @@ define("state",{"state:text","map:int?"})
 define("target",{"kind:text","guid:text?","unit:ref?","npc:int?"})
 define("player",{"guid:text","token:text","name:text?","realm:text?","level:int?","class:int?","race:text?",
     "guild:text?","faction:text?","reaction:int?","map:int?","x:number?","y:number?"})
+define("presence",{"guid:text","stage:text","sighting:int","map:int?","x:number?","y:number?"})
 define("killer",{"kill:ref","guid:text","name:text?","realm:text?"})
 define("message",{"kind:text","message:text?","name:text?","amount:int?"})
 define("threat",{"mob:text","unit:text","tanking:bool?","status:int?","scaled:int?","raw:int?","value:int?"})
@@ -89,10 +90,10 @@ local function playerSnapshot(token,guid)
     return seq
 end
 K.playerSnapshot=playerSnapshot
-local function snapshot(token,force)
+local function snapshot(token,force,raw)
     token=text(token)
     if not token then return end
-    local raw=text(read(UnitGUID,token))
+    raw=raw or text(read(UnitGUID,token))
     if raw and raw:find("^Player%-") then
         if raw~=text(read(UnitGUID,"player")) then return playerSnapshot(token,raw) end
         return
@@ -194,7 +195,30 @@ end)
 for event,token in pairs({UPDATE_MOUSEOVER_UNIT="mouseover",PLAYER_SOFT_ENEMY_CHANGED="softenemy"}) do
     E.on(event,function() snapshot(token) end)
 end
-E.on("NAME_PLATE_UNIT_ADDED",function(token) snapshot(token) end)
+-- A nameplate is a client observation, not a distance measurement or an interaction.
+-- Pair the callbacks by token: UnitGUID may already be unavailable when the plate is removed.
+local plates,sighting={},0
+local function presence(stage,guid,id)
+    local map,x,y=position()
+    return emit("presence",{guid=guid,stage=stage,sighting=id,map=map,x=x,y=y})
+end
+E.on("NAME_PLATE_UNIT_ADDED",function(token)
+    token=text(token)
+    if not token or not token:match("^nameplate%d+$") then return end
+    local guid=text(read(UnitGUID,token))
+    if not guid then return end
+    if plates[token] and plates[token].guid==guid then return end
+    -- If the token was reassigned without a removal callback, the earlier end is unknown.
+    plates[token]=nil
+    snapshot(token,nil,guid)
+    if guid:match("^Player%-%d+%-%x%x%x%x%x%x%x%x$") and guid~=text(read(UnitGUID,"player")) then
+        local id=sighting+1
+        if presence("appeared",guid,id) then
+            sighting=id
+            plates[token]={guid=guid,id=id}
+        end
+    end
+end)
 -- P5.35 (L1) Inside instances the client withholds PARTY_KILL and UNIT_DIED from add-ons (two real
 -- dungeon runs on 11.12.2026: no kill at all). A visible creature (target or nameplate) that turns
 -- dead is a death observation with its own signal; credit stays "observed" unless other signals add more.
@@ -206,7 +230,16 @@ local function observeDeath(token)
     if guid and not guid:find("^GameObject") then kill("unit-dead-observed",guid,"unknown") end
 end
 E.on("UNIT_HEALTH",observeDeath)
-E.on("NAME_PLATE_UNIT_REMOVED",observeDeath)
+E.on("NAME_PLATE_UNIT_REMOVED",function(token)
+    token=text(token)
+    if not token then return end
+    local plate=plates[token]
+    if plate then
+        plates[token]=nil
+        presence("removed",plate.guid,plate.id)
+    end
+    observeDeath(token)
+end)
 E.on("UNIT_TARGET",function(unit) if text(unit)=="pet" then snapshot("pettarget") end end)
 -- P5.19 Threat of the player and the own pet on the current target, from the client's own threat API
 -- Emit every changed readable threat observation. Secret or missing values stay empty.
@@ -282,8 +315,9 @@ local function message(event,msg)
 end
 -- CHAT_MSG_COMBAT_HOSTILE_DEATH does not exist in Forever 1.60.1.71346 (unavailable-event); not registered.
 E.on("CHAT_MSG_COMBAT_XP_GAIN",function(msg) message("CHAT_MSG_COMBAT_XP_GAIN",msg) end)
-E.on("PLAYER_LEAVING_WORLD",function() K.last=nil end)
+E.on("PLAYER_LEAVING_WORLD",function() K.last=nil; plates={} end)
 E.on("DOSSIER_SESSION_STARTED",function()
+    plates,sighting={},0
     for k in pairs(seen) do seen[k]=nil end
     for k in pairs(K.kills) do K.kills[k]=nil end
     for k in pairs(K.names) do K.names[k]=nil end
