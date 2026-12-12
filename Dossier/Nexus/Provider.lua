@@ -54,6 +54,9 @@ P.sources={
         fields={map={"int"},actor={"int"}}},
     -- A10: own crafting from the client's "you create" line
     crafts={types={"craft.seen@1","craft.seen@2"},label={"Hergestellt","Crafted"},unit="count",fields={item={"text"},actor={"int"}}},
+    -- A18.02: battleground objective states shown on screen (enhanced.60 pvp.objective@1)
+    pvp_objective={types={"pvp.objective@1"},label={"Schlachtfeldziele","Battleground objectives"},unit="count",
+        fields={text={"text"},value={"int"},max={"int"},left={"int"},right={"int"},map={"int"},actor={"int"}}},
     activity={types={},label={"Aktive Spielzeit","Active play time"},unit="seconds",fields={}},
 }
 
@@ -374,6 +377,9 @@ readers["craft.seen@1"]=function(seq,f,at)
     push("crafts",{t=at,seq=seq,item=f.item})
 end
 readers["craft.seen@2"]=readers["craft.seen@1"]
+readers["pvp.objective@1"]=function(seq,f,at)
+    push("pvp_objective",{t=at,seq=seq,text=f.text,value=f.value,max=f.max,left=f.left,right=f.right,map=f.map})
+end
 readers["duel.state@1"]=function(seq,f,at)
     push("duels",{t=at,seq=seq,stage=f.stage,opponent=f.opponent})
 end
