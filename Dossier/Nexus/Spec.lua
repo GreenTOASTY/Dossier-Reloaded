@@ -257,6 +257,8 @@ S.BUILTIN={
         {query={source="pvp_match",group="name"}}),
     C("pvp-match-honor","Eigene Ehre aus Schlachtfeldergebnissen","Own honor from battleground results","metric",
         {formula={query={source="pvp_match",measure={agg="sum",field="honor"}}}}),
+    C("players-met","Häufig getroffene Spieler","Players met most often","list",{query={source="players",group="name",limit=6}}),
+    C("players-distinct","Verschiedene Spieler gesehen","Distinct players seen","metric",{formula={query={source="players",measure={agg="distinct",field="guid"}}}}),
     C("duel-results","Duellergebnisse","Duel results","table",{query={source="duels",group="result"}}),
     C("duel-opponents","Duelle nach Gegner","Duels by opponent","list",{query={source="duels",group="opponent",limit=6}}),
     -- enhanced.59: more building blocks for the starter workspaces (ANFORDERUNGSKATALOG A02, A03, A09, A11, A22, A24)

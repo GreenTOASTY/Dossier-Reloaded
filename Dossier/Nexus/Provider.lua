@@ -34,12 +34,15 @@ P.sources={
     -- ANFORDERUNGSKATALOG A39: duel course and the client's own result line (local only)
     duels={types={"duel.state@1","game.notice@2"},label={"Duelle","Duels"},unit="count",
         fields={stage={"text"},opponent={"text"},result={"text"},actor={"int"}}},
+    -- A17.01/A19.02: one record per nameplate sighting of another player, with the last seen details (local only)
+    players={types={"combat.presence@1","combat.player@1"},label={"Spielerbegegnungen","Player encounters"},unit="count",
+        fields={name={"text"},guid={"text"},faction={"text"},class={"int"},level={"int"},guild={"text"},map={"int"},actor={"int"}}},
     activity={types={},label={"Aktive Spielzeit","Active play time"},unit="seconds",fields={}},
 }
 
 local function fresh()
     local s={upto=0,first=nil,last=nil,version=0,records={},seen={},npcNames={},sessions={},spans={},
-        xp={},own={},interactions={},windows={},claims={},pending={},offers={},mails={},evidence={},signals={},building=false,ready=false}
+        xp={},own={},players={},interactions={},windows={},claims={},pending={},offers={},mails={},evidence={},signals={},building=false,ready=false}
     for id in pairs(P.sources) do s.records[id]={} end
     return s
 end
@@ -307,6 +310,18 @@ readers["pvp.match@1"]=function(seq,f,at)
 end
 readers["identity.actor@1"]=function(seq,f)
     if type(f.name)=="string" then P.state.own[seq]=f.name end
+end
+readers["combat.player@1"]=function(seq,f)
+    if type(f.guid)~="string" then return end
+    local known=P.state.players[f.guid] or {}
+    for _,k in ipairs({"name","faction","class","level","guild"}) do if f[k]~=nil then known[k]=f[k] end end
+    P.state.players[f.guid]=known
+end
+readers["combat.presence@1"]=function(seq,f,at)
+    if f.stage~="appeared" or type(f.guid)~="string" then return end
+    local known=P.state.players[f.guid] or {}
+    push("players",{t=at,seq=seq,guid=f.guid,name=known.name,faction=known.faction,class=known.class,
+        level=known.level,guild=known.guild,map=f.map})
 end
 readers["duel.state@1"]=function(seq,f,at)
     push("duels",{t=at,seq=seq,stage=f.stage,opponent=f.opponent})
