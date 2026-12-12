@@ -224,7 +224,31 @@ local function remember(key,value)
 end
 function Q.forget() cache,order={},{} end
 
--- Runs a checked query. scope: global filters of the workspace ({actor=N} = one character).
+-- M5: extra filters of the workspace (global filter bar, linked selection) and of one card. Only
+-- conditions on fields the source has apply; the rest are ignored for that source.
+local function extraWhere(src,scope)
+    local list=type(scope)=="table" and scope.where
+    if type(list)~="table" then return nil end
+    local out={}
+    for _,c in ipairs(list) do
+        if type(c)=="table" and src.fields[c[1]] and OPS[c[2]] and (scalar(c[3]) or (c[2]=="in" and type(c[3])=="table")) then
+            out[#out+1]=c
+        end
+        if #out>=16 then break end
+    end
+    return #out>0 and out or nil
+end
+Q.extraWhere=extraWhere
+local function passes(rec,list)
+    if not list then return true end
+    for _,c in ipairs(list) do
+        if not test(rec[c[1]],c[2],c[3]) then return false end
+    end
+    return true
+end
+
+-- Runs a checked query. scope: global filters of the workspace ({actor=N} = one character,
+-- where={{field,op,value},...} = extra conditions, see extraWhere).
 -- Result: {value=?, rows={{key,value,n}}?, unit, coverage, from, to}
 function Q.run(q,parentRange,scope)
     local unit,err=Q.checkQuery(q)
@@ -233,7 +257,8 @@ function Q.run(q,parentRange,scope)
     local actor=type(scope)=="table" and scope.actor or nil
     local from,to=Q.resolveRange(q.range,parentRange)
     local cov=P.coverage(q.source,from,to)
-    local key=Q.serialize({q,from,to,P.state.version,cov.status,actor or false})
+    local more=extraWhere(P.sources[q.source],scope)
+    local key=Q.serialize({q,from,to,P.state.version,cov.status,actor or false,more or false})
     if cache[key] then return cache[key] end
     local m=measureOf(q)
     local result={unit=unit,coverage=cov,from=from,to=to}
@@ -260,7 +285,7 @@ function Q.run(q,parentRange,scope)
     local groups,total={},{n=0,sum=0,set={}}
     local where=q.where or {}
     for _,rec in ipairs(list) do
-        if rec.t>=from and rec.t<=to and (actor==nil or rec.actor==actor) then
+        if rec.t>=from and rec.t<=to and (actor==nil or rec.actor==actor) and passes(rec,more) then
             local pass=true
             for _,c in ipairs(where) do
                 if not test(rec[c[1]],c[2],c[3]) then pass=false; break end
@@ -296,6 +321,37 @@ function Q.run(q,parentRange,scope)
         result.rows=rows
     end
     return remember(key,result)
+end
+
+-- M5 timeline: the single records of a query in time order (the newest `max`, default 60), each
+-- {t, label, value}. The label is the group field, else a descriptive field of the source.
+local LABEL_FIELDS={"name","zone","cause","trigger","subzone"}
+function Q.events(q,parentRange,scope,max)
+    local unit,err=Q.checkQuery(q)
+    if not unit then return {error=err,events={}} end
+    P.ensure()
+    max=math.max(1,math.min(Q.MAX_LIMIT,tonumber(max) or 60))
+    local src=P.sources[q.source]
+    local actor=type(scope)=="table" and scope.actor or nil
+    local from,to=Q.resolveRange(q.range,parentRange)
+    local more=extraWhere(src,scope)
+    local label=q.group and src.fields[q.group] and q.group
+    if not label then for _,f in ipairs(LABEL_FIELDS) do if src.fields[f] then label=f; break end end end
+    local m=measureOf(q)
+    local out={}
+    if q.source=="activity" then return {events=out,from=from,to=to,unit=unit,coverage=P.coverage(q.source,from,to)} end
+    for _,rec in ipairs(P.records(q.source)) do
+        if rec.t>=from and rec.t<=to and (actor==nil or rec.actor==actor) and passes(rec,more) and passes(rec,q.where) then
+            out[#out+1]={t=rec.t,label=label and rec[label] or nil,value=m.field and rec[m.field] or nil}
+        end
+    end
+    table.sort(out,function(a,b) return a.t<b.t end)
+    if #out>max then
+        local tail={}
+        for i=#out-max+1,#out do tail[#tail+1]=out[i] end
+        out=tail
+    end
+    return {events=out,from=from,to=to,unit=unit,coverage=P.coverage(q.source,from,to)}
 end
 
 -- Evaluates a formula tree. Returns {value=?, unit, status="ok"|"no-data"|"partial"|..., coverage}

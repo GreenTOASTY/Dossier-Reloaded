@@ -13,7 +13,8 @@ local P={MAX_LABELS=8,MAX_LABEL_TEXT=120,MAX_VALUES=6,MAX_ARROWS=6,UNIT=1000}
 ns.NexusParts=P
 
 -- Elements per card kind (metric cards show a value, lists and bars a chart).
-P.KINDS={metric={"title","meta","value","caption"},rows={"title","meta","chart","caption"},bars={"title","meta","chart","axis","caption"}}
+P.KINDS={metric={"title","meta","value","caption"},rows={"title","meta","chart","caption"},bars={"title","meta","chart","axis","caption"},
+    line={"title","meta","chart","axis","caption"},table={"title","meta","chart","caption"},timeline={"title","meta","chart","axis","caption"}}
 P.TEXT={title=true,meta=true,value=true,caption=true}
 P.SHAPES={"rect","round","diamond","triangle","none"}
 local SHAPE={}
@@ -69,9 +70,10 @@ function P.defaults(kind,w,h)
         else
             put("title",10,8,w-40,15,"LEFT")
             put("meta",10,25,w-20,13,"LEFT")
-            local axisHeight=kind=="bars" and 14 or 0
+            local axis=kind=="bars" or kind=="line" or kind=="timeline"
+            local axisHeight=axis and 14 or 0
             put("chart",10,44,w-20,h-44-26-axisHeight)
-            if kind=="bars" then put("axis",10,h-39,w-20,13) end
+            if axis then put("axis",10,h-39,w-20,13) end
             put("caption",10,h-21,w-20,13,"LEFT")
         end
     end

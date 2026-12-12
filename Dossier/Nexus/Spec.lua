@@ -16,7 +16,10 @@ local S={FORMAT="component/1",FORMAT2="component/2",PACKAGE="package/1",MAX_TITL
 -- the rules should allow any block, several labels and values, a chart, arrows). component/1 stays valid.
 ns.NexusSpec=S
 
-S.VIEWS={metric=true,list=true,bar=true}
+S.VIEWS={metric=true,list=true,bar=true,line=true,table=true,timeline=true}
+-- M5: card kind of a view (UI/NexusPages.lua builds one frame type per kind)
+S.CARD_KINDS={metric="metric",list="rows",bar="bars",line="line",table="table",timeline="timeline"}
+function S.cardKind(def) return def and S.CARD_KINDS[def.view] or "metric" end
 S.UNITS={count=true,number=true,ratio=true,copper=true,["copper/h"]=true,["copper/count"]=true,xp=true,["xp/h"]=true,seconds=true,["count/h"]=true}
 S.LABELS={cause=true}
 local KEYS={dossier=true,id=true,title=true,view=true,formula=true,defs=true,query=true,unit=true,
@@ -101,12 +104,12 @@ function S.validate(def)
             if u and not S.UNITS[u] and def.unit==nil then err("unit",u) end
             unit=u
         end
-    elseif def.view=="list" or def.view=="bar" then
+    elseif def.view=="list" or def.view=="bar" or def.view=="line" or def.view=="table" or def.view=="timeline" then
         if def.formula~=nil or def.defs~=nil then err("rows-formula") end
         if def.query==nil then err("query","missing") else
             local u,why=Q.checkQuery(def.query)
             if not u then err("query",why)
-            elseif def.query.group==nil then err("query","group") end
+            elseif def.query.group==nil and def.view~="timeline" then err("query","group") end
             if u and not S.UNITS[u] and def.unit==nil then err("unit",u) end
             unit=u
         end
@@ -220,6 +223,16 @@ S.BUILTIN={
     C("kills-by-hour","Kills nach Stunde","Kills by hour","bar",{query={source="kills",group="hour",sort="key",limit=24}}),
     C("gold-by-day","Gold je Tag","Gold per day","bar",{query={source="money",group="day",measure={agg="sum",field="amount"},sort="key",limit=14}}),
     C("xp-by-day","Erfahrung je Tag","Experience per day","bar",{query={source="xp",group="day",measure={agg="sum",field="amount"},sort="key",limit=14}}),
+    -- M5: line, table and timeline
+    C("gold-trend","Goldverlauf je Stunde","Gold trend per hour","line",{query={source="money",group="hour",measure={agg="sum",field="amount"},sort="key",limit=48}}),
+    C("xp-trend","Erfahrungsverlauf je Stunde","Experience trend per hour","line",{query={source="xp",group="hour",measure={agg="sum",field="amount"},sort="key",limit=48}}),
+    C("kills-trend","Kills je Stunde (Linie)","Kills per hour (line)","line",{query={source="kills",group="hour",sort="key",limit=48}}),
+    C("mob-table","Gegner-Tabelle","Enemy table","table",{query={source="kills",group="name",limit=12}}),
+    C("zone-table","Gebiets-Tabelle","Zone table","table",{query={source="zones",group="zone",limit=12}}),
+    C("gold-table","Gold nach Anlass (Tabelle)","Gold by cause (table)","table",{query={source="money",group="cause",measure={agg="sum",field="amount"},limit=12},labels="cause"}),
+    C("kill-timeline","Kill-Zeitleiste","Kill timeline","timeline",{query={source="kills",group="name"}}),
+    C("gold-timeline","Gold-Zeitleiste","Gold timeline","timeline",{query={source="money",group="cause",measure={agg="sum",field="amount"}},labels="cause"}),
+    C("zone-timeline","Gebiets-Zeitleiste","Zone timeline","timeline",{query={source="zones",group="zone"}}),
 }
 S.DEFAULT_ITEMS={"kills","net-gold","gold-per-hour","xp-per-hour","active-time","income","top-mobs","gold-by-cause"}
 local builtinById={}
@@ -349,7 +362,32 @@ function S.setItem(ws,index,changes)
     if changes.title~=nil then item.title=changes.title~="" and plain(changes.title,S.MAX_TITLE) or nil end
     if changes.range~=nil then item.range=S.ITEM_RANGES[changes.range] and changes.range or nil end
     if changes.scope~=nil then item.scope=(changes.scope=="all" or changes.scope=="character") and changes.scope or nil end
+    if changes.where~=nil then
+        local list=S.checkWhere(S.get(item.ref),changes.where)
+        if not list then return false end
+        item.where=#list>0 and list or nil
+    end
     return true
+end
+-- M5: own filter of one card (item.where), checked against the source of its definition. Returns the
+-- copied list or nil. Metric definitions use the sources of their formula queries (first one).
+local function sourceOf(node,depth)
+    if type(node)~="table" or (depth or 0)>12 then return nil end
+    if type(node.query)=="table" then return node.query.source end
+    for _,a in ipairs(node.args or {}) do local s=sourceOf(a,(depth or 0)+1); if s then return s end end
+end
+function S.sourceOf(def)
+    if not def then return nil end
+    if type(def.query)=="table" then return def.query.source end
+    return sourceOf(def.formula)
+end
+function S.checkWhere(def,list)
+    if type(list)~="table" or #list>8 then return nil end
+    local src=S.sourceOf(def)
+    if not src then return #list==0 and {} or nil end
+    if #list==0 then return {} end
+    if not ns.NexusQuery.checkQuery({source=src,where=list}) then return nil end
+    return copy(list)
 end
 function S.titleOf(def,item,lang)
     if item and item.title then return item.title end

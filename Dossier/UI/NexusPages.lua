@@ -33,7 +33,11 @@ local TEXT={
         LIB_CREATE="+ Komponente erstellen",CREATE_TEMPLATE="Vorlage",CREATE_VALUES="Weitere Kennzahlen",CREATE_ADD_VALUE="+ Kennzahl",CREATE_CLEAR="Leeren",
         CREATE_CARD_MENU="Als eigene Komponente speichern",CREATE_DONE="„%s“ gespeichert.",CREATE_BAD="Komponente konnte nicht gespeichert werden.",
         ORIGIN_builtin="eingebaut",ORIGIN_own="eigene",ORIGIN_import="importiert",
-        V_METRIC="Kennzahl",V_LIST="Liste",V_BAR="Balken",
+        V_METRIC="Kennzahl",V_LIST="Liste",V_BAR="Balken",V_LINE="Linie",V_TABLE="Tabelle",V_TIMELINE="Zeitleiste",
+        FILTER_ADD="+ Filter",FILTER_SEL="Auswahl",FILTER_WS_TITLE="Filter für den Workspace",FILTER_CARD_TITLE="Filter dieser Karte",
+        FILTER_FIELD="Feld",FILTER_VALUE="Wert",FILTER_APPLY="Hinzufügen",FILTER_CLEAR="Alle entfernen",FILTER_HINT="Gilt für alle Karten, deren Quelle das Feld kennt. Klick auf eine Zeile oder Säule wählt aus.",
+        FILTER_CARD_HINT="Gilt nur für diese Karte.",FILTER_NONE="Keine Filter.",MENU_FILTER="Filter …",
+        TBL_KEY="Eintrag",TBL_VALUE="Wert",TBL_N="Anzahl",TBL_SHARE="Anteil",TL_COUNT="%d Ereignisse",
         MENU_EDIT="Bearbeiten",MENU_EXPORT="Als Text exportieren",MENU_LEFT="Nach vorn",MENU_RIGHT="Nach hinten",MENU_REMOVE="Aus Workspace entfernen",
         EXPORT_TITLE="Komponente als Text (zum Teilen oder Importieren)",
         B_TITLE="Komponente bearbeiten",B_NAME="Titel",B_PERIOD="Zeitraum",B_SCOPE="Charaktere",B_RANGE_WS="Wie Workspace",
@@ -102,7 +106,11 @@ local TEXT={
         LIB_CREATE="+ Create component",CREATE_TEMPLATE="Template",CREATE_VALUES="Additional values",CREATE_ADD_VALUE="+ Value",CREATE_CLEAR="Clear",
         CREATE_CARD_MENU="Save as own component",CREATE_DONE="Saved “%s”.",CREATE_BAD="Could not save component.",
         ORIGIN_builtin="built-in",ORIGIN_own="own",ORIGIN_import="imported",
-        V_METRIC="Figure",V_LIST="List",V_BAR="Bars",
+        V_METRIC="Figure",V_LIST="List",V_BAR="Bars",V_LINE="Line",V_TABLE="Table",V_TIMELINE="Timeline",
+        FILTER_ADD="+ Filter",FILTER_SEL="Selection",FILTER_WS_TITLE="Workspace filter",FILTER_CARD_TITLE="Filter of this card",
+        FILTER_FIELD="Field",FILTER_VALUE="Value",FILTER_APPLY="Add",FILTER_CLEAR="Remove all",FILTER_HINT="Applies to every card whose source has the field. Clicking a row or column selects.",
+        FILTER_CARD_HINT="Applies to this card only.",FILTER_NONE="No filters.",MENU_FILTER="Filter …",
+        TBL_KEY="Entry",TBL_VALUE="Value",TBL_N="Count",TBL_SHARE="Share",TL_COUNT="%d events",
         MENU_EDIT="Edit",MENU_EXPORT="Export as text",MENU_LEFT="Move forward",MENU_RIGHT="Move back",MENU_REMOVE="Remove from workspace",
         EXPORT_TITLE="Component as text (to share or import)",
         B_TITLE="Edit component",B_NAME="Title",B_PERIOD="Period",B_SCOPE="Characters",B_RANGE_WS="As workspace",
@@ -187,7 +195,7 @@ end
 local RANGES={{"session",{last="session"},"RANGE_SESSION"},{"today",{last="today"},"RANGE_TODAY"},
     {"week",{days=7},"RANGE_WEEK"},{"all",{last="all"},"RANGE_ALL"}}
 
-local VIEW_NAMES={metric="V_METRIC",list="V_LIST",bar="V_BAR"}
+local VIEW_NAMES={metric="V_METRIC",list="V_LIST",bar="V_BAR",line="V_LINE",table="V_TABLE",timeline="V_TIMELINE"}
 function S.RangeLabel(id)
     for _,r in ipairs(RANGES) do if r[1]==id then return T(r[3]) end end
     return T("RANGE_ALL")
@@ -226,6 +234,17 @@ local function defCaption(def)
     return CAPTIONS[c] and T(CAPTIONS[c]) or c
 end
 
+-- M5: filters of a card: the workspace filters (ws.where), the linked selection (ws.select) and the
+-- card's own filter (item.where). Returns a scope table or nil.
+local TL_MAX=60
+function S.filterScope(ws,item)
+    local list={}
+    for _,c in ipairs(type(ws)=="table" and type(ws.where)=="table" and ws.where or {}) do list[#list+1]=c end
+    local sel=type(ws)=="table" and ws.select
+    if type(sel)=="table" and sel.field then list[#list+1]={sel.field,"eq",sel.value} end
+    for _,c in ipairs(type(item)=="table" and type(item.where)=="table" and item.where or {}) do list[#list+1]=c end
+    return #list>0 and {where=list} or nil
+end
 -- Evaluates one item: {kind="metric", value, unit, status} or {kind="rows", rows, unit, status}.
 function S.evaluateItem(item,ws,definition)
     local Spec,Q=ns.NexusSpec,ns.NexusQuery
@@ -234,7 +253,8 @@ function S.evaluateItem(item,ws,definition)
     local range=item.range and Spec.ITEM_RANGES[item.range] or def.range or rangeOf(ws)
     local J=ns.ReloadedJournal
     local scopeId=item.scope or def.scope or ws.scope
-    local scope=scopeId=="character" and J and J.actor and {actor=J.actor} or nil
+    local scope=S.filterScope(ws,item)
+    if scopeId=="character" and J and J.actor then scope=scope or {}; scope.actor=J.actor end
     local values={}
     for i,part in ipairs(def.parts and def.parts.values or {}) do
         local r=Q.evaluate(part.formula,def.defs,range,scope)
@@ -244,11 +264,17 @@ function S.evaluateItem(item,ws,definition)
         local r=Q.evaluate(def.formula,def.defs,range,scope)
         return {def=def,kind="metric",values=values,value=r.value,unit=def.unit or r.unit,status=r.status}
     end
+    if def.view=="timeline" then
+        local e=Q.events(def.query,range,scope,TL_MAX)
+        return {def=def,kind="events",values=values,events=e.events or {},from=e.from,to=e.to,unit=def.unit or e.unit,
+            status=e.coverage and e.coverage.status or (e.error and "error") or "ok"}
+    end
     local r=Q.run(def.query,range,scope)
     return {def=def,kind="rows",values=values,rows=r.rows or {},unit=def.unit or r.unit,status=r.coverage and r.coverage.status or r.status}
 end
 
 local ROWS,BARS=6,24
+local POINTS,TABLE_ROWS,TICKS=48,12,60
 -- M4d/M4e: card of the prototype. Every element (title, meta line, value or chart, caption, own texts)
 -- sits in its own box, so the player can move, resize, hide and align it (Nexus/Parts.lua, edited in
 -- UI/NexusBoard.lua). The menu dots stay in the top right corner.
@@ -297,7 +323,14 @@ local function newCard(content,kind)
             name:SetWordWrap(false)
             local value=C.text(chart,"small","muted")
             value:SetJustifyH("RIGHT")
-            card.lines[n]={name=name,value=value}
+            -- M5: a click on a row selects its key for the whole workspace (linked selection)
+            local hit=CreateFrame("Button",nil,chart)
+            hit:SetScript("OnClick",function(self,button)
+                if button=="RightButton" then if S.OpenItemMenu then S.OpenItemMenu(card) end
+                elseif self.key~=nil then S.SelectKey(card,self.key) end
+            end)
+            if hit.RegisterForClicks then hit:RegisterForClicks("LeftButtonUp","RightButtonUp") end
+            card.lines[n]={name=name,value=value,hit=hit}
         end
     elseif kind=="bars" then
         -- column chart: one thin column per row (up to BARS), value on hover, first and last key below
@@ -316,7 +349,10 @@ local function newCard(content,kind)
                 GameTooltip:Show()
             end)
             col:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-            col:SetScript("OnMouseUp",function(_,button) if button=="RightButton" and S.OpenItemMenu then S.OpenItemMenu(card) end end)
+            col:SetScript("OnMouseUp",function(self,button)
+                if button=="RightButton" then if S.OpenItemMenu then S.OpenItemMenu(card) end
+                elseif self.rawKey~=nil then S.SelectKey(card,self.rawKey) end
+            end)
             col:Hide()
             card.columns[n]=col
         end
@@ -328,6 +364,73 @@ local function newCard(content,kind)
         card.first:SetPoint("BOTTOMLEFT",0,0)
         card.last=C.text(axis,"meta","muted")
         card.last:SetPoint("BOTTOMRIGHT",0,0)
+    elseif kind=="line" or kind=="timeline" then
+        -- M5 line: connected points (one per row), hover shows key and value.
+        -- M5 timeline: one tick per record on a time axis, hover shows time and label.
+        local tip=function(self)
+            if not self.key or not GameTooltip then return end
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            GameTooltip:SetText(self.key,1,1,1)
+            if self.label then GameTooltip:AddLine(self.label,0.8,0.8,0.8) end
+            GameTooltip:Show()
+        end
+        card.marks={}
+        local count=kind=="line" and POINTS or TICKS
+        for n=1,count do
+            local m=CreateFrame("Frame",nil,chart)
+            m:EnableMouse(true)
+            m.dot=m:CreateTexture(nil,"OVERLAY")
+            m.dot:SetTexture(FLAT); m.dot:SetVertexColor(Theme.Color("accent"))
+            m:SetScript("OnEnter",tip)
+            m:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+            m:SetScript("OnMouseUp",function(self,button)
+                if button=="RightButton" then if S.OpenItemMenu then S.OpenItemMenu(card) end
+                elseif self.rawKey~=nil then S.SelectKey(card,self.rawKey) end
+            end)
+            m:Hide()
+            card.marks[n]=m
+        end
+        if kind=="line" then
+            card.segs={}
+            for n=1,POINTS-1 do
+                local l=chart:CreateLine(nil,"ARTWORK")
+                l:SetThickness(2); l:SetColorTexture(Theme.Color("accent")); l:Hide()
+                card.segs[n]=l
+            end
+        else
+            card.base=chart:CreateTexture(nil,"BORDER")
+            card.base:SetTexture(FLAT); card.base:SetVertexColor(Theme.Color("edge")); card.base:SetHeight(1)
+            card.base:SetPoint("LEFT",chart,"LEFT",0,0); card.base:SetPoint("RIGHT",chart,"RIGHT",0,0)
+        end
+        local axis=box(card)
+        card.box.axis=axis
+        card.top=C.text(axis,"meta","muted")
+        card.top:SetPoint("CENTER",0,0)
+        card.first=C.text(axis,"meta","muted")
+        card.first:SetPoint("BOTTOMLEFT",0,0)
+        card.last=C.text(axis,"meta","muted")
+        card.last:SetPoint("BOTTOMRIGHT",0,0)
+    elseif kind=="table" then
+        -- M5 table: entry, value, count, share; a click on a row selects its key
+        local function cell(parent,justify,color)
+            local t=C.text(parent,"small",color or "text"); t:SetJustifyH(justify); t:SetWordWrap(false)
+            return t
+        end
+        card.head={key=cell(chart,"LEFT","muted"),value=cell(chart,"RIGHT","muted"),n=cell(chart,"RIGHT","muted"),share=cell(chart,"RIGHT","muted")}
+        card.head.key:SetText(T("TBL_KEY")); card.head.value:SetText(T("TBL_VALUE"))
+        card.head.n:SetText(T("TBL_N")); card.head.share:SetText(T("TBL_SHARE"))
+        card.trows={}
+        for n=1,TABLE_ROWS do
+            local row=CreateFrame("Button",nil,chart)
+            row.key,row.value,row.n,row.share=cell(row,"LEFT"),cell(row,"RIGHT","accent"),cell(row,"RIGHT","muted"),cell(row,"RIGHT","muted")
+            row:SetScript("OnClick",function(self,button)
+                if button=="RightButton" then if S.OpenItemMenu then S.OpenItemMenu(card) end
+                elseif self.rawKey~=nil then S.SelectKey(card,self.rawKey) end
+            end)
+            if row.RegisterForClicks then row:RegisterForClicks("LeftButtonUp","RightButtonUp") end
+            row:Hide()
+            card.trows[n]=row
+        end
     end
     card.labels,card.extraValues,card.arrows={},{},{}
     card:SetScript("OnMouseUp",function(self,button)
@@ -345,14 +448,15 @@ local function syncCards(view)
     local ws=workspaceSettings()
     local items=Spec.items(ws)
     -- rawget: unset fields of a frame are nil in the client, but not on every test stub
-    view.pool=rawget(view,"pool") or {metric={},rows={},bars={}}
-    local used={metric=0,rows=0,bars=0}
+    view.pool=rawget(view,"pool") or {}
+    local used={}
     for _,card in ipairs(view.cards or {}) do card:Hide() end
     view.cards,view.tiles,view.lists={},{},{}
     for index,item in ipairs(items) do
         local def=Spec.get(item.ref)
-        local kind=(not def or def.view=="metric") and "metric" or def.view=="bar" and "bars" or "rows"
-        used[kind]=used[kind]+1
+        local kind=ns.NexusSpec.cardKind(def)
+        used[kind]=(used[kind] or 0)+1
+        view.pool[kind]=view.pool[kind] or {}
         local card=view.pool[kind][used[kind]]
         if not card then card=newCard(view.content,kind); view.pool[kind][used[kind]]=card end
         card.index,card.item,card.def=index,item,def
@@ -550,6 +654,7 @@ function S.AdaptCard(card,w,h)
     if r.chart then card.chartW,card.chartH=r.chart.w,r.chart.h end
 end
 
+local SELECT_SKIP={day=true,hour=true,weekday=true,session=true}
 local function fillCard(card,ws)
     local r=S.evaluateItem(card.item,ws,rawget(card,"def"))
     if r.missing then
@@ -559,6 +664,12 @@ local function fillCard(card,ws)
         elseif card.kind=="bars" then
             for _,col in ipairs(card.columns) do col.key=nil; col:Hide() end
             card.top:SetText(""); card.first:SetText(""); card.last:SetText("")
+        elseif card.kind=="line" or card.kind=="timeline" then
+            for _,m in ipairs(card.marks) do m.key=nil; m:Hide() end
+            for _,l in ipairs(rawget(card,"segs") or {}) do l:Hide() end
+            card.top:SetText(""); card.first:SetText(""); card.last:SetText("")
+        elseif card.kind=="table" then
+            for _,row in ipairs(card.trows) do row:Hide() end
         end
         card.caption:SetText(T("WS_MISSING_HINT"))
         return
@@ -576,9 +687,110 @@ local function fillCard(card,ws)
         card.caption:SetText(caption(r.status,defCaption(r.def)))
         return
     end
+    local function labelText(key) return r.def.labels=="cause" and T("CAUSE_"..tostring(key)) or tostring(key) end
+    local group=r.def.query and r.def.query.group
+    local selectable=group and not SELECT_SKIP[group]
+    local sel=type(ws)=="table" and ws.select
+    local function isSelected(key) return selectable and type(sel)=="table" and sel.field==group and sel.value==key end
+    local cw=rawget(card,"chartW") or (card:GetWidth() or 300)-20
+    local chh=math.max(1,rawget(card,"chartH") or (card:GetHeight() or 200)-70)
+    if card.kind=="timeline" then
+        local ev=r.events or {}
+        local stamp=date or os.date
+        local t0=ev[1] and ev[1].t or r.from or 0
+        if r.from and r.from>0 then t0=math.min(t0,r.from) end
+        local t1=math.max(r.to or 0,ev[#ev] and ev[#ev].t or 0,t0+1)
+        local span=t1-t0
+        for i,m in ipairs(card.marks) do
+            local e=ev[i]
+            if e then
+                local x=(e.t-t0)/span*cw
+                m:ClearAllPoints()
+                m:SetSize(7,chh)
+                m:SetPoint("BOTTOMLEFT",card.box.chart,"BOTTOMLEFT",math.max(0,math.min(cw-7,x-3)),0)
+                m.dot:ClearAllPoints(); m.dot:SetSize(2,math.max(4,chh*0.6)); m.dot:SetPoint("CENTER")
+                m.dot:SetVertexColor(ns.Theme.Color(isSelected(e.label) and "text" or "accent"))
+                m.key=stamp("%d.%m. %H:%M:%S",e.t)
+                m.label=(e.label~=nil and labelText(e.label) or "")..(e.value~=nil and " · "..format(r.unit,e.value) or "")
+                m.rawKey=selectable and e.label or nil
+                m:Show()
+            else m.key=nil; m:Hide() end
+        end
+        card.top:SetText(T("TL_COUNT",#ev))
+        card.first:SetText(#ev>0 and stamp("%d.%m. %H:%M",t0) or "")
+        card.last:SetText(#ev>0 and stamp("%d.%m. %H:%M",t1) or "")
+        card.caption:SetText(#ev==0 and caption(r.status,T("C_EMPTY_LIST")) or caption(r.status=="ok" and "" or r.status,defCaption(r.def)))
+        return
+    end
     local rows,max=r.rows,0
     for _,row in ipairs(rows) do if type(row.value)=="number" and math.abs(row.value)>max then max=math.abs(row.value) end end
-    local function keyText(row) return r.def.labels=="cause" and T("CAUSE_"..tostring(row.key)) or tostring(row.key) end
+    local function keyText(row) return labelText(row.key) end
+    if card.kind=="line" then
+        local n=math.min(#rows,POINTS)
+        local lo,hi=0,0
+        for i=1,n do local v=rows[i].value; if type(v)=="number" then lo=math.min(lo,v); hi=math.max(hi,v) end end
+        local range=hi-lo
+        if range<=0 then range=1 end
+        local pts={}
+        for i=1,n do
+            local v=type(rows[i].value)=="number" and rows[i].value or 0
+            pts[i]={x=n>1 and (i-1)*cw/(n-1) or cw/2,y=(v-lo)/range*chh}
+        end
+        for i,m in ipairs(card.marks) do
+            local pt=pts[i]
+            if pt then
+                m:ClearAllPoints(); m:SetSize(9,9)
+                m:SetPoint("CENTER",card.box.chart,"BOTTOMLEFT",pt.x,pt.y)
+                m.dot:ClearAllPoints(); m.dot:SetSize(4,4); m.dot:SetPoint("CENTER")
+                m.key,m.label,m.rawKey=keyText(rows[i]),format(r.unit,rows[i].value),selectable and rows[i].key or nil
+                m:Show()
+            else m.key=nil; m:Hide() end
+        end
+        for i,l in ipairs(card.segs) do
+            local a,b=pts[i],pts[i+1]
+            if a and b then
+                l:SetStartPoint("BOTTOMLEFT",card.box.chart,a.x,a.y)
+                l:SetEndPoint("BOTTOMLEFT",card.box.chart,b.x,b.y)
+                l:Show()
+            else l:Hide() end
+        end
+        card.top:SetText(n>0 and format(r.unit,hi) or "")
+        card.first:SetText(rows[1] and keyText(rows[1]) or "")
+        card.last:SetText(n>1 and keyText(rows[n]) or "")
+        card.caption:SetText(#rows==0 and caption(r.status,T("C_EMPTY_LIST")) or caption(r.status=="ok" and "" or r.status,defCaption(r.def)))
+        return
+    end
+    if card.kind=="table" then
+        local total=0
+        for _,row in ipairs(rows) do if type(row.value)=="number" then total=total+math.abs(row.value) end end
+        local pitch=16
+        local fit=math.max(0,math.floor(chh/pitch)-1)
+        local function place(o,parent,y)
+            o.key:ClearAllPoints(); o.key:SetPoint("TOPLEFT",parent,"TOPLEFT",0,y); o.key:SetWidth(math.max(10,cw*0.46))
+            o.value:ClearAllPoints(); o.value:SetPoint("TOPRIGHT",parent,"TOPLEFT",cw*0.70,y)
+            o.n:ClearAllPoints(); o.n:SetPoint("TOPRIGHT",parent,"TOPLEFT",cw*0.85,y)
+            o.share:ClearAllPoints(); o.share:SetPoint("TOPRIGHT",parent,"TOPLEFT",cw,y)
+        end
+        place(card.head,card.box.chart,0)
+        for n,row in ipairs(card.trows) do
+            local data=n<=fit and rows[n] or nil
+            if data then
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT",card.box.chart,"TOPLEFT",0,-n*pitch)
+                row:SetSize(cw,pitch)
+                place(row,row,0)
+                row.key:SetText(keyText(data))
+                row.key:SetTextColor(ns.Theme.Color(isSelected(data.key) and "accent" or "text"))
+                row.value:SetText(format(r.unit,data.value))
+                row.n:SetText(data.n and tostring(data.n) or "")
+                row.share:SetText(total>0 and type(data.value)=="number" and string.format("%d %%",math.floor(math.abs(data.value)/total*100+0.5)) or "")
+                row.rawKey=selectable and data.key or nil
+                row:Show()
+            else row.rawKey=nil; row:Hide() end
+        end
+        card.caption:SetText(#rows==0 and caption(r.status,T("C_EMPTY_LIST")) or caption(r.status=="ok" and "" or r.status,defCaption(r.def)))
+        return
+    end
     if card.kind=="bars" then
         local n=math.min(#rows,BARS)
         local w=rawget(card,"chartW") or (card:GetWidth() or 300)-20
@@ -593,6 +805,8 @@ local function fillCard(card,ws)
                 col:SetSize(cw,h)
                 col.fill:SetHeight(math.max(1,h*math.abs(row.value)/max))
                 col.key,col.label=keyText(row),format(r.unit,row.value)
+                col.rawKey=selectable and row.key or nil
+                col.fill:SetColorTexture(ns.Theme.Color(isSelected(row.key) and "text" or "accent"))
                 col:Show()
             else col.key=nil; col:Hide() end
         end
@@ -612,7 +826,12 @@ local function fillCard(card,ws)
         line.value:SetPoint("TOPRIGHT",card.box.chart,"TOPRIGHT",0,-(n-1)*pitch)
         line.name:SetPoint("RIGHT",line.value,"LEFT",-8,0)
         line.name:SetText(row and keyText(row) or "")
+        line.name:SetTextColor(ns.Theme.Color(row and isSelected(row.key) and "accent" or "text"))
         line.value:SetText(row and format(r.unit,row.value) or "")
+        line.hit:ClearAllPoints()
+        line.hit:SetPoint("TOPLEFT",card.box.chart,"TOPLEFT",0,-(n-1)*pitch)
+        line.hit:SetSize(cw,pitch)
+        line.hit.key=row and selectable and row.key or nil
     end
     local status=r.status
     card.caption:SetText(#rows==0 and caption(status,T("C_EMPTY_LIST")) or caption(status=="ok" and "" or status,defCaption(r.def)))
@@ -659,6 +878,10 @@ local function workspaceBuild(view)
     view.pill=C.pill(main)
     view.pill:SetPoint("LEFT",view.scopeDrop,"RIGHT",10,0)
     view.pill:SetText(T("PILL_LIVE"))
+    -- M5: workspace filters and the linked selection as removable chips, "+ Filter" opens the dialog
+    view.filterAdd=Theme.CreateButton(main,T("FILTER_ADD"),74,22,"default",function() S.OpenFilter(nil) end)
+    view.filterAdd:SetPoint("LEFT",view.pill,"RIGHT",10,0)
+    view.chips={}
     local scroll=CreateFrame("ScrollFrame",nil,main,"UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT",14,-100); scroll:SetPoint("BOTTOMRIGHT",-34,10)
     local content=CreateFrame("Frame",nil,scroll)
@@ -695,6 +918,7 @@ local function workspaceRefresh(view)
     view.scopeDrop:SetLabel(T(ws.scope=="all" and "SCOPE_ALL" or "SCOPE_CHAR"))
     view.heading:SetText(name)
     view.eyebrow:SetText(string.upper(name.." / "..(S.PageName and S.PageName(ws,ws.page) or "")))
+    S.DrawFilterChips(view,ws)
     -- another workspace or changed items: rebuild the cards
     local items=ns.NexusSpec.items(ws)
     if rawget(view,"workspace")~=ws or rawget(view,"signature")~=#items..":"..tostring(ws.page or 1) or rawget(view,"dirty") then
@@ -715,6 +939,7 @@ local function refreshWorkspace()
     S.pages.workspace.refresh(view)
 end
 
+
 -- Dialog frame ----------------------------------------------------------------------------------------
 local function dialog(title,width,height)
     local Theme=ns.Theme
@@ -734,6 +959,175 @@ local function dialog(title,width,height)
     return f
 end
 
+-- M5 filters ----------------------------------------------------------------------------------------
+local OP_TEXT={eq="=",ne="≠",lt="<",le="≤",gt=">",ge="≥",contains="~"}
+local function filterText(c) return tostring(c[1]).." "..(OP_TEXT[c[2]] or c[2]).." "..tostring(c[3]) end
+-- Linked selection: a click on a row, column or point of a card with a field group filters every card
+-- of the workspace on that key; a second click on the same key clears it.
+function S.SelectKey(card,key)
+    local def=rawget(card,"def")
+    if rawget(card,"projection") or not def or type(def.query)~="table" or not def.query.group or SELECT_SKIP[def.query.group] or key==nil then return end
+    local ws=workspaceSettings()
+    local field=def.query.group
+    local sel=ws.select
+    if type(sel)=="table" and sel.field==field and sel.value==key then ws.select=nil
+    else ws.select={field=field,value=key} end
+    refreshWorkspace()
+    return ws.select
+end
+function S.DrawFilterChips(view,ws)
+    local chips=rawget(view,"chips")
+    if not chips then return end
+    local list={}
+    for i,c in ipairs(type(ws.where)=="table" and ws.where or {}) do
+        list[#list+1]={filterText(c).."  ×",function() table.remove(ws.where,i); if #ws.where==0 then ws.where=nil end; refreshWorkspace() end}
+    end
+    if type(ws.select)=="table" then
+        list[#list+1]={T("FILTER_SEL")..": "..filterText({ws.select.field,"eq",ws.select.value}).."  ×",function() ws.select=nil; refreshWorkspace() end}
+    end
+    local anchor=view.filterAdd
+    for i=1,math.max(#list,#chips) do
+        local e=list[i]
+        local chip=chips[i]
+        if e and i<=6 then
+            if not chip then
+                chip=S.Chip(view.main,"",function(self) if self.action then self.action() end end,150)
+                chips[i]=chip
+            end
+            chip.action=e[2]
+            chip:SetLabel(e[1])
+            chip:SetActive(true)
+            chip:ClearAllPoints(); chip:SetPoint("LEFT",anchor,"RIGHT",6,0)
+            chip:Show()
+            anchor=chip
+        elseif chip then chip.action=nil; chip:Hide() end
+    end
+end
+local function fieldsFor(def)
+    local Provider=ns.NexusProvider
+    local out,kinds={},{}
+    local function add(src)
+        for name,f in pairs(Provider.sources[src] and Provider.sources[src].fields or {}) do
+            if name~="actor" and name~="session" and not kinds[name] then kinds[name]=f[1]; out[#out+1]=name end
+        end
+    end
+    if def then add(ns.NexusSpec.sourceOf(def)) else for id in pairs(Provider.sources) do add(id) end end
+    table.sort(out)
+    return out,kinds
+end
+local FILTER_DIALOG_OPS={"eq","ne","contains","lt","gt"}
+local function tContainsValue(list,v) for _,x in ipairs(list) do if x==v then return true end end return false end
+-- Filter dialog: card=nil edits the workspace filters (ws.where), else the card's own filter (item.where).
+function S.OpenFilter(card)
+    local Theme,C=ns.Theme,ns.NexusChrome
+    local d=S.filterDialog
+    if not d then
+        d=dialog(T("FILTER_WS_TITLE"),470,300)
+        d.hint=C.text(d,"small","muted"); d.hint:SetPoint("TOPLEFT",14,-34); d.hint:SetPoint("RIGHT",-14,0); d.hint:SetJustifyH("LEFT")
+        d.field=C.dropdown(d,140,function(self)
+            local entries={}
+            for _,name in ipairs((fieldsFor(rawget(d,"def")))) do entries[#entries+1]={name,function() d.fieldName=name; d.field:SetLabel(name) end} end
+            S.BoardPopup(self,entries)
+        end)
+        d.field:SetPoint("TOPLEFT",14,-62)
+        d.op=C.dropdown(d,60,function(self)
+            local entries={}
+            for _,op in ipairs(FILTER_DIALOG_OPS) do entries[#entries+1]={OP_TEXT[op],function() d.opName=op; d.op:SetLabel(OP_TEXT[op]) end} end
+            S.BoardPopup(self,entries)
+        end)
+        d.op:SetPoint("LEFT",d.field,"RIGHT",6,0)
+        d.value=CreateFrame("EditBox",nil,d,Theme.BACKDROP_TEMPLATE)
+        Theme.ApplyBackdrop(d.value,"dark","border")
+        d.value:SetSize(130,24); d.value:SetPoint("LEFT",d.op,"RIGHT",6,0)
+        d.value:SetFontObject("GameFontHighlightSmall"); d.value:SetTextInsets(6,6,0,0)
+        d.value:SetAutoFocus(false); d.value:SetMaxLetters(60)
+        d.value:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+        d.value:SetScript("OnEnterPressed",function(self) self:ClearFocus(); d.apply:Click() end)
+        d.apply=Theme.CreateButton(d,T("FILTER_APPLY"),90,23,"primary",function() S.AddFilter(rawget(d,"fieldName"),rawget(d,"opName"),d.value:GetText()) end)
+        d.apply:SetPoint("LEFT",d.value,"RIGHT",6,0)
+        d.message=C.text(d,"small","accent"); d.message:SetPoint("TOPLEFT",14,-94); d.message:SetPoint("RIGHT",-14,0); d.message:SetJustifyH("LEFT")
+        d.rows={}
+        for i=1,8 do
+            local b=Theme.CreateButton(d,"",440,20,"default",function(self) if self.index then S.RemoveFilter(self.index) end end)
+            b:SetPoint("TOPLEFT",14,-112-(i-1)*22)
+            b:Hide()
+            d.rows[i]=b
+        end
+        d.none=C.text(d,"small","muted"); d.none:SetPoint("TOPLEFT",14,-116); d.none:SetText(T("FILTER_NONE"))
+        d.clear=Theme.CreateButton(d,T("FILTER_CLEAR"),120,23,"default",function() S.RemoveFilter("all") end)
+        d.clear:SetPoint("BOTTOMRIGHT",-14,12)
+        S.filterDialog=d
+    end
+    d.card=card
+    d.def=card and rawget(card,"def") or nil
+    d.titleText:SetText(T(card and "FILTER_CARD_TITLE" or "FILTER_WS_TITLE"))
+    d.hint:SetText(T(card and "FILTER_CARD_HINT" or "FILTER_HINT"))
+    local fields=fieldsFor(rawget(d,"def"))
+    if not tContainsValue(fields,rawget(d,"fieldName")) then d.fieldName=fields[1] end
+    d.opName=rawget(d,"opName") or "eq"
+    d.field:SetLabel(rawget(d,"fieldName") or "–"); d.op:SetLabel(OP_TEXT[d.opName])
+    d.message:SetText("")
+    S.DrawFilterDialog()
+    S.ShowWindowChild(d)
+    return d
+end
+
+local function filterTarget()
+    local d=S.filterDialog
+    local card=d and rawget(d,"card")
+    local ws=workspaceSettings()
+    if card then
+        local item=rawget(card,"item")
+        return item and (type(item.where)=="table" and item.where or {}),ws,card
+    end
+    return type(ws.where)=="table" and ws.where or {},ws,nil
+end
+local function storeFilter(list,ws,card)
+    if card then
+        if not ns.NexusSpec.setItem(ws,card.index,{where=list}) then return false end
+    else ws.where=#list>0 and list or nil end
+    refreshWorkspace()
+    S.DrawFilterDialog()
+    return true
+end
+function S.DrawFilterDialog()
+    local d=S.filterDialog
+    if not d then return end
+    local list=filterTarget() or {}
+    for i,b in ipairs(d.rows) do
+        local c=list[i]
+        if c then b.index=i; b:SetLabel("×  "..filterText(c)); b:Show() else b.index=nil; b:Hide() end
+    end
+    if #list==0 then d.none:Show() else d.none:Hide() end
+end
+-- Adds one condition; the value is converted to the field's type. Returns true or nil, message.
+function S.AddFilter(field,op,raw)
+    local d=S.filterDialog
+    local _,kinds=fieldsFor(d and rawget(d,"def"))
+    local kind=kinds[field]
+    raw=type(raw)=="string" and raw:gsub("^%s+",""):gsub("%s+$","") or ""
+    local value=raw
+    if kind=="int" or kind=="number" then value=tonumber(raw) end
+    if not kind or not FILTER_DIALOG_OPS[1] or value==nil or raw=="" or raw:find("%c") or raw:find("|",1,true) or (op=="contains" and kind~="text") then
+        if d then d.message:SetText(T("CREATE_FILTER_BAD")) end
+        return nil
+    end
+    local list,ws,card=filterTarget()
+    if not list or #list>=8 then return nil end
+    local copy=ns.NexusSpec.copy(list)
+    copy[#copy+1]={field,op or "eq",value}
+    if not storeFilter(copy,ws,card) then if d then d.message:SetText(T("CREATE_FILTER_BAD")) end return nil end
+    if d then d.value:SetText(""); d.message:SetText("") end
+    return true
+end
+function S.RemoveFilter(index)
+    local list,ws,card=filterTarget()
+    if not list then return end
+    local copy={}
+    if index~="all" then for i,c in ipairs(list) do if i~=index then copy[#copy+1]=c end end end
+    storeFilter(copy,ws,card)
+end
+
 S.Dialog=dialog
 
 -- Context menu of a card ---------------------------------------------------------------------------------
@@ -741,6 +1135,7 @@ local MENU={{"MENU_EDIT",function(c) S.OpenBuilder(c.index) end},
     {"PARTS_EDIT",function(c) S.EditParts(c) end},
     {"MENU_EXPORT",function(c) S.ExportItem(c.index) end},
     {"CREATE_CARD_MENU",function(c) S.SaveCardComponent(c) end},
+    {"MENU_FILTER",function(c) S.OpenFilter(c) end},
     {"HUD_ADD",function(c) S.AddHUDCard(c.item,workspaceSettings(),c:GetWidth(),c:GetHeight()) end},
     {"MENU_REMOVE",function(c) ns.NexusSpec.removeItem(workspaceSettings(),c.index); refreshWorkspace() end}}
 function S.OpenItemMenu(card)
@@ -945,7 +1340,7 @@ local function componentDefinition(b, preview)
     for _,def in ipairs(b.values) do
         values[#values+1]={formula=Spec.copy(def.formula),unit=def.unit}
     end
-    local kind=b.view=="bar" and "bars" or b.view=="list" and "rows" or "metric"
+    local kind=ns.NexusSpec.cardKind({view=b.view})
     if #values>0 then
         out.parts={values={}}
         for id,r in pairs(P.defaults(kind,290,154)) do
@@ -1014,7 +1409,7 @@ function S.OpenComponentBuilder()
         b.name:SetScript("OnTextChanged",function() if rawget(b,"ready") then b:drawPreview() end end)
         b.kind=dropdown(b,14,-122,104,function()
             local entries={}
-            for _,kind in ipairs({"metric","list","bar"}) do
+            for _,kind in ipairs({"metric","list","bar","line","table","timeline"}) do
                 entries[#entries+1]={T(VIEW_NAMES[kind]),function()
                     if b.view~=kind then
                         b.view,b.template=kind,false
@@ -1233,7 +1628,7 @@ function S.OpenComponentBuilder()
             else
                 self.message:SetText("")
             end
-            local kind=shown.view=="bar" and "bars" or shown.view=="list" and "rows" or "metric"
+            local kind=ns.NexusSpec.cardKind(shown)
             local card=self.previewCards[kind]
             if not card then
                 card=newCard(surface,kind)
@@ -1579,7 +1974,7 @@ local function projectionFrame(root,entry)
     local card=root.cards[entry]
     if card then return card end
     local view=entry.def.view
-    local kind=view=="bar" and "bars" or view=="list" and "rows" or "metric"
+    local kind=ns.NexusSpec.cardKind(entry.def)
     card=newCard(root,kind)
     card.projection,card.def,card.item=true,entry.def,entry.item
     card:SetMovable(true)

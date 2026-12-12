@@ -17,10 +17,10 @@ local _,ns=...
 local L={COLS=24,ROW=20,GAP=4,GRID=2,MAX_PAGES=8,MAX_NOTES=32,MAX_NOTE_TEXT=400,FORMAT="workspace/2",FORMATS={["workspace/1"]=2,["workspace/2"]=1}}
 ns.NexusLayout=L
 
-L.SIZE={metric={6,4},list={12,8},bar={12,8}}
+L.SIZE={metric={6,4},list={12,8},bar={12,8},line={12,8},table={12,10},timeline={12,6}}
 -- every block may be as small as one cell, even if unreadable (owner, 11.12.2026)
-L.MIN={metric={1,1},list={1,1},bar={1,1}}
-L.MAX={metric={24,120},list={24,120},bar={24,120}}
+L.MIN={metric={1,1},list={1,1},bar={1,1},line={1,1},table={1,1},timeline={1,1}}
+L.MAX={metric={24,120},list={24,120},bar={24,120},line={24,120},table={24,120},timeline={24,120}}
 L.MAX_Y=400
 L.MAX_PX=4000
 L.ICONS={"star","circle","diamond","triangle","moon","square","cross","skull","coin","quest","flag","info"}
@@ -34,6 +34,7 @@ local function clamp(v,lo,hi) if v<lo then return lo elseif v>hi then return hi 
 
 function L.kindOf(def)
     if not def or def.view=="metric" then return "metric" end
+    if def.view=="line" or def.view=="table" or def.view=="timeline" then return def.view end
     return def.view=="bar" and "bar" or "list"
 end
 
@@ -375,7 +376,7 @@ end
 -- Workspace export and import (workspace/1) ---------------------------------------------------------
 -- Definitions only: pages, layout modes, places, instance settings, annotations and the player's own
 -- components the workspace uses. Never recorded data.
-local ITEM_KEYS={ref=true,title=true,range=true,scope=true,pos=true,free=true,parts=true,shape=true}
+local ITEM_KEYS={ref=true,title=true,range=true,scope=true,pos=true,free=true,parts=true,shape=true,where=true}
 function L.export(ws,name)
     local Spec=ns.NexusSpec
     L.pages(ws)
@@ -428,7 +429,8 @@ function L.validate(t)
         end
     end
     local known={}
-    for _,c in ipairs(components) do known[c.id]=true end
+    local knownDefs={}
+    for _,c in ipairs(components) do known[c.id]=true; knownDefs[c.id]=c end
     local ws={name=Spec.plain(t.name,24),range=RANGES[t.range] and t.range or "session",
         scope=(t.scope=="all" or t.scope=="character") and t.scope or "all",pages={},page=1}
     if type(t.pages)~="table" or #t.pages<1 or #t.pages>L.MAX_PAGES then err("pages")
@@ -452,6 +454,12 @@ function L.validate(t)
                             clean.free=freeRect(it.free)
                             if it.parts~=nil then clean.parts=ns.NexusParts.validate(it.parts) end
                             clean.shape=ns.NexusParts.validShape(it.shape)
+                            if it.where~=nil then
+                                local def=knownDefs[it.ref] or Spec.get(it.ref)
+                                clean.where=Spec.checkWhere(def,it.where)
+                                if not clean.where then err("where",tostring(p).."/"..tostring(i)) end
+                                if clean.where and #clean.where==0 then clean.where=nil end
+                            end
                             items[#items+1]=clean
                         end
                     end
