@@ -3,7 +3,7 @@
 ## Notes: Unofficial work-in-progress fork of Dossier. Local character records and inventory history.
 ## Category: Data Export
 ## Author: Dossier (AIExport), GreenTOASTY (fork)
-## Version: 2.2.18+enhanced.66
+## Version: 2.2.18+enhanced.67
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## X-License: MIT
 ## SavedVariables: DossierDB
@@ -106,6 +106,7 @@ UI/Tree.lua
 UI/Standalone.lua
 UI/ExportView.lua
 UI/StorageView.lua
+UI/NexusMapView.lua
 UI/NexusPages.lua
 UI/NexusBoard.lua
 UI/BiographyView.lua

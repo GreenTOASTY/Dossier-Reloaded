@@ -36,7 +36,9 @@ local TEXT={
         LIB_CREATE="+ Komponente erstellen",CREATE_TEMPLATE="Vorlage",CREATE_VALUES="Weitere Kennzahlen",CREATE_ADD_VALUE="+ Kennzahl",CREATE_CLEAR="Leeren",
         CREATE_CARD_MENU="Als eigene Komponente speichern",CREATE_DONE="„%s“ gespeichert.",CREATE_BAD="Komponente konnte nicht gespeichert werden.",
         ORIGIN_builtin="eingebaut",ORIGIN_own="eigene",ORIGIN_import="importiert",
-        V_METRIC="Kennzahl",V_LIST="Liste",V_BAR="Balken",V_LINE="Linie",V_TABLE="Tabelle",V_TIMELINE="Zeitleiste",
+        V_METRIC="Kennzahl",V_LIST="Liste",V_BAR="Balken",V_LINE="Linie",V_TABLE="Tabelle",V_TIMELINE="Zeitleiste",V_MAP="Karte",
+        MAP_EMPTY="Keine Kills mit Position", MAP_TILES="Kartengrafik nicht verfügbar",
+        MAP_COUNT="%s Kills", MAP_ZONE="Karte %d", MAP_CYCLE="%s  >",
         FILTER_ADD="+ Filter",FILTER_SEL="Auswahl",FILTER_WS_TITLE="Filter für den Workspace",FILTER_CARD_TITLE="Filter dieser Karte",
         FILTER_FIELD="Feld",FILTER_VALUE="Wert",FILTER_APPLY="Hinzufügen",FILTER_CLEAR="Alle entfernen",FILTER_HINT="Gilt für alle Karten, deren Quelle das Feld kennt. Klick auf eine Zeile oder Säule wählt aus.",
         FILTER_CARD_HINT="Gilt nur für diese Karte.",FILTER_NONE="Keine Filter.",MENU_FILTER="Filter …",
@@ -112,7 +114,9 @@ local TEXT={
         LIB_CREATE="+ Create component",CREATE_TEMPLATE="Template",CREATE_VALUES="Additional values",CREATE_ADD_VALUE="+ Value",CREATE_CLEAR="Clear",
         CREATE_CARD_MENU="Save as own component",CREATE_DONE="Saved “%s”.",CREATE_BAD="Could not save component.",
         ORIGIN_builtin="built-in",ORIGIN_own="own",ORIGIN_import="imported",
-        V_METRIC="Figure",V_LIST="List",V_BAR="Bars",V_LINE="Line",V_TABLE="Table",V_TIMELINE="Timeline",
+        V_METRIC="Figure",V_LIST="List",V_BAR="Bars",V_LINE="Line",V_TABLE="Table",V_TIMELINE="Timeline",V_MAP="Map",
+        MAP_EMPTY="No kills with a position", MAP_TILES="Map artwork unavailable",
+        MAP_COUNT="%s kills", MAP_ZONE="Map %d", MAP_CYCLE="%s  >",
         FILTER_ADD="+ Filter",FILTER_SEL="Selection",FILTER_WS_TITLE="Workspace filter",FILTER_CARD_TITLE="Filter of this card",
         FILTER_FIELD="Field",FILTER_VALUE="Value",FILTER_APPLY="Add",FILTER_CLEAR="Remove all",FILTER_HINT="Applies to every card whose source has the field. Clicking a row or column selects.",
         FILTER_CARD_HINT="Applies to this card only.",FILTER_NONE="No filters.",MENU_FILTER="Filter …",
@@ -202,7 +206,7 @@ end
 local RANGES={{"session",{last="session"},"RANGE_SESSION"},{"today",{last="today"},"RANGE_TODAY"},
     {"week",{days=7},"RANGE_WEEK"},{"all",{last="all"},"RANGE_ALL"}}
 
-local VIEW_NAMES={metric="V_METRIC",list="V_LIST",bar="V_BAR",line="V_LINE",table="V_TABLE",timeline="V_TIMELINE"}
+local VIEW_NAMES={metric="V_METRIC",list="V_LIST",bar="V_BAR",line="V_LINE",table="V_TABLE",timeline="V_TIMELINE",map="V_MAP"}
 function S.RangeLabel(id)
     for _,r in ipairs(RANGES) do if r[1]==id then return T(r[3]) end end
     return T("RANGE_ALL")
@@ -272,6 +276,13 @@ function S.evaluateItem(item,ws,definition)
         local r=Q.evaluate(def.formula,def.defs,range,scope)
         return {def=def,kind="metric",values=values,value=r.value,unit=def.unit or r.unit,status=r.status,
             historyMissing=historyMissing or r.historyMissing,primaryHistoryMissing=r.historyMissing,recordingOff=r.recordingOff}
+    end
+    if def.view=="map" then
+        local r=Q.mapPoints(def.query,range,scope)
+        local c=r.coverage
+        return {def=def,kind="map",values=values,maps=r.maps,status=c.status,
+            historyMissing=historyMissing or c.historyMissing,primaryHistoryMissing=c.historyMissing,
+            recordingOff=c.recordingOff}
     end
     if def.view=="timeline" then
         local e=Q.events(def.query,range,scope,TL_MAX)
@@ -347,7 +358,9 @@ local function newCard(content,kind)
         card.box.chart=box(card)
     end
     local chart=card.box.chart
-    if kind=="rows" then
+    if kind=="map" then
+        card.nexusMap=ns.NexusMapView.create(chart,T,function() if S.OpenItemMenu then S.OpenItemMenu(card) end end)
+    elseif kind=="rows" then
         card.lines={}
         for n=1,ROWS do
             local name=C.text(chart,"small","text")
@@ -710,6 +723,8 @@ local function fillCard(card,ws)
             card.top:SetText(""); card.first:SetText(""); card.last:SetText("")
         elseif card.kind=="table" then
             for _,row in ipairs(card.trows) do row:Hide() end
+        elseif card.kind=="map" then
+            card.nexusMap:update({},card.item,0,0)
         end
         card.caption:SetText(T("WS_MISSING_HINT"))
         return
@@ -734,6 +749,12 @@ local function fillCard(card,ws)
     local function isSelected(key) return selectable and type(sel)=="table" and sel.field==group and sel.value==key end
     local cw=rawget(card,"chartW") or (card:GetWidth() or 300)-20
     local chh=math.max(1,rawget(card,"chartH") or (card:GetHeight() or 200)-70)
+    if card.kind=="map" then
+        local hasArt=card.nexusMap:update(r.maps,card.item,cw,chh)
+        local message=#r.maps==0 and T("MAP_EMPTY") or (not hasArt and T("MAP_TILES") or "")
+        card.caption:SetText(caption(r.status=="ok" and "" or r.status,message))
+        return
+    end
     if card.kind=="timeline" then
         local ev=r.events or {}
         local stamp=date or os.date
@@ -1917,6 +1938,9 @@ function S.CheckImport(text)
         if def.view=="metric" then
             local r=Q.evaluate(def.formula,def.defs,def.range or rangeOf(ws),nil)
             preview=format(def.unit or r.unit,r.value)
+        elseif def.view=="map" then
+            local r=Q.mapPoints(def.query,def.range or rangeOf(ws),nil)
+            preview=T("IMP_ROWS",#r.maps)
         else
             local r=Q.run(def.query,def.range or rangeOf(ws),nil)
             preview=T("IMP_ROWS",#(r.rows or {}))

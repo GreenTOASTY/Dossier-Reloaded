@@ -17,10 +17,10 @@ local _,ns=...
 local L={COLS=24,ROW=20,GAP=4,GRID=2,MAX_PAGES=8,MAX_NOTES=32,MAX_NOTE_TEXT=400,FORMAT="workspace/2",FORMATS={["workspace/1"]=2,["workspace/2"]=1}}
 ns.NexusLayout=L
 
-L.SIZE={metric={6,4},list={12,8},bar={12,8},line={12,8},table={12,10},timeline={12,6}}
+L.SIZE={metric={6,4},list={12,8},bar={12,8},line={12,8},table={12,10},timeline={12,6},map={12,12}}
 -- every block may be as small as one cell, even if unreadable (owner, 11.12.2026)
-L.MIN={metric={1,1},list={1,1},bar={1,1},line={1,1},table={1,1},timeline={1,1}}
-L.MAX={metric={24,120},list={24,120},bar={24,120},line={24,120},table={24,120},timeline={24,120}}
+L.MIN={metric={1,1},list={1,1},bar={1,1},line={1,1},table={1,1},timeline={1,1},map={1,1}}
+L.MAX={metric={24,120},list={24,120},bar={24,120},line={24,120},table={24,120},timeline={24,120},map={24,120}}
 L.MAX_Y=400
 L.MAX_PX=4000
 L.ICONS={"star","circle","diamond","triangle","moon","square","cross","skull","coin","quest","flag","info"}
@@ -34,7 +34,7 @@ local function clamp(v,lo,hi) if v<lo then return lo elseif v>hi then return hi 
 
 function L.kindOf(def)
     if not def or def.view=="metric" then return "metric" end
-    if def.view=="line" or def.view=="table" or def.view=="timeline" then return def.view end
+    if def.view=="line" or def.view=="table" or def.view=="timeline" or def.view=="map" then return def.view end
     return def.view=="bar" and "bar" or "list"
 end
 

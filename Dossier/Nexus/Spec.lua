@@ -16,9 +16,9 @@ local S={FORMAT="component/1",FORMAT2="component/2",PACKAGE="package/1",MAX_TITL
 -- the rules should allow any block, several labels and values, a chart, arrows). component/1 stays valid.
 ns.NexusSpec=S
 
-S.VIEWS={metric=true,list=true,bar=true,line=true,table=true,timeline=true}
+S.VIEWS={metric=true,list=true,bar=true,line=true,table=true,timeline=true,map=true}
 -- M5: card kind of a view (UI/NexusPages.lua builds one frame type per kind)
-S.CARD_KINDS={metric="metric",list="rows",bar="bars",line="line",table="table",timeline="timeline"}
+S.CARD_KINDS={metric="metric",list="rows",bar="bars",line="line",table="table",timeline="timeline",map="map"}
 function S.cardKind(def) return def and S.CARD_KINDS[def.view] or "metric" end
 S.UNITS={count=true,number=true,ratio=true,copper=true,["copper/h"]=true,["copper/count"]=true,xp=true,["xp/count"]=true,["xp/h"]=true,seconds=true,["count/h"]=true}
 S.LABELS={cause=true}
@@ -104,6 +104,13 @@ function S.validate(def)
             if u and not S.UNITS[u] and def.unit==nil then err("unit",u) end
             unit=u
         end
+    elseif def.view=="map" then
+        if def.formula~=nil or def.defs~=nil then err("rows-formula") end
+        local q=def.query
+        if not Q.checkQuery(q) or q.source~="kills" or q.group or q.measure or q.limit or q.sort then
+            err("query","kills map")
+        end
+        unit="count"
     elseif def.view=="list" or def.view=="bar" or def.view=="line" or def.view=="table" or def.view=="timeline" then
         if def.formula~=nil or def.defs~=nil then err("rows-formula") end
         if def.query==nil then err("query","missing") else
@@ -230,6 +237,7 @@ S.BUILTIN={
     C("mob-table","Gegner-Tabelle","Enemy table","table",{query={source="kills",group="name",limit=12}}),
     C("zone-table","Gebiets-Tabelle","Zone table","table",{query={source="zones",group="zone",limit=12}}),
     C("gold-table","Gold nach Anlass (Tabelle)","Gold by cause (table)","table",{query={source="money",group="cause",measure={agg="sum",field="amount"},limit=12},labels="cause"}),
+    C("kill-map","Karte der Kills","Kill map","map",{query={source="kills"}}),
     C("kill-timeline","Kill-Zeitleiste","Kill timeline","timeline",{query={source="kills",group="name"}}),
     C("gold-timeline","Gold-Zeitleiste","Gold timeline","timeline",{query={source="money",group="cause",measure={agg="sum",field="amount"}},labels="cause"}),
     C("zone-timeline","Gebiets-Zeitleiste","Zone timeline","timeline",{query={source="zones",group="zone"}}),
@@ -459,15 +467,16 @@ function S.describe(lang)
         or "Answer with exactly ONE JSON object (component or package), no prose, no comments, no null. The user pastes it in Dossier under Workspace → Library → Import.")
     add("")
     add("## Component")
-    add('{"dossier":"component/1","id":"<a-z0-9-_, max 40>","title":"<max 40, no pipe character>","view":"metric|list|bar|line|table|timeline",')
+    add('{"dossier":"component/1","id":"<a-z0-9-_, max 40>","title":"<max 40, no pipe character>","view":"metric|list|bar|line|table|timeline|map",')
     add(' "formula":FORMULA (metric only), "defs":{"name":FORMULA} (optional, metric only),')
     add(' "query":QUERY with "group" (list/bar/line/table; timeline: group optional, names each event), "unit":UNIT (optional), "labels":"cause" (optional, money by cause),')
+    add(' map = location of kills (query source kills; optional where and range). Coordinates use the player position.')
     add(' line = values over time (group hour/day, sort key); table = key, value, count, share; timeline = each single record on a time axis (newest 60).')
     add(' "range":RANGE (optional, fixed period; otherwise the workspace period), "caption":"<max 200>", "description":"<max 200>", "style":{"accent":"#rrggbb"}}')
     add("## component/2")
     add('Same fields as component/1, plus optional "shape": "rect", "round", "diamond", "triangle", "none".')
     add('Optional "scope": "character" or "all". If absent the instance uses the workspace character filter.')
-    add('Optional "parts": title, meta, value (metric), chart (list/bar/line/table/timeline), axis (bar/line/timeline), caption, menu; each uses RECT.')
+    add('Optional "parts": title, meta, value (metric), chart (list/bar/line/table/timeline/map), axis (bar/line/timeline), caption, menu; each uses RECT.')
     add('RECT = {"x":0,"y":0,"w":1000,"h":1000,"align":"LEFT/CENTER/RIGHT","hide":false}.')
     add('Coordinates are per mille of the block; origin top left. x/y/w/h are required. Omitted built-in parts use the default layout.')
     add('parts.labels: up to '..ns.NexusParts.MAX_LABELS..' RECTs with "text" (max '..ns.NexusParts.MAX_LABEL_TEXT..' bytes) and optional "color":"#rrggbb".')

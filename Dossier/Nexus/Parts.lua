@@ -14,7 +14,8 @@ ns.NexusParts=P
 
 -- Elements per card kind (metric cards show a value, lists and bars a chart).
 P.KINDS={metric={"title","meta","value","caption"},rows={"title","meta","chart","caption"},bars={"title","meta","chart","axis","caption"},
-    line={"title","meta","chart","axis","caption"},table={"title","meta","chart","caption"},timeline={"title","meta","chart","axis","caption"}}
+    line={"title","meta","chart","axis","caption"},table={"title","meta","chart","caption"},timeline={"title","meta","chart","axis","caption"},
+    map={"title","meta","chart","caption"}}
 P.TEXT={title=true,meta=true,value=true,caption=true}
 P.SHAPES={"rect","round","diamond","triangle","none"}
 local SHAPE={}

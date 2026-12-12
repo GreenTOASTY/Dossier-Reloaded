@@ -355,6 +355,49 @@ function Q.events(q,parentRange,scope,max)
 end
 
 -- Evaluates a formula tree. Returns {value=?, unit, status="ok"|"no-data"|"partial"|..., coverage}
+-- Aggregate located kills into a fixed grid, preserving all counts inside the selected range.
+function Q.mapPoints(q,parentRange,scope)
+    if not Q.checkQuery(q) or q.source~="kills" then return {maps={},coverage={status="error"}} end
+    P.ensure()
+    local from,to=Q.resolveRange(q.range,parentRange)
+    local cov=P.coverage(q.source,from,to)
+    local actor=type(scope)=="table" and scope.actor or nil
+    local more=extraWhere(P.sources.kills,scope)
+    local key=Q.serialize({"map",q,from,to,P.state.version,cov.status,actor or false,more or false})
+    if cache[key] then return cache[key] end
+    local maps,byMap={},{}
+    if P.state.ready then
+        local cells=10
+        for _,r in ipairs(P.records("kills")) do
+            if isInt(r.map) and r.map>0 and r.map<2^31 and type(r.x)=="number" and r.x>=0 and r.x<=1
+                and type(r.y)=="number" and r.y>=0 and r.y<=1 and r.t>=from and r.t<=to
+                and (actor==nil or r.actor==actor) and passes(r,more) and passes(r,q.where) then
+                local map=byMap[r.map]
+                if not map then
+                    map={id=r.map,count=0,points={},bins={}}
+                    byMap[r.map]=map; maps[#maps+1]=map
+                end
+                local col=math.min(cells-1,math.floor(r.x*cells))
+                local row=math.min(cells-1,math.floor(r.y*cells))
+                local bin=row*cells+col
+                local point=map.bins[bin]
+                if not point then
+                    point={x=0,y=0,count=0}
+                    map.bins[bin]=point; map.points[#map.points+1]=point
+                end
+                point.x,point.y,point.count=point.x+r.x,point.y+r.y,point.count+1
+                map.count=map.count+1
+            end
+        end
+        for _,map in ipairs(maps) do
+            map.bins=nil
+            for _,p in ipairs(map.points) do p.x,p.y=p.x/p.count,p.y/p.count end
+        end
+        table.sort(maps,function(a,b) return a.count>b.count or (a.count==b.count and a.id<b.id) end)
+    end
+    return remember(key,{maps=maps,coverage=cov})
+end
+
 local RANK={ok=0,partial=1,indexing=2,empty=3,off=3,archived=3}
 function Q.evaluate(node,defs,range,scope)
     local unit,err=Q.check(node,defs)
