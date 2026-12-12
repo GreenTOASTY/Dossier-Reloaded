@@ -42,6 +42,13 @@ P.sources={
         fields={state={"text"},map={"int"},actor={"int"}}},
     groupmates={types={"group.member@1"},label={"Gruppenmitglieder","Group members"},unit="count",
         fields={name={"text"},class={"int"},level={"int"},role={"text"},actor={"int"}}},
+    -- A40 pet state, A29.01 own auras, K005/A16/A30 equipment history (one record per slot and snapshot)
+    pets={types={"pet.state@1"},label={"Begleiter","Pet"},unit="count",
+        fields={trigger={"text"},name={"text"},family={"text"},level={"int"},happiness={"int"},actor={"int"}}},
+    auras={types={"player.aura@1"},label={"Eigene Auren","Own auras"},unit="count",
+        fields={state={"text"},spell={"int"},harmful={"text"},duration={"int","seconds"},actor={"int"}}},
+    gear={types={"character.equipment@1"},label={"Ausrüstung","Equipment"},unit="count",
+        fields={slot={"int"},item={"int"},actor={"int"}}},
     activity={types={},label={"Aktive Spielzeit","Active play time"},unit="seconds",fields={}},
 }
 
@@ -334,6 +341,21 @@ end
 readers["group.member@1"]=function(seq,f,at)
     if f.state~="joined" then return end
     push("groupmates",{t=at,seq=seq,name=f.name,class=f.class,level=f.level,role=f.role})
+end
+readers["pet.state@1"]=function(seq,f,at)
+    if not f.present then return end
+    push("pets",{t=at,seq=seq,trigger=f.trigger,name=f.name,family=f.family,level=f.level,happiness=f.happiness})
+end
+readers["player.aura@1"]=function(seq,f,at)
+    push("auras",{t=at,seq=seq,state=f.state,spell=f.spell,harmful=f.harmful and "harmful" or "helpful",duration=f.duration})
+end
+readers["character.equipment@1"]=function(seq,f,at)
+    local slots,links=f.slots,f.links
+    if type(slots)~="table" or type(links)~="table" then return end
+    for i,slot in ipairs(slots) do
+        local id=type(links[i])=="string" and tonumber(links[i]:match("item:(%d+)"))
+        if id then push("gear",{t=at,seq=seq,slot=slot,item=id}) end
+    end
 end
 readers["duel.state@1"]=function(seq,f,at)
     push("duels",{t=at,seq=seq,stage=f.stage,opponent=f.opponent})
