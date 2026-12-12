@@ -48,12 +48,30 @@ local function mapName(id,t)
     return not restricted(name) and ns.NexusSpec.plain(name,90) or t("MAP_ZONE",id)
 end
 
-function M.create(parent,t,menu)
+function M.playerMap()
+    local id=C_Map and fromAPI(C_Map.GetBestMapForUnit,"player")
+    if type(id)=="number" and id>0 and id<2^31 and id%1==0 then return id end
+end
+
+function M.create(parent,t,menu,events)
     local root=CreateFrame("Frame",nil,parent)
     root:SetAllPoints(parent)
     local map=CreateFrame("Frame",nil,root)
     map:EnableMouse(true)
-    map:SetScript("OnMouseUp",function(_,button) if button=="RightButton" then menu() end end)
+    local function onMap(_,button)
+        if button=="RightButton" then
+            menu()
+        elseif button=="LeftButton" and events and GetCursorPosition then
+            local x,y=GetCursorPosition()
+            local scale,left,top=map:GetEffectiveScale(),map:GetLeft(),map:GetTop()
+            if scale and scale>0 and left and top then
+                local u,v=(x/scale-left)/map:GetWidth(),(top-y/scale)/map:GetHeight()
+                if u>=0 and u<=1 and v>=0 and v<=1 then events.position(u,v) end
+            end
+        end
+    end
+    map:SetScript("OnMouseUp",onMap)
+    if map.SetClipsChildren then map:SetClipsChildren(true) end
     local floor=map:CreateTexture(nil,"BACKGROUND")
     floor:SetAllPoints(map)
     floor:SetColorTexture(ns.Theme.Color("card"))
@@ -67,14 +85,81 @@ function M.create(parent,t,menu)
     name:SetPoint("TOPLEFT",root,"TOPLEFT",0,0)
     name:SetPoint("RIGHT",root,"RIGHT",0,0)
     name:SetWordWrap(false)
-    local textures,markers,paths={},{},{}
+    local textures,markers,paths,pins,edges={},{},{},{},{}
+    local function drawLayer(layer,width,height)
+        local data=layer and layer.pins or {}
+        local scale=ns.NexusRoute.SCALE
+        for i,pin in ipairs(data) do
+            local frame=pins[i]
+            if not frame then
+                frame=CreateFrame("Frame",nil,map)
+                frame:SetSize(12,12)
+                frame:EnableMouse(true)
+                frame[1]=frame:CreateTexture(nil,"OVERLAY")
+                frame[2]=frame:CreateTexture(nil,"OVERLAY")
+                frame.label=ns.NexusChrome.text(frame,"meta","text")
+                frame.label:SetPoint("TOP",frame,"BOTTOM",0,-1)
+                frame:SetScript("OnMouseUp",function(self,button)
+                    if button=="RightButton" then menu()
+                    elseif button=="LeftButton" and events then events.pin(self.index) end
+                end)
+                pins[i]=frame
+            end
+            frame.index=i
+            frame:ClearAllPoints()
+            frame:SetPoint("CENTER",map,"TOPLEFT",pin.x/scale*width,-pin.y/scale*height)
+            local rgb=ns.NexusPinLayer.RGB[pin.color]
+            local h=pin.shape=="cross" and 3 or 8
+            for n=1,2 do
+                local shape=frame[n]
+                shape:SetPoint("CENTER")
+                shape:SetSize(8,h)
+                shape:SetColorTexture(rgb[1],rgb[2],rgb[3],1)
+                if shape.SetRotation then shape:SetRotation(pin.shape=="diamond" and math.pi/4 or (n-1)*math.pi/2) end
+            end
+            frame[2]:SetShown(pin.shape=="cross")
+            frame.label:SetText(pin.label or "")
+            frame:Show()
+        end
+        for i=#data+1,#pins do pins[i]:Hide() end
+
+        local used=0
+        local function line(x1,y1,x2,y2)
+            used=used+1
+            local l=edges[used]
+            if not l then
+                l=map:CreateLine(nil,"OVERLAY")
+                l:SetThickness(2)
+                l:SetColorTexture(ns.Theme.Color("text"))
+                edges[used]=l
+            end
+            l:SetStartPoint("TOPLEFT",map,x1,-y1)
+            l:SetEndPoint("TOPLEFT",map,x2,-y2)
+            l:Show()
+        end
+        for _,edge in ipairs(layer and layer.edges or {}) do
+            local a,b=data[edge.from],data[edge.to]
+            local x1,y1,x2,y2=a.x/scale*width,a.y/scale*height,b.x/scale*width,b.y/scale*height
+            line(x1,y1,x2,y2)
+            if edge.arrow then
+                local dx,dy=x2-x1,y2-y1
+                local distance=math.sqrt(dx*dx+dy*dy)
+                if distance>=8 then
+                    dx,dy=dx/distance,dy/distance
+                    line(x2,y2,x2-8*dx-4*dy,y2-8*dy+4*dx)
+                    line(x2,y2,x2-8*dx+4*dy,y2-8*dy-4*dx)
+                end
+            end
+        end
+        for i=used+1,#edges do edges[i]:Hide() end
+    end
     local function marker()
         local point=CreateFrame("Frame",nil,map)
         point:EnableMouse(true)
         local texture=point:CreateTexture(nil,"OVERLAY")
         texture:SetAllPoints(point)
         texture:SetColorTexture(ns.Theme.Color("accent"))
-        point:SetScript("OnMouseUp",function(_,button) if button=="RightButton" then menu() end end)
+        point:SetScript("OnMouseUp",onMap)
         point:SetScript("OnEnter",function(self)
             if GameTooltip then
                 GameTooltip:SetOwner(self,"ANCHOR_TOP")
@@ -164,6 +249,7 @@ function M.create(parent,t,menu)
             dot:Show()
         end
         for i=#group.points+1,#markers do markers[i]:Hide() end
+        drawLayer(group.layer,width,height)
         self:Show()
         return art~=nil
     end

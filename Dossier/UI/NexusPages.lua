@@ -38,6 +38,7 @@ local TEXT={
         ORIGIN_builtin="eingebaut",ORIGIN_own="eigene",ORIGIN_import="importiert",
         V_METRIC="Kennzahl",V_LIST="Liste",V_BAR="Balken",V_LINE="Linie",V_TABLE="Tabelle",V_TIMELINE="Zeitleiste",V_MAP="Karte",
         MAP_EMPTY="Keine Kills mit Position", MAP_TILES="Kartengrafik nicht verfügbar",
+        LAYER_MENU="Karte gestalten",
         ROUTE_MENU="Laufweg aus Aufzeichnung", ROUTE_TITLE="Aufgezeichneten Laufweg teilen",
         ROUTE_FROM="Beginn (JJJJ-MM-TT HH:MM:SS)", ROUTE_TO="Ende (JJJJ-MM-TT HH:MM:SS)",
         ROUTE_NOTE="Der Export enthält Karten und Wegpunkte. Leer bedeutet frühester bzw. jüngster verfügbarer Zeitpunkt.",
@@ -126,6 +127,7 @@ local TEXT={
         ORIGIN_builtin="built-in",ORIGIN_own="own",ORIGIN_import="imported",
         V_METRIC="Figure",V_LIST="List",V_BAR="Bars",V_LINE="Line",V_TABLE="Table",V_TIMELINE="Timeline",V_MAP="Map",
         MAP_EMPTY="No kills with a position", MAP_TILES="Map artwork unavailable",
+        LAYER_MENU="Edit map layer",
         ROUTE_MENU="Route from recording", ROUTE_TITLE="Share a recorded route",
         ROUTE_FROM="Start (YYYY-MM-DD HH:MM:SS)", ROUTE_TO="End (YYYY-MM-DD HH:MM:SS)",
         ROUTE_NOTE="The export contains maps and waypoints. Blank uses the earliest or latest available time.",
@@ -298,12 +300,15 @@ function S.evaluateItem(item,ws,definition)
             historyMissing=historyMissing or r.historyMissing,primaryHistoryMissing=r.historyMissing,recordingOff=r.recordingOff}
     end
     if def.view=="map" then
+        local maps,c={},{}
         if def.route then
-            return {def=def,kind="map",values=values,maps=ns.NexusRoute.groups(def.route),status="ok"}
+            maps=ns.NexusRoute.groups(def.route)
+        elseif def.query then
+            local r=Q.mapPoints(def.query,range,scope)
+            maps,c=r.maps,r.coverage
         end
-        local r=Q.mapPoints(def.query,range,scope)
-        local c=r.coverage
-        return {def=def,kind="map",values=values,maps=r.maps,status=c.status,
+        if def.layer then maps=ns.NexusPinLayer.merge(maps,def.layer) end
+        return {def=def,kind="map",values=values,maps=maps,status=c.status or "ok",
             historyMissing=historyMissing or c.historyMissing,primaryHistoryMissing=c.historyMissing,
             recordingOff=c.recordingOff}
     end
@@ -1222,7 +1227,8 @@ local MENU={{"MENU_EDIT",function(c) S.OpenBuilder(c.index) end},
     {"MENU_FILTER",function(c) S.OpenFilter(c) end},
     {"HUD_ADD",function(c) S.AddHUDCard(c.item,workspaceSettings(),c:GetWidth(),c:GetHeight()) end},
     {"MENU_REMOVE",function(c) ns.NexusSpec.removeItem(workspaceSettings(),c.index); refreshWorkspace() end},
-    {"ROUTE_MENU",function(c) S.OpenRouteDialog(c) end}}
+    {"ROUTE_MENU",function(c) S.OpenRouteDialog(c) end},
+    {"LAYER_MENU",function(c) S.OpenMapEditor(c) end}}
 function S.OpenItemMenu(card)
     S.CloseWindowChildren()
     local Theme=ns.Theme
@@ -1243,9 +1249,15 @@ function S.OpenItemMenu(card)
         S.itemMenu=menu
     end
     menu.card=card
-    local canRoute=card.kind=="map" and type(rawget(card,"def"))=="table" and card.def.query~=nil
+    local mapCard=card.kind=="map" and type(rawget(card,"def"))=="table"
+    local canRoute=mapCard and card.def.query~=nil
     menu.buttons.ROUTE_MENU:SetShown(canRoute)
-    menu:SetHeight(8+(#MENU-(canRoute and 0 or 1))*26)
+    menu.buttons.LAYER_MENU:SetShown(mapCard)
+    local base=#MENU-2
+    local layer=menu.buttons.LAYER_MENU
+    layer:ClearAllPoints()
+    layer:SetPoint("TOPLEFT",8,-4-(base+(canRoute and 1 or 0))*26)
+    menu:SetHeight(8+(base+(canRoute and 1 or 0)+(mapCard and 1 or 0))*26)
     menu:ClearAllPoints()
     menu:SetPoint("TOPLEFT",card,"TOPLEFT",20,-20)
     S.ShowPopup(menu)
@@ -2043,8 +2055,8 @@ function S.CheckImport(text)
             local r=Q.evaluate(def.formula,def.defs,def.range or rangeOf(ws),nil)
             preview=format(def.unit or r.unit,r.value)
         elseif def.view=="map" then
-            local maps=def.route and ns.NexusRoute.groups(def.route) or Q.mapPoints(def.query,def.range or rangeOf(ws),nil).maps
-            preview=T("IMP_ROWS",#maps)
+            local r=S.evaluateItem({},ws,def)
+            preview=T("IMP_ROWS",#r.maps)
         else
             local r=Q.run(def.query,def.range or rangeOf(ws),nil)
             preview=T("IMP_ROWS",#(r.rows or {}))

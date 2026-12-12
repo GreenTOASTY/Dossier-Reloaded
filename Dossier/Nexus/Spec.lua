@@ -24,7 +24,7 @@ S.UNITS={count=true,number=true,ratio=true,copper=true,["copper/h"]=true,["coppe
 S.LABELS={cause=true}
 local KEYS={dossier=true,id=true,title=true,view=true,formula=true,defs=true,query=true,unit=true,
     caption=true,range=true,labels=true,description=true,style=true}
-local KEYS2={parts=true,shape=true,scope=true,route=true}
+local KEYS2={parts=true,shape=true,scope=true,route=true,layer=true}
 local STYLE={accent=true}
 
 local function plain(v,max)
@@ -110,9 +110,12 @@ function S.validate(def)
         if def.route~=nil then
             if not (v2 and ns.NexusRoute and ns.NexusRoute.validate(def.route)) then err("route") end
             if q~=nil then err("query","static route") end
-        elseif not Q.checkQuery(q) or q.source~="kills" or q.group or q.measure or q.limit or q.sort then
-            err("query","kills map")
+        elseif q~=nil or def.layer==nil then
+            if not Q.checkQuery(q) or q.source~="kills" or q.group or q.measure or q.limit or q.sort then
+                err("query","kills map")
+            end
         end
+        if def.layer~=nil and not (v2 and ns.NexusPinLayer and ns.NexusPinLayer.validate(def.layer)) then err("layer") end
         unit="count"
     elseif def.view=="list" or def.view=="bar" or def.view=="line" or def.view=="table" or def.view=="timeline" then
         if def.formula~=nil or def.defs~=nil then err("rows-formula") end
@@ -125,6 +128,7 @@ function S.validate(def)
         end
     end
     if def.route~=nil and def.view~="map" then err("route") end
+    if def.layer~=nil and def.view~="map" then err("layer") end
     local parts,shape
     if v2 then
         if def.scope~=nil and def.scope~="character" and def.scope~="all" then err("scope",tostring(def.scope)) end
@@ -475,6 +479,7 @@ function S.describe(lang)
     add(' "formula":FORMULA (metric only), "defs":{"name":FORMULA} (optional, metric only),')
     add(' "query":QUERY with "group" (list/bar/line/table; timeline: group optional, names each event), "unit":UNIT (optional), "labels":"cause" (optional, money by cause),')
     add(' map = location of kills (query source kills; optional where and range) or a component/2 static route (route.version=1, ordered segments with map and integer points [x,y] in 0..100000). Routes contain geometry only.')
+    add(' A component/2 map supports an optional layer version 1 (map ID, pins and edges). A layer can overlay a kill query or a route.')
     add(' line = values over time (group hour/day, sort key); table = key, value, count, share; timeline = each single record on a time axis (newest 60).')
     add(' "range":RANGE (optional, fixed period; otherwise the workspace period), "caption":"<max 200>", "description":"<max 200>", "style":{"accent":"#rrggbb"}}')
     add("## component/2")
