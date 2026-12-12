@@ -31,12 +31,15 @@ P.sources={
     pvp_match={types={"pvp.match@1"},label={"Schlachtfeldergebnisse","Battleground results"},unit="count",
         fields={name={"text"},map={"int"},winner={"int"},seconds={"int","seconds"},honor={"int"},
             killingBlows={"int"},honorableKills={"int"},deaths={"int"},damage={"int"},healing={"int"},actor={"int"}}},
+    -- ANFORDERUNGSKATALOG A39: duel course and the client's own result line (local only)
+    duels={types={"duel.state@1","game.notice@2"},label={"Duelle","Duels"},unit="count",
+        fields={stage={"text"},opponent={"text"},result={"text"},actor={"int"}}},
     activity={types={},label={"Aktive Spielzeit","Active play time"},unit="seconds",fields={}},
 }
 
 local function fresh()
     local s={upto=0,first=nil,last=nil,version=0,records={},seen={},npcNames={},sessions={},spans={},
-        xp={},interactions={},windows={},claims={},pending={},offers={},mails={},evidence={},signals={},building=false,ready=false}
+        xp={},own={},interactions={},windows={},claims={},pending={},offers={},mails={},evidence={},signals={},building=false,ready=false}
     for id in pairs(P.sources) do s.records[id]={} end
     return s
 end
@@ -301,6 +304,25 @@ readers["pvp.match@1"]=function(seq,f,at)
         end
     end
     push("pvp_match",rec)
+end
+readers["identity.actor@1"]=function(seq,f)
+    if type(f.name)=="string" then P.state.own[seq]=f.name end
+end
+readers["duel.state@1"]=function(seq,f,at)
+    push("duels",{t=at,seq=seq,stage=f.stage,opponent=f.opponent})
+end
+-- DUEL_WINNER, DUEL_WINNER_KNOCKOUT, DUEL_WINNER_RETREAT: values = winner, loser
+local DUEL_FORMATS={DUEL_WINNER="win",DUEL_WINNER_KNOCKOUT="knockout",DUEL_WINNER_RETREAT="retreat"}
+readers["game.notice@2"]=function(seq,f,at)
+    local how=DUEL_FORMATS[f.format]
+    local v=f.values
+    if not how or type(v)~="table" then return end
+    local me=P.state.own[P.state.actor]
+    local result,opponent="unknown",nil
+    if me and v[1]==me then result,opponent="won",v[2]
+    elseif me and v[2]==me then result,opponent=how=="retreat" and "fled" or "lost",v[1] end
+    if result=="unknown" then return end -- someone else's duel nearby
+    push("duels",{t=at,seq=seq,stage="result",opponent=opponent,result=result})
 end
 readers["player.xp@1"]=function(seq,f,at)
     local s=P.state
