@@ -267,6 +267,7 @@ S.BUILTIN={
     C("pet-level","Höchste Begleiterstufe","Highest pet level","metric",{formula={query={source="pets",measure={agg="max",field="level"}}}}),
     C("fishing-catches","Angelfänge","Fishing catches","metric",{formula={query={source="fishing"}}}),
     C("fishing-maps","Angeln nach Karte","Fishing by map","list",{query={source="fishing",group="map",limit=6}}),
+    C("crafted-items","Am häufigsten hergestellt","Most crafted","list",{query={source="crafts",group="item",limit=6}}),
     C("duel-results","Duellergebnisse","Duel results","table",{query={source="duels",group="result"}}),
     C("duel-opponents","Duelle nach Gegner","Duels by opponent","list",{query={source="duels",group="opponent",limit=6}}),
     -- enhanced.59: more building blocks for the starter workspaces (ANFORDERUNGSKATALOG A02, A03, A09, A11, A22, A24)

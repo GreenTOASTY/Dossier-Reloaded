@@ -52,6 +52,8 @@ P.sources={
     -- A04: fishing loot windows with the map of the loot position of the same window
     fishing={types={"item.lootkind@1","item.lootposition@1"},label={"Angeln","Fishing"},unit="count",
         fields={map={"int"},actor={"int"}}},
+    -- A10: own crafting from the client's "you create" line
+    crafts={types={"craft.seen@1","craft.seen@2"},label={"Hergestellt","Crafted"},unit="count",fields={item={"text"},actor={"int"}}},
     activity={types={},label={"Aktive Spielzeit","Active play time"},unit="seconds",fields={}},
 }
 
@@ -367,6 +369,11 @@ readers["item.lootkind@1"]=function(seq,f,at)
     if f.fishing~=true then return end
     push("fishing",{t=at,seq=seq,map=f.context and P.state.lootAt[f.context] or nil})
 end
+readers["craft.seen@1"]=function(seq,f,at)
+    if f.self~=true or type(f.item)~="string" then return end
+    push("crafts",{t=at,seq=seq,item=f.item})
+end
+readers["craft.seen@2"]=readers["craft.seen@1"]
 readers["duel.state@1"]=function(seq,f,at)
     push("duels",{t=at,seq=seq,stage=f.stage,opponent=f.opponent})
 end
