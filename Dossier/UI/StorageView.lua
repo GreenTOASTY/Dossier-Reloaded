@@ -10,7 +10,7 @@ local TEXT={
     de={ST_NOW="Aktueller Stand",ST_GROWTH="Dein Wachstum",ST_FORECAST="Prognose (vorläufig)",ST_LARGEST="Datentypen der letzten 30 Tage",
         ST_FILES="Lokale Dateien",ST_MEASURED="Zuletzt mit dem Companion gemessen: %s",
         ST_NO_MEASURE="Noch keine Messung. Nach dem Archivieren im Companion erscheint sie im Spiel.",
-        ST_FILE_LINE="%s: %s",ST_FILE_UNKNOWN="unbekannt",ST_RAM="Dossier-Arbeitsspeicher: nicht separat messbar",
+        ST_FILE_LINE="%s: %s",ST_FILE_UNKNOWN="unbekannt",ST_RAM="Dossier-Arbeitsspeicher: nicht messbar",ST_RAM_NOW="Dossier-Arbeitsspeicher (Lua, jetzt gemessen): %s",ST_RAM_HISTORY="%s, davon Dossier_History %s",ST_RAM_COMBAT="Dossier-Arbeitsspeicher: wird außerhalb des Kampfes gemessen",
         ST_FILE_SUM="Summe erfasster Dateigrößen",ST_DISK="Belegter Plattenplatz dieser Dateien (nach Clustern, jede Datei einmal)",ST_PARTIAL_SUM="Teilsumme erfasster Dateigrößen",
         ST_FILE_SIZES="Logische Dateigrößen ohne Dateisystem-Overhead. Archiv, Historie und Exporte sind eigene Dateien; ihre Inhalte überschneiden sich.",
         ST_FILE_saves="Dossier-SavedVariables und .bak",ST_FILE_combat="Combat Log im Spielordner",
@@ -49,7 +49,7 @@ local TEXT={
     en={ST_NOW="Current state",ST_GROWTH="Your growth",ST_FORECAST="Forecast (preliminary)",ST_LARGEST="Data types in the last 30 days",
         ST_FILES="Local files",ST_MEASURED="Last measured by the Companion: %s",
         ST_NO_MEASURE="No measurement yet. Archive with the Companion to see it in the game.",
-        ST_FILE_LINE="%s: %s",ST_FILE_UNKNOWN="unknown",ST_RAM="Dossier memory usage: not measured separately",
+        ST_FILE_LINE="%s: %s",ST_FILE_UNKNOWN="unknown",ST_RAM="Dossier memory usage: not available",ST_RAM_NOW="Dossier memory usage (Lua, measured now): %s",ST_RAM_HISTORY="%s, of which Dossier_History %s",ST_RAM_COMBAT="Dossier memory usage: measured outside combat",
         ST_FILE_SUM="Total measured file sizes",ST_DISK="Disk space these files occupy (by cluster, each file once)",ST_PARTIAL_SUM="Subtotal of measured file sizes",
         ST_FILE_SIZES="Logical file sizes exclude filesystem overhead. Archive, history and exports are separate files with overlapping contents.",
         ST_FILE_saves="Dossier SavedVariables and .bak",ST_FILE_combat="Combat Log in the game folder",
@@ -89,6 +89,29 @@ local TEXT={
 for lang,t in pairs(TEXT) do for k,v in pairs(t) do L.TEXT[lang][k]=v end end
 
 local HOURS={"auto",1,2,4,8}
+-- BL-13: the client's own per-add-on Lua memory figure. The scan walks every add-on, so it runs only
+-- while this page is refreshed, at most every 10 seconds and never in combat.
+local RAM_SECONDS=10
+local ramAt,ramText
+local function call(fn,...)
+    if type(fn)~="function" then return nil end
+    local ok,value=pcall(fn,...)
+    if ok then return value end
+end
+local function memoryText()
+    if type(UpdateAddOnMemoryUsage)~="function" or type(GetAddOnMemoryUsage)~="function" then return T("ST_RAM") end
+    local now=tonumber(call(GetTime)) or 0
+    if ramText and ramAt and now-ramAt<RAM_SECONDS then return ramText end
+    if call(InCombatLockdown)==true or call(UnitAffectingCombat,"player")==true then return ramText or T("ST_RAM_COMBAT") end
+    call(UpdateAddOnMemoryUsage)
+    local kb=tonumber(call(GetAddOnMemoryUsage,"Dossier"))
+    if not kb or kb<0 then return T("ST_RAM") end
+    local text=L.bytes(math.floor(kb*1024))
+    local history=tonumber(call(GetAddOnMemoryUsage,"Dossier_History"))
+    if history and history>0 then text=T("ST_RAM_HISTORY",L.bytes(math.floor((kb+history)*1024)),L.bytes(math.floor(history*1024))) end
+    ramAt,ramText=now,T("ST_RAM_NOW",text)
+    return ramText
+end
 local STORAGE_FIELDS={"saves","combat","archiveBytes","historyBytes","vault","sqlite","zipBytes"}
 local SORTS={"bytes_desc","bytes_asc","rows_desc","rows_asc","name","category"}
 local function breakdown(mode)
@@ -316,7 +339,7 @@ local function build(view)
         if diskValid then view.disk:SetText(T("ST_FILE_LINE",T("ST_DISK"),L.bytes(disk))) end
         view.fileNote:SetText(T("ST_FILE_SIZES"))
         view.fileNote:SetShown(measured)
-        view.memory:SetText(T("ST_RAM"))
+        view.memory:SetText(memoryText())
         view.rate:SetText(T("ST_RATE",L.bytes(m.bytesPerHour),L.duration(m.hoursPerDay*3600),L.bytes(m.bytesPerDay)))
         view.basis:SetText(T("ST_BASIS",L.number(m.days),L.duration(m.hours*3600)))
         view.quality:SetText(T("QUALITY_"..m.quality))
