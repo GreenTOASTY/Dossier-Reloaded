@@ -9,6 +9,8 @@ local V={
     -- standard figures of the playable races in the game data: {male, female}
     BODY={Human={49,50},Orc={51,52},Dwarf={53,54},NightElf={55,56},Scourge={57,58},Tauren={59,60},Gnome={1563,1564},Troll={1478,1479},
         BloodElf={15476,15475},Draenei={16125,16126}},
+    -- race numbers of the client for SetCustomRace
+    RACE_ID={Human=1,Orc=2,Dwarf=3,NightElf=4,Scourge=5,Tauren=6,Gnome=7,Troll=8,Goblin=9,BloodElf=10,Draenei=11},
     WEAPON={[16]="MAINHANDSLOT",[17]="SECONDARYHANDSLOT",[18]="MAINHANDSLOT"},views={}}
 ns.WorkspaceModelView=V
 
@@ -141,10 +143,19 @@ local function paint(model,rec,unit,state)
     end
     local stage=1
     call(model.SetUnit,model,"player")
-    local figure=V.BODY[rec.race]
-    figure=figure and (rec.sex==2 and figure[1] or rec.sex==3 and figure[2])
-    if figure and type(model.SetDisplayInfo)=="function" then
-        if pcall(model.SetDisplayInfo,model,figure) then stage=2 else call(model.SetUnit,model,"player") end
+    -- QA-144: the race body of the client carries skin and colours; the bare standard figure was drawn white.
+    -- Unknown sex: the male body, said so in the line below.
+    local female=rec.sex==3
+    local id=V.RACE_ID[rec.race]
+    state.method=nil
+    if id and type(model.SetCustomRace)=="function" and pcall(model.SetCustomRace,model,id,female and 1 or 0) then
+        stage,state.method=2,"race"
+    else
+        local figure=V.BODY[rec.race]
+        figure=figure and (female and figure[2] or figure[1])
+        if figure and type(model.SetDisplayInfo)=="function" then
+            if pcall(model.SetDisplayInfo,model,figure) then stage,state.method=2,"display" else call(model.SetUnit,model,"player") end
+        end
     end
     if #rec.slots>0 then state.dress=dresser(model,rec,state); state.dress() end
     if stage==2 then return stage,rec.race,rec.sex end
@@ -351,7 +362,16 @@ function V.create(parent,t,menu,card)
         for i,action in ipairs(actions) do
             local arrow=action[1]=="left" or action[1]=="right"
             local control=Theme.CreateButton(frame,arrow and "" or action[1],22,20,"default",function() action[3](); turn() end)
-            if arrow then control.arrow=Theme.TurnIcon(control,12,"text",action[1]=="left") end
+            if arrow then
+                control.arrow=Theme.TurnIcon(control,12,"text",action[1]=="left")
+                -- QA-145: held down, the figure keeps turning; a single click still steps once
+                if control.HookScript then
+                    local dir=action[1]=="left" and -1 or 1
+                    control:HookScript("OnMouseDown",function(_,key) if key==nil or key=="LeftButton" then view.held,view.heldFor=dir,0 end end)
+                    control:HookScript("OnMouseUp",function() view.held=nil end)
+                    control:HookScript("OnHide",function() view.held=nil end)
+                end
+            end
             control.ovForward=true
             control:SetPoint("BOTTOMRIGHT",-(#actions-i)*24,28)
             Theme.SetTip(control,t(action[2]))
@@ -377,8 +397,15 @@ function V.create(parent,t,menu,card)
         end
     end
     local waited=0
+    -- QA-145: about a third of a turn per second while a turn button is held
+    V.HOLD_DELAY,V.HOLD_SPEED=0.3,2.2
     frame:SetScript("OnUpdate",function(_,dt)
-        waited=waited+(tonumber(dt) or 0)
+        dt=tonumber(dt) or 0
+        if view.held and view.turn then
+            view.heldFor=(view.heldFor or 0)+dt
+            if view.heldFor>V.HOLD_DELAY then view.facing=view.facing+view.held*V.HOLD_SPEED*dt; view.turn() end
+        end
+        waited=waited+dt
         if waited<0.25 then return end
         waited=0
         view:cover(V.covered(frame))
@@ -475,11 +502,11 @@ function V.create(parent,t,menu,card)
             local raceName=type(shownRaceLabel)=="string" and shownRaceLabel or P.keyLabel("race",shownRace,L)
             parts[#parts+1]=raceName..(type(shownSex)=="number" and shownSex>1 and ", "..P.keyLabel("sex",shownSex,L) or "")
         else parts[#parts+1]=t("MODEL_UNKNOWN_RACE") end
-        parts[#parts+1]=t("MODEL_STAGE"..self.stage)
+        parts[#parts+1]=t(self.stage==1 and rec and not current and rec.race and "MODEL_STAGE1_CLIENT" or "MODEL_STAGE"..self.stage)
         self.info:SetText(table.concat(parts," · "))
         if ns.Diag and ns.Diag.info then
-            ns.Diag.info("workspace","figure stage=%d slots=%d worn=%d sources=%s race=%s",self.stage,rec and #rec.slots or -1,self.worn or -1,
-                tostring(rec and rec.sources~=nil),tostring(rec and rec.race))
+            ns.Diag.info("workspace","figure stage=%d method=%s slots=%d worn=%d sources=%s race=%s sex=%s",self.stage,tostring(self.method),rec and #rec.slots or -1,self.worn or -1,
+                tostring(rec and rec.sources~=nil),tostring(rec and rec.race),tostring(rec and rec.sex))
         end
     end
     -- target changes and new records come between two drawings of the element

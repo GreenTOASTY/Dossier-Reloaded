@@ -13,7 +13,7 @@ local _,ns=...
 --   loot valuation {"var":NAME} with option values vendor|auction|farm|none
 -- References are replaced before anything is calculated, so queries, caches and charts only see plain values.
 -- The player's values are saved with the workspace and never shared; a shared component brings start values.
-local K={KINDS={"switch","cycle","number","text","now"},MAX_OPTIONS=12,MAX_CASES=12}
+local K={KINDS={"switch","cycle","number","text","now","stopwatch"},MAX_OPTIONS=12,MAX_CASES=12}
 ns.WorkspaceControls=K
 local KIND={}
 for _,k in ipairs(K.KINDS) do KIND[k]=true end
@@ -40,6 +40,7 @@ function K.check(p,c,err)
     if p.label~=nil then c.label=plain(p.label,40); if not c.label then err("label") end end
     if p.options~=nil and p.control~="cycle" then err("options") end
     if (p.min~=nil or p.max~=nil or p.step~=nil) and p.control~="number" then err("min/max/step") end
+    if (p.category~=nil or p.auto~=nil) and p.control~="stopwatch" then err("category/auto") end
     if p.control=="switch" then
         if p.value~=nil and type(p.value)~="boolean" then err("value") end
         c.value=p.value==true
@@ -69,6 +70,11 @@ function K.check(p,c,err)
         if c.min and c.value<c.min or c.max and c.value>c.max then err("value") end
     elseif p.control=="text" then
         if p.value~=nil then c.value=plain(p.value,100); if not c.value then err("value") end end
+    elseif p.control=="stopwatch" then
+        -- R4-148 i: start, pause and stop right on the surface; its runs are spans of the source "intervals"
+        if p.value~=nil then err("value") end
+        local t,why=ns.WorkspaceSpec.timer({category=p.category,auto=p.auto})
+        if not t then err(why or "auto") else c.category,c.auto=t.category,t.auto end
     elseif p.value~=nil then err("value") end
 end
 
@@ -119,11 +125,31 @@ local function fits(p,v)
     return false
 end
 local NONE="\1none" -- a chosen option without a value ("all")
+-- A stopwatch belongs to its category: two components with the same category show the same run.
+function K.watchKey(p) return "sw:"..(p.category or p.label or p.var or "") end
+function K.watchCategory(p) return p.category or p.label or p.var end
+function K.watchRun(p)
+    local I=ns.WorkspaceIntervals
+    return I and I.current(K.watchKey(p))
+end
+-- which: "start" | "pause" | "resume" | "stop"
+function K.watch(p,which)
+    local I=ns.WorkspaceIntervals
+    if not I then return false end
+    local run=K.watchRun(p)
+    if which=="start" then return run==nil and I.Start(K.watchKey(p),p.label,K.watchCategory(p),p.auto)~=nil end
+    if which=="pause" then return I.Pause(run) end
+    if which=="resume" then return I.Resume(run) end
+    if which=="stop" then return I.Stop(run) end
+    return false
+end
 function K.get(ws,name,def)
     local owner=K.owner(ws)
     local p=K.find(owner,name,def)
     local own=type(owner)=="table" and type(owner.controls)=="table" and owner.controls[name]
     if not p then return nil end
+    -- a stopwatch: the start of the run that is not stopped yet, so {"since":NAME} is this run
+    if p.control=="stopwatch" then local run=K.watchRun(p); return run and run.start or nil end
     if own==nil or own==false and p.control~="switch" then own=nil end
     if own==NONE and p.control=="cycle" then return nil end
     if own~=nil and fits(p,own) then return own end
@@ -131,7 +157,7 @@ function K.get(ws,name,def)
 end
 function K.set(ws,p,value)
     local owner=K.owner(ws)
-    if type(owner)~="table" then return nil end
+    if type(owner)~="table" or p.control=="stopwatch" then return nil end
     if value==nil and p.control=="cycle" then value=NONE
     elseif value~=nil and not fits(p,value) then return nil end
     owner.controls=type(owner.controls)=="table" and owner.controls or {}
@@ -287,19 +313,13 @@ function K.range(id)
 end
 
 function K.describe()
-    return [=[## Controls (component/2, view "canvas")
-Pieces the player clicks or fills in. Their values drive filters, formulas, periods, loot valuation and visibility of this component and of every other component in the same workspace that uses the same name. They only change what OmniView shows.
-- {type:"control", control:"switch", var:NAME, x,y,w,h, label, value:false} - tick box, value true/false
-- {type:"control", control:"cycle", var:NAME, x,y,w,h, label?, options:[{label:"All"},{label:"Vendor",value:"vendor"}], value?} - click steps through 2-12 options; an option without value means "no restriction"
-- {type:"control", control:"number", var:NAME, x,y,w,h, label?, value:10, min?, max?, step?} - minus, value, plus; click the value to type
-- {type:"control", control:"text", var:NAME, x,y,w,h, label?, value?} - free text (note, search word)
-- {type:"control", control:"now", var:NAME, x,y,w,h, label:"New round"} - click stores the current time
-NAME: letter or _, then letters, digits, _ or -, at most 32 characters. Use one control per name.
-Use the values:
-- filter: ["zone","eq",{"var":NAME}] (any operator except in; without a value the condition is left out)
-- formula: {"var":NAME} is a number (switch 1/0); {"switch":NAME,"cases":{"vendor":FORMULA,"auction":FORMULA},"default":FORMULA} picks a formula, all with the same unit; cases of a switch are "true" and "false"
-- period of a query, of per_hour or of the component: {"since":NAME} from the stored time (everything until the first click), {"minutes":{"var":NAME}} also hours or days
-- loot: "valuation":{"var":NAME} with option values vendor, auction, farm or none
-- visibility: "visible":{"variable":NAME} or {"variable":NAME,"equals":VALUE} on a component or on any canvas piece. A switch plus pieces with that condition is a collapsible section.
-A checklist may add "reset":"daily" or "session" to clear its ticks.]=]
+    return [=[## Controls (canvas pieces)
+{type:"control", control:KIND, var:NAME, x,y,w,h, label, ...}. Their values drive filters, formulas, periods, loot valuation and visibility of this and every other component in the workspace using the same NAME; they only change what OmniView shows. NAME: letter or _, then letters, digits, _ -, max 32; one control per name.
+- switch: value:false (tick box, true/false)
+- cycle: options:[{label:"All"},{label:"Vendor",value:"vendor"}] 2-12, value (a click steps; no value = no restriction)
+- number: value:10, min, max, step (minus, value, plus; click to type)
+- text: value (note, search word)
+- now: label:"New round" (a click stores the current time)
+- stopwatch: label, category, auto (as "timer") = running time with Start, Pause/Resume, Stop on the surface, no extra "timer" component. Runs are spans of source "intervals" with that category (default label, else NAME; same category = same run). Value = start of the unstopped run: {"since":NAME} = this run; active time only: "span":{"of":[{"source":"intervals","where":[["category","eq",C],["running","eq",true]]}]}.
+Use: filter ["zone","eq",{"var":NAME}] (any op but in; empty = condition dropped). Formula {"var":NAME} (number, switch 1/0) or {"switch":NAME,"cases":{"vendor":F,"auction":F},"default":F} (one unit; switch cases "true"/"false"). Period of a query, per_hour or component {"since":NAME} (from the stored time; all before the first click) or {"minutes":{"var":NAME}} (hours, days too). Loot "valuation":{"var":NAME} with vendor/auction/farm/none. "visible":{"variable":NAME} or {"variable":NAME,"equals":V} on a component or any piece: a switch plus pieces with that condition = a collapsible section.]=]
 end

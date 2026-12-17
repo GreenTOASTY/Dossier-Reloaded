@@ -13,12 +13,12 @@ local TEXT={
         CONTENT_value="Zähler wählen",CONTENT_chart="Verlauf wählen",CONTENT_table="Tabellendaten wählen",
         CONTENT_TOTAL="Gesamt anzeigen",CONTENT_HOUR="Pro Stunde anzeigen",CONTENT_COLUMNS="Spalten bearbeiten",
         COLUMN_formula="Formel aus Kennzahl",COLUMN_key="Gruppe",COLUMN_value="Messwert",COLUMN_icon="Symbol",COLUMN_check="Häkchen",COLUMN_toggle="Preiswahl",
-        PIECE_NEW_control_switch="Schalter (an/aus)",PIECE_NEW_control_cycle="Durchschalter",PIECE_NEW_control_number="Zahl",PIECE_NEW_control_text="Textfeld",PIECE_NEW_control_now="Knopf „Jetzt setzen“",
+        PIECE_NEW_control_switch="Schalter (an/aus)",PIECE_NEW_control_cycle="Durchschalter",PIECE_NEW_control_number="Zahl",PIECE_NEW_control_text="Textfeld",PIECE_NEW_control_now="Knopf „Jetzt setzen“",PIECE_NEW_control_stopwatch="Stoppuhr",
         CTRL_ADD="Bedienelement hinzufügen",PIECE_control="Bedienelement %d",CTRL_NAME="Name (für Filter und Formeln)",CTRL_LABEL="Beschriftung",CTRL_OPTIONS="Auswahl",CTRL_OPTION_ADD="+ Auswahl",CTRL_OPTION_NEW="Auswahl %d",CTRL_OPTION_VALUE="Wert: %s",CTRL_NO_VALUE="keine Einschränkung",CTRL_OPTION_FREE="Anderer Wert …",CTRL_OPTION_DELETE="Auswahl löschen",
         CTRL_START="Startwert",CTRL_MIN="Kleinster Wert",CTRL_MAX="Größter Wert",CTRL_STEP="Schrittweite",CTRL_UNLIMITED="(leer = keine Grenze)",CTRL_BAD="Das passt nicht: Name nur aus Buchstaben, Ziffern, _ und -, jeden Wert nur einmal.",
         CTRL_VISIBLE="Nur zeigen, wenn …",CTRL_ALWAYS="Immer zeigen",CTRL_ON="%s ist an",CTRL_OFF="%s ist aus",CTRL_IS="%s ist %s",CTRL_NONE="Zuerst ein Bedienelement hinzufügen",
         CHECK_RESET="Haken zurücksetzen",CHECK_RESET_never="nie",CHECK_RESET_daily="jeden Tag",CHECK_RESET_session="mit jeder Sitzung",
-        CONTENT_INVALID="Änderung ungültig",PIECE_ADD="Baustein hinzufügen",PIECE_DELETE="Baustein löschen",PIECE_NEW_text="Text",PIECE_NEW_sheet="Freie Tabelle",PIECE_NEW_checklist="Checkliste",PIECE_NEW_value="Zahl",PIECE_NEW_chart="Verlauf",PIECE_NEW_table="Tabelle",CONTENT_SAVED="Eigene Komponente gespeichert",CONTENT_PICK="Inhalte ändern",
+        CONTENT_INVALID="Änderung ungültig",PIECE_ADD="Baustein hinzufügen",PIECE_DELETE="Baustein löschen",PIECE_NEW_text="Text",PIECE_NEW_sheet="Freie Tabelle",PIECE_NEW_checklist="Checkliste",PIECE_NEW_value="Zahl",PIECE_NEW_chart="Verlauf",PIECE_NEW_table="Tabelle",PIECE_NEW_model="3D-Figur",CANVAS_FOLD_ON="Einklapp-Pfeil zeigen",CANVAS_FOLD_OFF="Einklapp-Pfeil entfernen",CONTENT_SAVED="Eigene Komponente gespeichert",CONTENT_PICK="Inhalte ändern",
         PAINT_CARD="Bausteinfarben",PAINT_TEXT="Schrift",PAINT_ACCENT="Datenfarbe",PAINT_BORDER="Rahmen",
         PAINT_PALETTE="Diagrammfarben",PAINT_INFO="Rot/Grün unterscheidbar?",PAINT_SLOT="Farbe %d",PAINT_CLEAR="Zurücksetzen",PAINT_STANDARD="Standardpalette",
         TIP_PARTS_TURN="Zum Drehen dieses Subelements am Griff ziehen.",TIP_ELEMENT_TURN="Ziehen dreht das ganze Element samt Inhalt. Aufrecht und Vierteldrehungen rasten ein.",SHAPE_DRAW="Frei zeichnen …",SHAPE_free="Eigene Form",SHAPE_DRAW_HINT="Linke Maustaste halten und den Umriss zeichnen · Loslassen übernimmt · Rechtsklick bricht ab",PARTS_STACK="Ebenenreihenfolge",PARTS_NEW_ELEMENT="Neues Element",PARTS_NEW_TITLE="Leeres Element",PARTS_FONT="Schriftgröße",PARTS_AUTO="Automatisch",PARTS_HISTORY_SHOW="Historienhinweis anzeigen",PARTS_HISTORY_HIDE="Historienhinweis ausblenden",PARTS_EDIT="Inhalt gestalten",PARTS_DONE="Fertig",PARTS_PARENT="Hintergrundmenü",PARTS_DATA="Daten",PARTS_CONTENTS="Inhalte",PARTS_ADD_TEXT="+ Text",PARTS_ADD_VALUE="+ Kennzahl",TURN_RESET="Wieder gerade stellen",MENU_REMOVE="Aus Workspace entfernen",HUD_REMOVE="Vom HUD entfernen",PARTS_ADD_ARROW="+ Pfeil",PARTS_LAYERS="Ebenen (vorne zuerst)",SHAPE_FILL="Füllfarbe",SHAPE_STROKE="Linienfarbe",SHAPE_WIDTH="Linienstärke",SHAPE_RADIUS="Eckrundung",BG_SHOW="Hintergrund zeigen",BG_HIDE="Hintergrund ausblenden",CANVAS_BACKGROUND="Hintergrund der Fläche",PIECE_shape="Form %d",SHAPE_KIND_rect="Rechteck",SHAPE_KIND_round="abgerundet",SHAPE_KIND_circle="Kreis",SHAPE_KIND_triangle="Dreieck",SHAPE_KIND_hexagon="Sechseck",SHAPE_KIND_star="Stern",SHAPE_KIND_line="Linie",SHAPE_KIND_path="Linienzug",LAYER_ITEM_LABEL="Text %d",LAYER_ITEM_ARROW="Pfeil %d",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elemente",PARTS_SHAPE="Elementform",PARTS_ADD_SHAPE="+ Form",
@@ -50,12 +50,12 @@ local TEXT={
         CONTENT_value="Choose counter",CONTENT_chart="Choose trend",CONTENT_table="Choose table data",
         CONTENT_TOTAL="Show total",CONTENT_HOUR="Show per hour",CONTENT_COLUMNS="Edit columns",
         COLUMN_formula="Formula from metric",COLUMN_key="Group",COLUMN_value="Value",COLUMN_icon="Icon",COLUMN_check="Checkbox",COLUMN_toggle="Price selector",
-        PIECE_NEW_control_switch="Switch (on/off)",PIECE_NEW_control_cycle="Step button",PIECE_NEW_control_number="Number",PIECE_NEW_control_text="Text field",PIECE_NEW_control_now="\"Set now\" button",
+        PIECE_NEW_control_switch="Switch (on/off)",PIECE_NEW_control_cycle="Step button",PIECE_NEW_control_number="Number",PIECE_NEW_control_text="Text field",PIECE_NEW_control_now="\"Set now\" button",PIECE_NEW_control_stopwatch="Stopwatch",
         CTRL_ADD="Add control",PIECE_control="Control %d",CTRL_NAME="Name (for filters and formulas)",CTRL_LABEL="Label",CTRL_OPTIONS="Options",CTRL_OPTION_ADD="+ Option",CTRL_OPTION_NEW="Option %d",CTRL_OPTION_VALUE="Value: %s",CTRL_NO_VALUE="no restriction",CTRL_OPTION_FREE="Other value …",CTRL_OPTION_DELETE="Delete option",
         CTRL_START="Start value",CTRL_MIN="Smallest value",CTRL_MAX="Largest value",CTRL_STEP="Step",CTRL_UNLIMITED="(empty = no limit)",CTRL_BAD="That does not fit: names use letters, digits, _ and - only, each value only once.",
         CTRL_VISIBLE="Show only when …",CTRL_ALWAYS="Always show",CTRL_ON="%s is on",CTRL_OFF="%s is off",CTRL_IS="%s is %s",CTRL_NONE="Add a control first",
         CHECK_RESET="Clear ticks",CHECK_RESET_never="never",CHECK_RESET_daily="every day",CHECK_RESET_session="with each session",
-        CONTENT_INVALID="Invalid change",PIECE_ADD="Add building block",PIECE_DELETE="Delete building block",PIECE_NEW_text="Text",PIECE_NEW_sheet="Hand-filled table",PIECE_NEW_checklist="Checklist",PIECE_NEW_value="Number",PIECE_NEW_chart="History",PIECE_NEW_table="Table",CONTENT_SAVED="Custom component saved",CONTENT_PICK="Edit contents",
+        CONTENT_INVALID="Invalid change",PIECE_ADD="Add building block",PIECE_DELETE="Delete building block",PIECE_NEW_text="Text",PIECE_NEW_sheet="Hand-filled table",PIECE_NEW_checklist="Checklist",PIECE_NEW_value="Number",PIECE_NEW_chart="History",PIECE_NEW_table="Table",PIECE_NEW_model="3D figure",CANVAS_FOLD_ON="Show fold arrow",CANVAS_FOLD_OFF="Remove fold arrow",CONTENT_SAVED="Custom component saved",CONTENT_PICK="Edit contents",
         PAINT_CARD="Card colours",PAINT_TEXT="Text",PAINT_ACCENT="Data colour",PAINT_BORDER="Border",
         PAINT_PALETTE="Chart colours",PAINT_INFO="Red/green distinct?",PAINT_SLOT="Colour %d",PAINT_CLEAR="Reset",PAINT_STANDARD="Default palette",
         TIP_PARTS_TURN="Drag this handle to rotate the selected part.",TIP_ELEMENT_TURN="Drag to turn the whole element with its contents. Upright and quarter turns catch.",SHAPE_DRAW="Draw freely …",SHAPE_free="Own shape",SHAPE_DRAW_HINT="Hold the left button and draw the outline · Release to apply · Right click cancels",PARTS_STACK="Layer order",PARTS_NEW_ELEMENT="New element",PARTS_NEW_TITLE="Empty element",PARTS_FONT="Font size",PARTS_AUTO="Automatic",PARTS_HISTORY_SHOW="Show history notice",PARTS_HISTORY_HIDE="Hide history notice",PARTS_EDIT="Design content",PARTS_DONE="Done",PARTS_PARENT="Background menu",PARTS_DATA="Data",PARTS_CONTENTS="Contents",PARTS_ADD_TEXT="+ Text",PARTS_ADD_VALUE="+ Value",TURN_RESET="Set upright again",MENU_REMOVE="Remove from workspace",HUD_REMOVE="Remove from HUD",PARTS_ADD_ARROW="+ Arrow",PARTS_LAYERS="Layers (front first)",SHAPE_FILL="Fill colour",SHAPE_STROKE="Line colour",SHAPE_WIDTH="Line width",SHAPE_RADIUS="Corner rounding",BG_SHOW="Show background",BG_HIDE="Hide background",CANVAS_BACKGROUND="Surface background",PIECE_shape="Shape %d",SHAPE_KIND_rect="rectangle",SHAPE_KIND_round="rounded",SHAPE_KIND_circle="circle",SHAPE_KIND_triangle="triangle",SHAPE_KIND_hexagon="hexagon",SHAPE_KIND_star="star",SHAPE_KIND_line="line",SHAPE_KIND_path="polyline",LAYER_ITEM_LABEL="Text %d",LAYER_ITEM_ARROW="Arrow %d",PARTS_TEXT="+ Text",PARTS_ELEMENTS="Elements",PARTS_SHAPE="Element shape",PARTS_ADD_SHAPE="+ Shape",
@@ -668,12 +668,22 @@ function S.CanCutMap(card)
     return map and map:canCut() or false
 end
 
-function S.StartMapCut(card,area)
+-- replace: the cut becomes this element's own outline instead of a new element beside it (QA-141)
+function S.StartMapCut(card,area,replace)
     if not S.CanCutMap(card) then return false end
     local view=S.views and S.views.workspace
     if view and view.editing then S.ToggleEdit(false) end
     local turned=S.TurnNow(card)~=0
-    local ok=card.mapPanel:startCut(function(map,cut,name) S.AddMapCut(card,map,cut,name) end,area)
+    local ok=card.mapPanel:startCut(function(map,cut,name)
+        if not replace then return S.AddMapCut(card,map,cut,name) end
+        local item=rawget(card,"item")
+        local valid=ns.WorkspaceFreeform.valid(cut)
+        if type(item)~="table" or not valid then return nil end
+        item.mapView={map=map,cut=valid,fit=item.mapView and item.mapView.fit}
+        item.shape="none"
+        refresh()
+        return true
+    end,area)
     if ok and turned then S.DrawCardForSize(card,card.anchor.w,card.anchor.h,ws()) end
     return ok
 end
@@ -2488,6 +2498,15 @@ function S.OpenPartElements(card,anchor)
             controls[#controls+1]={T("PIECE_NEW_"..kind),function() S.AddCanvasPiece(card,kind) end}
         end
         entries[#entries+1]={T("CTRL_ADD"),sub=controls}
+        -- R4-148 i: the whole element folds to a small arrow
+        entries[#entries+1]={T(def.canvas.collapse and "CANVAS_FOLD_OFF" or "CANVAS_FOLD_ON"),function()
+            local clean=ns.WorkspaceSpec.setCollapse(item,not def.canvas.collapse)
+            if clean then
+                card.def=clean
+                if not clean.canvas.collapse then ns.WorkspaceCanvas.setCollapsed(item,false) end
+                changed(card); S.RefreshHUD()
+            end
+        end}
     end
     local icons={}
     for _,name in ipairs(ns.WorkspaceLayout.ICONS) do

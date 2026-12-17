@@ -164,14 +164,15 @@ function W:ScrollTo(share)
 end
 
 -- QA-135: several versions of the same text as a row of buttons. choices[i]={label=,tip=,note=,text=function}
-function W:ShowChoices(choices,title)
+function W:ShowChoices(choices,title,start)
     if not self.frame then build() end
     local Theme=ns.Theme
     self.pick=self.pick or {}
     local function show(n)
         local c=choices[n]
         self.choices=#choices
-        self:ShowText(c.text(),title,c.note,true)
+        local text=c.text()
+        self:ShowText(text,title,type(c.note)=="function" and c.note() or c.note,true)
         for i,b in ipairs(self.pick) do if choices[i] then b:SetLabel((i==n and "• " or "")..choices[i].label) end end
     end
     for i,c in ipairs(choices) do
@@ -184,7 +185,7 @@ function W:ShowChoices(choices,title)
         b.show=function() show(i) end
         Theme.SetTip(b,c.tip)
     end
-    show(1)
+    show(choices[start or 1] and start or 1)
 end
 
 function W:ShowText(text,title,note,chosen)
@@ -207,7 +208,7 @@ function W:ShowText(text,title,note,chosen)
     end
     self.area:ClearAllPoints()
     self.area:SetPoint("TOPLEFT",14,-top); self.area:SetPoint("BOTTOMRIGHT",-14,14)
-    self.reading,self.text,self.at,self.rows,self.lost=reading,text,1,nil,nil
+    self.reading,self.text,self.at,self.rows,self.lost,self.held=reading,text,1,nil,nil,nil
     self.reader:SetShown(reading); self.bar:SetShown(reading)
     local own=rawget(self.scroll,"ScrollBar") or _G.OmniViewCopyScrollScrollBar
     if type(own)=="table" then own:SetAlpha(reading and 0 or 1); if own.EnableMouse then own:EnableMouse(not reading) end end
@@ -216,6 +217,7 @@ function W:ShowText(text,title,note,chosen)
     self.edit:SetText(text)
     if reading then
         local held=#(self.edit:GetText() or "")
+        self.held=held
         if held<#text then
             self.lost=true
             self.note:SetText(T("COPY_LOST",ns.Locale.bytes(held),ns.Locale.bytes(#text)))

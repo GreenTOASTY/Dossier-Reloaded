@@ -31,7 +31,7 @@ W.LEADS={
     -- a sheet of paper on a wooden board
     {id="show-farmer",de="Farmzettel",en="Farming sheet",canvas=function(t)
         local ink,soft="#2b2116","#7a6548"
-        return {background={shape="round",color="#5a4024",border="#3a2815",borderWidth=3,radius=14},items={
+        return {background={shape="round",color="#5a4024",border="#3a2815",borderWidth=3,radius=14},collapse=true,items={
             box("rect",50,40,900,920,"#f4e8cc","#cbb58a",2),
             box("circle",470,15,60,50,"#b8322a","#7d1d18",2),
             text(100,85,800,70,t("Was bringt die Runde?","What does the round pay?"),18,ink),
@@ -44,7 +44,9 @@ W.LEADS={
             {type="table",x=100,y=375,w=800,h=285,query=grouped(q("loot","sum","value"),"item","value",6),color=ink,
                 columns={{show="icon",width=100},{show="key",width=560},{show="value",width=340}}},
             line(100,680,900,680,soft,1),
-            {type="checklist",x=100,y=700,w=800,h=230,symbols="check",color=ink,rows={
+            {type="control",control="stopwatch",var="farm-run",label=t("Farmrunde","Farm run"),category=t("Farmen","Farming"),
+                x=100,y=700,w=800,h=75},
+            {type="checklist",x=100,y=790,w=800,h=150,symbols="check",color=ink,rows={
                 {text=t("Taschen leeren","Empty the bags")},{text=t("Ausrüstung reparieren","Repair gear")},{text=t("Munition auffüllen","Restock ammunition")}}},
         }}
     end},
@@ -176,32 +178,42 @@ for _,extra in ipairs(W.EXTRAS) do
 end
 
 -- Prepared workspaces: {library id, x, y, w, h, look?} on the 24 column grid. Owner 16.12.2026: they show the
--- whole range, so each has several kinds of charts, elements in other shapes, a notepad and a map cut.
+-- range of tools: the live row is followed by longer histories and larger displays.
 local function look(shape,background,accent,area) return {shape=shape,area=area,paint=(background or accent) and {background=background,border=accent,accent=accent} or nil} end
 local AREA={area=true}
+local function starter(id,de,en,range,colors,live,items)
+    for _,place in ipairs(items) do place[3]=place[3]+7 end
+    for i,ref in ipairs(live) do
+        local shape=({"rect","octagon","round","shield"})[i]
+        local style=look(shape,colors[1],colors[2])
+        style.range="session"
+        items[#items+1]={ref,(i-1)*6,0,6,7,style}
+    end
+    return {id=id,de=de,en=en,range=range,items=items}
+end
 S.STARTERS={
-    {id="farmer",de="Farmer",en="Farmer",range="session",items={
+    starter("farmer","Farmer","Farmer","week",{"#3a2c10","#e0b64a"},{"active-time","loot-pieces","distance","kills"},{
         {"show-farmer",0,0,9,20},{"pre-loot-type",9,0,8,10},{"pre-gold-hour",17,0,7,8,look("round","#3a2c10","#e0b64a")},
         {"pre-loot-heat",9,10,8,10},{"pre-top-mobs",17,8,7,12},{"pre-map-loot",0,20,13,14,AREA},{"pre-gather-node",13,20,11,8},
-        {"active-time",13,28,6,6,look("octagon","#15303a","#5ec4d6")},{"kills",19,28,5,6,look("hexagon","#3a1518","#e2686d")}}},
-    {id="trader",de="Händler",en="Trader",range="week",items={
+        {"active-time",13,28,6,6,look("octagon","#15303a","#5ec4d6")},{"kills",19,28,5,6,look("hexagon","#3a1518","#e2686d")}}),
+    starter("trader","Händler","Trader","week",{"#102b21","#7ddc93"},{"active-time","income","expense","net-gold"},{
         {"show-trader",0,0,9,20},{"show-flow",9,0,15,10},{"pre-income-pie",9,10,8,10},{"pre-gold-day",17,10,7,10},
         {"pre-wealth",0,20,7,8,look("octagon","#12301f","#c9a24a")},{"auction-net",7,20,6,8,look("round","#10231a","#7ddc93")},
-        {"vendor-gold",13,20,5,8},{"crafted-sales",18,20,6,8,look("hexagon","#1e2440","#8fa8ff")},{"pre-bag-items",0,28,14,10},{"show-notes",14,28,10,10}}},
-    {id="pve",de="PvE und Leveln",en="PvE and levelling",range="session",items={
+        {"vendor-gold",13,20,5,8},{"crafted-sales",18,20,6,8,look("hexagon","#1e2440","#8fa8ff")},{"pre-bag-items",0,28,14,10},{"show-notes",14,28,10,10}}),
+    starter("pve","PvE und Leveln","PvE and levelling","week",{"#4a1620","#ffd66b"},{"active-time","xp","kills","quests-done"},{
         {"show-pve",0,0,14,10},{"pre-top-mobs",14,0,10,10},{"pre-damage-time",0,10,14,9},{"pre-damage-ability",14,10,10,9},
         {"pre-map-kills",0,19,12,14,AREA},{"pre-xp-day",12,19,12,7},{"kills-above",12,26,6,7,look("shield","#4a1620","#d6a545")},
-        {"active-time",18,26,6,7,look("round","#15303a","#5ec4d6")}}},
-    {id="traveller",de="Reisender",en="Traveller",range="all",items={
+        {"active-time",18,26,6,7,look("round","#15303a","#5ec4d6")}}),
+    starter("traveller","Reisender","Traveller","week",{"#12324a","#8ed6ff"},{"active-time","distance","zone-changes","current-zone"},{
         {"show-traveller",0,0,14,12},{"current-zone",14,0,10,4},{"jumps",14,4,5,8,look("round","#12324a","#5db8e8")},
         {"glide-time",19,4,5,8,look("octagon","#1d3b33","#79d8b4")},{"pre-map-routes",0,12,12,14},{"pre-map-speed",12,12,12,14,AREA},
-        {"zone-changes",0,26,8,10},{"pre-loot-heat",8,26,8,10},{"show-notes",16,26,8,10}}},
-    {id="collector",de="Sammler",en="Collector",range="all",items={
+        {"zone-changes",0,26,8,10},{"pre-loot-heat",8,26,8,10},{"show-notes",16,26,8,10}}),
+    starter("collector","Sammler","Collector","week",{"#332253","#d3b9ff"},{"active-time","loot-pieces","achievements","collection-unlocks"},{
         {"show-collector",0,0,13,14},{"pre-loot-type",13,0,11,10},{"fishing-catches",13,10,5,7,look("round","#22456b","#a9d5ff")},
         {"achievement-points",18,10,6,7,look("shield","#5a4716","#ffdf85")},{"pre-look-latest",0,14,8,14},{"pre-gather-map",8,17,16,11,AREA},
-        {"pre-gather-node",0,28,13,10},{"show-notes",13,28,11,10}}},
-    {id="pvp",de="Spieler gegen Spieler",en="Player versus player",range="all",items={
+        {"pre-gather-node",0,28,13,10},{"show-notes",13,28,11,10}}),
+    starter("pvp","Spieler gegen Spieler","Player versus player","week",{"#2d1f24","#ff8482"},{"active-time","players-distinct","honor-kills","deaths"},{
         {"show-pvp",0,0,13,12},{"pre-look-target",13,0,11,12},{"pre-map-encounters",0,12,14,14,AREA},{"pvp-match-honor",14,12,10,6},
         {"honor-kills",14,18,5,8,look("shield","#3a1518","#ff5d5d")},{"deaths",19,18,5,8,look("hexagon","#1a1d26","#a9b0bd")},
-        {"pre-death-killer",0,26,13,9},{"pre-damage-time",13,26,11,9}}},
+        {"pre-death-killer",0,26,13,9},{"pre-damage-time",13,26,11,9}}),
 }

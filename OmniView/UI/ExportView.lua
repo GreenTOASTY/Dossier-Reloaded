@@ -5,6 +5,7 @@ local S=ns.UI.Standalone
 local L=ns.Locale
 local X=ns.AIBrief
 local function T(key,...) return L.get(key,...) end
+local function targetLabel(id) return T("TARGET_"..id) end
 
 local TEXT={
     de={EX_PERIOD_HEAD="ZEITRAUM DES EXPORTS",EX_PERIOD_FIT="OPTIMIERT · GENAU DIESER ZEITRAUM WIRD EXPORTIERT",
@@ -21,16 +22,16 @@ local TEXT={
         PROFILE_complete="Vollständig",PROFILE_custom="Benutzerdefiniert",RANGE_session="Sitzung",RANGE_today="Heute",RANGE_7="7 Tage",
         RANGE_30="30 Tage",RANGE_90="90 Tage",RANGE_all="Alles",RANGE_custom="Eigener",EX_OPTIMIZE="Zeitraum optimieren",EX_FITTING="Passenden Zeitraum berechnen … Du kannst das Fenster schließen oder die Seite wechseln.",EX_OPTIMIZE_TIP="Behält den jüngsten Teil des gewählten Zeitraums, der mit den gewählten Quellen ins Größenziel passt.",EX_FIT_CHANGED="Auswahl geändert. Bitte erneut optimieren.",SPAN_D="Tage",SPAN_H="Stunden",SPAN_M="Minuten",SPAN_S="Sekunden",EX_FIT_EMPTY="Der Exportkopf passt. Kein Ereignis passt in die Auswahl oder das gewählte Ziel.",EX_FIT_OK="Passt: die letzten %s (%s bis %s), %s Ereignisse, %d %% des Ziels.",
         EX_PERIOD_TEXT="%s bis %s",EX_START="Beginn",EX_TODAY="heute",EX_NOW="jetzt",EX_PSEUDO="Namen pseudonymisieren",
-        EX_TARGET="Größenziel: %s",EX_TARGET_TIP="So viel Text nimmt deine KI auf einmal an. Klick ändert es.\n\n„Kostenlos ohne Konto“ wurde am 17.12.2026 mit ChatGPT, Gemini und Perplexity geprüft. Mit Konto oder Abo geht meist mehr. Nimmt die KI den Text nicht an, wähle ein kleineres Ziel.\n\nIst dein Zeitraum größer, nimmt „KI-Export erstellen“ den jüngsten Teil, der passt.",TARGET_free="kostenlos ohne Konto (30.000 Zeichen)",TARGET_small="mit Konto (≈ 77.000 Zeichen)",TARGET_medium="großes Fenster (≈ 307.000 Zeichen)",
-        TARGET_large="sehr großes Fenster (≈ 480.000 Zeichen)",TARGET_copy="alles, was das Spiel kopieren kann",
-        EX_SIZE="≈ %s · ≈ %s Token · %s Ereignisse · Ziel ≈ %s (Schätzung, wird mit jedem Export genauer)",
+        EX_TARGET="Exportgröße: %s",EX_TARGET_TIP="„Chat“ ist die Voreinstellung. Wenn die Nachricht beim Senden hängen bleibt, wähle „Chat, kurz“ und erstelle den Export neu. „Zum Speichern“ ist für lange Texte, die du zum Beispiel in einen Texteditor kopierst. Große Dateien erstellt der erweiterte Export.",
+        TARGET_chat="Chat (empfohlen)",TARGET_short="Chat, kurz",TARGET_copy="Zum Speichern",
+        EX_SIZE="Geschätzt %s · ca. %s Token · %s Ereignisse · Grenze %s Byte",
         EX_RUN="KI-Export erstellen",EX_RUNNING="Export läuft … %d %%",EX_EXTENDED="Erweiterter Export …",
         BLOCK_journal="Das Journal ist noch nicht bereit.",BLOCK_running="Ein Export läuft bereits.",
         BLOCK_empty="Im gewählten Zeitraum gibt es keine Daten dieser Auswahl.",
         BLOCK_too_large="Zu viel für einmal Kopieren. Beim Erstellen wird der jüngste Teil genommen, der hineinpasst. Alles auf einmal geht nur mit dem erweiterten Export.",
         EX_OVER="Mehr, als das Ziel erlaubt. Beim Erstellen wird der jüngste Teil genommen, der hineinpasst.",EX_READY="Bereit.",
-        EX_CUT="Nur die letzten %s passten ins Größenziel. ",EX_DONE="Fertig: %s Ereignisse, %s. Alles ist markiert: Strg+C drücken und in die KI einfügen.",EX_FAILED="Export fehlgeschlagen: %s",
-        EX_COPY="Alles ist markiert (%s). Strg+C kopiert den ganzen Text auf einmal, danach in die KI einfügen. Bei viel Text ruckelt das Spiel dabei kurz.",
+        EX_CUT="Nur die letzten %s passten ins Größenziel. ",EX_DONE="Fertig: %s Ereignisse, %s. Alles ist markiert. Strg+C kopiert den Text.",EX_FAILED="Export fehlgeschlagen: %s",
+        EX_SHRINK="Das Spiel hat nur %s von %s angenommen. OmniView verkürzt den Zeitraum und erstellt den Export neu.",EX_COPY="Alles ist markiert (%s Byte). Strg+C kopiert den Text in die Zwischenablage.",
         EX_WINDOW="OmniView KI-Export",EX_NO_OPTIMUM="Selbst die jüngste Sekunde dieser Auswahl ist zu groß. Weniger Datentypen oder ein größeres Ziel wählen.",
         DLG_TITLE="Erweiterter Export mit dem OmniView Companion",
         DLG_TEXT="Größere Exporte, archivierte Daten und Dateien erstellt der OmniView Companion (Windows) außerhalb des Spiels. Add-ons dürfen keine Webseiten öffnen: Der Link unten ist markiert, mit Strg+C kopieren und im Browser einfügen.\n\nDein Exportauftrag wird in den gespeicherten Add-on-Daten abgelegt. Das Spiel schreibt diese Daten erst beim Neuladen der Oberfläche oder beim Ausloggen; danach findet der Companion den Auftrag.",
@@ -52,16 +53,16 @@ local TEXT={
         PROFILE_complete="Complete",PROFILE_custom="Custom",RANGE_session="Session",RANGE_today="Today",RANGE_7="7 days",
         RANGE_30="30 days",RANGE_90="90 days",RANGE_all="All",RANGE_custom="Custom",EX_OPTIMIZE="Optimize period",EX_FITTING="Finding a period that fits … You can close the window or switch pages.",EX_OPTIMIZE_TIP="Keeps the most recent part of the selected period whose selected sources fit the size limit.",EX_FIT_CHANGED="Selection changed. Optimize again.",SPAN_D="days",SPAN_H="hours",SPAN_M="minutes",SPAN_S="seconds",EX_FIT_EMPTY="The export header fits. No event matches the selection or fits the target.",EX_FIT_OK="Fits: the last %s (%s to %s), %s events, %d %% of the target.",
         EX_PERIOD_TEXT="%s to %s",EX_START="start",EX_TODAY="today",EX_NOW="now",EX_PSEUDO="Pseudonymize names",
-        EX_TARGET="Size target: %s",EX_TARGET_TIP="This much text your AI accepts at once. Click to change it.\n\n\"Free without account\" was checked on 17 December 2026 with ChatGPT, Gemini and Perplexity. With an account or a subscription more is usually possible. If the AI refuses the text, choose a smaller target.\n\nIf your period is larger, \"Create AI export\" takes the most recent part that fits.",TARGET_free="free without account (30,000 characters)",TARGET_small="with account (≈ 77,000 characters)",TARGET_medium="large window (≈ 307,000 characters)",
-        TARGET_large="very large window (≈ 480,000 characters)",TARGET_copy="all the game can copy",
-        EX_SIZE="≈ %s · ≈ %s tokens · %s events · target ≈ %s (estimate, improves with every export)",
+        EX_TARGET="Export size: %s",EX_TARGET_TIP="“Chat” is the default. If sending the message fails, choose “Chat, short” and create a fresh export. “For saving” makes a long export you can copy into a text editor. Use the extended export for large files.",
+        TARGET_chat="Chat (recommended)",TARGET_short="Chat, short",TARGET_copy="For saving",
+        EX_SIZE="Estimated %s · around %s tokens · %s events · limit %s bytes",
         EX_RUN="Create AI export",EX_RUNNING="Exporting … %d %%",EX_EXTENDED="Extended export …",
         BLOCK_journal="The journal is not ready yet.",BLOCK_running="An export is already running.",
         BLOCK_empty="There is no data of this selection in the chosen period.",
         BLOCK_too_large="Too much for one copy. Creating takes the most recent part that fits. Only the extended export takes everything at once.",
         EX_OVER="More than the target allows. Creating takes the most recent part that fits.",EX_READY="Ready.",
-        EX_CUT="Only the last %s fitted the size target. ",EX_DONE="Done: %s events, %s. Everything is selected: press Ctrl+C and paste into the AI.",EX_FAILED="Export failed: %s",
-        EX_COPY="Everything is selected (%s). Ctrl+C copies the whole text at once, then paste it into the AI. With a lot of text the game stutters briefly.",
+        EX_CUT="Only the last %s fitted the size target. ",EX_DONE="Done: %s events, %s. Everything is selected. Press Ctrl+C to copy.",EX_FAILED="Export failed: %s",
+        EX_SHRINK="The game took only %s of %s. OmniView shortens the period and creates the export again.",EX_COPY="Everything is selected (%s bytes). Ctrl+C copies the text to the clipboard.",
         EX_WINDOW="OmniView AI export",EX_NO_OPTIMUM="Even the newest second exceeds the target. Select fewer data types or a larger target.",
         DLG_TITLE="Extended export with the OmniView Companion",
         DLG_TEXT="Larger exports, archived data and files are created by the OmniView Companion (Windows) outside the game. Add-ons may not open web pages: the link below is selected, copy it with Ctrl+C and paste it into your browser.\n\nYour export order is stored in the saved add-on data. The game writes that data only when the interface reloads or you log out; the Companion finds the order afterwards.",
@@ -266,12 +267,20 @@ local function build(view)
     end)
     pseudo:SetPoint("TOPLEFT",0,-113)
     view.pseudo=pseudo
-    local target=Theme.CreateButton(view,"",300,22,"default",function()
+    local target=ns.WorkspaceChrome.dropdown(view,300,function(self)
         local s=X.settings()
-        local order={free="small",small="medium",medium="large",large="copy",copy="free"}
-        X.restorePeriod()
-        s.target=order[s.target] or "free"
-        view.update()
+        local entries={}
+        for _,preset in ipairs(X.TARGETS) do
+            local id=preset.id
+            local selected=id==s.target
+            entries[#entries+1]={(selected and "✓ " or "")..targetLabel(id),function()
+                if id==s.target then return end
+                X.restorePeriod()
+                s.target=id
+                view.update()
+            end,key=id}
+        end
+        S.BoardPopup(self,entries)
     end)
     target:SetPoint("TOPRIGHT",0,-112)
     Theme.SetTip(target,T("EX_TARGET_TIP"))
@@ -324,7 +333,7 @@ local function build(view)
     view.message=Theme.CreateText(view,"GameFontHighlightSmall","muted")
     view.message:SetPoint("BOTTOMLEFT",0,42); view.message:SetPoint("RIGHT",0,0); view.message:SetJustifyH("LEFT")
     local run
-    local function export(fitted)
+    local function export(fitted,attempt)
         local fit=X.fit()
         local cut=fit and fit.cut and T("EX_CUT",S.Span(fit.hi-fit.lo+1)) or ""
         local ok,err=X.run({limit=X.targetBytes(X.settings().target),
@@ -340,7 +349,14 @@ local function build(view)
                 -- the next export starts from the chosen period again, not from this moment
                 if fitted then X.restorePeriod() end
                 view.message:SetText(cut..T("EX_DONE",L.number(info.rows),L.bytes(info.bytes)))
-                frame:ShowText(text,T("EX_WINDOW"),cut..T("EX_COPY",L.bytes(#text)))
+                frame:ShowText(text,T("EX_WINDOW"),cut..T("EX_COPY",L.number(#text)))
+                -- R4-148 e: the game refused the text; make it again within what it takes
+                if frame.lost and (attempt or 0)<4 and X.learnCopyLimit(#text,frame.held) then
+                    frame:Hide()
+                    view.message:SetText(T("EX_SHRINK",L.bytes(frame.held or 0),L.bytes(#text)))
+                    fitPeriod(function() export(true,(attempt or 0)+1) end)
+                    return
+                end
                 if frame.frame and frame.frame.Raise then frame.frame:Raise() end
                 view.update(true)
             end,
@@ -355,7 +371,7 @@ local function build(view)
         view.update(true)
     end
     run=Theme.CreateButton(view,T("EX_RUN"),200,28,"primary",function()
-        -- QA-135: the target is what the AI accepts, so nothing larger is created
+        -- The size target caps the complete export, including its header.
         if X.blocked()=="too-large" or X.estimate().bytes>X.targetBytes(X.settings().target) then fitPeriod(function() export(true) end) else export() end
     end)
     run:SetPoint("BOTTOMLEFT",0,4)
@@ -402,8 +418,8 @@ local function build(view)
         view.optimize:SetEnabled(not X.running and not X.fitting)
         view.optimizeSpinner:SetShown(X.fitting==true)
         view.pseudo:SetChecked(s.pseudonymize==true)
-        view.target:SetLabel(T("EX_TARGET",T("TARGET_"..s.target)))
-        view.size:SetText(T("EX_SIZE",L.bytes(e.bytes),L.number(e.tokens),L.number(e.rows),L.bytes(limit)))
+        view.target:SetLabel(T("EX_TARGET",targetLabel(s.target)))
+        view.size:SetText(T("EX_SIZE",L.bytes(e.bytes),L.number(e.tokens),L.number(e.rows),L.number(limit)))
         local share=math.min(e.bytes/math.max(limit,1),1)
         local width=(view.bar:GetWidth() or 0)-2
         view.fill:SetWidth(math.max(width*share,1))

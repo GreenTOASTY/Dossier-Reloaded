@@ -15,7 +15,7 @@ local TEXT={
         SETUP_CURRENT="Aktiv: %s · %s",
         SETUP_AGAIN="Ersteinrichtung starten",TIP_OPT_SETUP="Führt noch einmal Schritt für Schritt durch Erklärungen, Aufzeichnungsumfang und Städte.",
         SETUP_HOUR="etwa %s je Spielstunde",SETUP_HOUR_NONE="kaum Speicher",SETUP_HOUR_UNKNOWN="Speicherbedarf noch nicht gemessen",
-        TIP_SETUP_TYPE="Stellt die Aufzeichnung passend ein und sortiert Lektionen und Beispiele danach. Jede Datenart bleibt einzeln änderbar.",TIP_SETUP_PAGE="Legt eine neue Seite mit passenden Anzeigen an. Deine bisherigen Seiten bleiben.",
+        TIP_SETUP_TYPE="Stellt die Aufzeichnung passend ein und sortiert Lektionen und Beispiele danach. Jede Datenart bleibt einzeln änderbar.",TIP_SETUP_PAGE="Öffnet die Vorlagenseiten für deinen Spielstil mit Sitzungswerten und Verläufen.",
         SETUP_type_H="Willkommen bei OmniView",
         SETUP_type="OmniView schreibt mit, was du im Spiel erlebst, und macht daraus Zahlen, Diagramme und Karten. Auch deine KI kann damit arbeiten.\n\nZuerst: Was machst du am liebsten? Danach richten sich Aufzeichnung, Beispiele und Lektionen. Alles bleibt einzeln änderbar.",
         SETUP_T_mixed="Von allem etwas",
@@ -38,7 +38,7 @@ local TEXT={
         SETUP_life="Was dein Charakter kann und tut, und was du für Quests erledigst.",
         SETUP_people_H="Andere Spieler, Meldungen, Add-ons",
         SETUP_people="Gruppe, Gilde und Chat, dazu Meldungen des Spiels und Daten anderer Add-ons. Alles bleibt auf deinem Rechner.",
-        SETUP_END_PAGE="Fertige Seite anlegen: %s",
+        SETUP_END_PAGE="Vorlagenseite öffnen: %s",SETUP_END_MIXED="Alle sechs Vorlagenseiten öffnen",
         SETUP_END_LESSONS="Lektionen ansehen",
         SETUP_L_world_3="Dazu Kartenpunkte und Spieluhr.",
         SETUP_L_world_2="Dazu dein Weg, Flugpunkte, Ruhestein, Instanzsperren. Für Wegkarten, Strecke, Tempo.",
@@ -112,7 +112,7 @@ local TEXT={
         SETUP_CURRENT="Active: %s · %s",
         SETUP_AGAIN="Run first setup",TIP_OPT_SETUP="Walks you through explanations, recording scope and cities again, step by step.",
         SETUP_HOUR="about %s per hour of play",SETUP_HOUR_NONE="hardly any storage",SETUP_HOUR_UNKNOWN="storage need not measured yet",
-        TIP_SETUP_TYPE="Sets the recording to match and sorts lessons and examples accordingly. Every kind of data can still be changed on its own.",TIP_SETUP_PAGE="Creates a new page with matching displays. Your current pages stay.",
+        TIP_SETUP_TYPE="Sets the recording to match and sorts lessons and examples accordingly. Every kind of data can still be changed on its own.",TIP_SETUP_PAGE="Opens starter pages for your play style with session values and history.",
         SETUP_type_H="Welcome to OmniView",
         SETUP_type="OmniView records what you experience in the game and turns it into numbers, charts and maps. Your AI can work with it too.\n\nFirst: what do you like doing most? Recording, examples and lessons follow your choice. Every part stays adjustable.",
         SETUP_T_mixed="A bit of everything",
@@ -135,7 +135,7 @@ local TEXT={
         SETUP_life="What your character can do and does, and what you do for quests.",
         SETUP_people_H="Other players, messages, add-ons",
         SETUP_people="Group, guild and chat, plus messages of the game and data of other add-ons. Everything stays on your computer.",
-        SETUP_END_PAGE="Create the ready page: %s",
+        SETUP_END_PAGE="Open starter page: %s",SETUP_END_MIXED="Open all six starter pages",
         SETUP_END_LESSONS="Show the lessons",
         SETUP_L_world_3="Adds map points and the game clock.",
         SETUP_L_world_2="Adds your trail, flight points, hearthstone, instance locks. For trail maps, distance, speed.",
@@ -320,7 +320,7 @@ local function build()
     w.skip=Th.CreateButton(w,T("SETUP_SKIP"),120,26,"ghost",function() Setup.Close() end)
     w.skip:SetPoint("LEFT",w.back,"RIGHT",8,0)
     w.next=Th.CreateButton(w,T("SETUP_NEXT"),160,26,"primary",function()
-        if w.index>=#Setup.STEPS then Setup.Close() else Setup.Go(w.index+1) end
+        if w.index>=#Setup.STEPS then Setup.Finish() else Setup.Go(w.index+1) end
     end)
     w.next:SetPoint("BOTTOMRIGHT",-20,16)
     w.finishProfile=Th.CreateButton(w,T("SETUP_FINISH_PROFILE"),192,26,"default",function() Setup.Go(#Setup.STEPS) end)
@@ -520,15 +520,14 @@ local function build()
     do
         local p=page("end")
         -- R4-03: the tour is offered, never started on its own
-        p.tour=Th.CreateButton(p,T("TOUR_START"),320,26,"default",function() Setup.Close(); ns.UI.Tour.Start() end)
+        p.tour=Th.CreateButton(p,T("TOUR_START"),320,26,"default",function() Setup.Finish(); ns.UI.Tour.Start() end)
         p.tour:SetPoint("TOPLEFT",20,-68)
         p.make=Th.CreateButton(p,"",320,26,"default",function()
-            local kind=R.playerType()
-            Setup.Close(); S.NewWorkspace(kind)
+            Setup.Finish()
         end)
         p.make:SetPoint("TOPLEFT",20,-4)
         Th.SetTip(p.make,T("TIP_SETUP_PAGE"))
-        p.lessons=Th.CreateButton(p,T("SETUP_END_LESSONS"),320,26,"default",function() Setup.Close(); ns.UI.Lessons.Open() end)
+        p.lessons=Th.CreateButton(p,T("SETUP_END_LESSONS"),320,26,"default",function() Setup.Finish(); ns.UI.Lessons.Open() end)
         p.lessons:SetPoint("TOPLEFT",20,-36)
         -- QA-120: every example question with what the present selection allows
         p.outcomes=Th.CreateText(p,"GameFontHighlight","accent")
@@ -562,9 +561,11 @@ local function build()
             self.hint:SetText(T("SETUP_OUT_HINT",count.yes,count.part,count.no).."\n\n"..T("SETUP_LOG_NEEDED"))
             local kind=R.playerType()
             local Spec=ns.WorkspaceSpec
-            local ready=kind and Spec and Spec.starter(kind)~=nil and S.workspaceRoom()
+            local ready=kind=="mixed" or kind and Spec.starter(kind)~=nil
             self.make:SetShown(ready and true or false)
-            if ready then self.make:SetLabel(T("SETUP_END_PAGE",T("SETUP_T_"..kind))) end
+            if ready then
+                self.make:SetLabel(kind=="mixed" and T("SETUP_END_MIXED") or T("SETUP_END_PAGE",T("SETUP_T_"..kind)))
+            end
         end
     end
     return w
@@ -623,6 +624,13 @@ function Setup.Close()
     if Setup.window then Setup.window:Hide() end
     if S.active=="recording" then S.Select("recording") end
 end
+function Setup.Finish()
+    local kind=ns.Recording.playerType()
+    local first=not Setup.done()
+    Setup.Close()
+    if kind then S.OpenStarterWorkspaces(kind,first) end
+end
+
 -- Opened once, the first time the OmniView window is shown.
 function Setup.MaybeOpen()
     if Setup.done() or (Setup.window and Setup.window:IsShown()) then return end

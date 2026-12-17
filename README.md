@@ -21,7 +21,7 @@
 - **Build it your way.** More than 70 ready-made displays, free shapes and colours, formulas and filters, maps with layers, notes, checklists and stopwatches.
 - **A HUD that thinks along.** Displays can appear only in a city, on a battleground, in combat or for some seconds after an event such as valuable loot. Your group stands side by side as 3D figures.
 - **Share it.** Send displays and whole pages to friends in the game. Only the layout travels, never your data.
-- **Use any AI.** Let it describe a display for you to paste in, or export a summary of your data as text.
+- **Work with AI.** Copy a text export into a chat or ask it to build a display using the OmniView specification. Start with **Chat** for exports and try **Chat, short** if a service rejects a longer message. The Windows Companion can write larger files.
 - **Easy start.** Setup by player type, a guided tour and more than 30 short lessons, in English and German.
 
 ## Installation

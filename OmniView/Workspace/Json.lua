@@ -3,7 +3,8 @@ local _,ns=...
 -- character into plain tables; nothing is ever compiled or executed. Limits on size, depth and node
 -- count keep pasted input harmless. null is refused (definitions never need it), keys must be strings,
 -- duplicate keys are an error. Errors carry the line and column for the import dialog.
-local J={MAX_BYTES=262144,MAX_DEPTH=16,MAX_NODES=20000}
+-- R4-148 h: 16 levels were too few for a real formula inside a canvas (AI answer of 17.12.2026: 20 levels)
+local J={MAX_BYTES=262144,MAX_DEPTH=48,MAX_NODES=20000}
 ns.WorkspaceJson=J
 
 local ESC={['"']='"',["\\"]="\\",["/"]="/",b="\b",f="\f",n="\n",r="\r",t="\t"}

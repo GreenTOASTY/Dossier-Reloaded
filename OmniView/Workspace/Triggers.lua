@@ -5,7 +5,7 @@
 local _,ns=...
 local Tr={MAX_SECONDS=600,KEEP=40,last={},loot={}}
 ns.WorkspaceTriggers=Tr
-Tr.EVENTS={"player-kill","loot","boss-kill","level-up","quest-done","death"}
+Tr.EVENTS={"target","player-kill","loot","boss-kill","level-up","quest-done","death"}
 Tr.KNOWN={}
 for _,id in ipairs(Tr.EVENTS) do Tr.KNOWN[id]=true end
 
@@ -44,9 +44,12 @@ function Tr.latest(event,over)
     return Tr.best and (Tr.best.value or 0)>=(over or 0) and Tr.best or nil
 end
 -- c.seconds: how long it counts; without it for the rest of the session
+-- QA-146: "target" holds while a player is targeted; the seconds count from losing them
 function Tr.active(c)
+    if c.event=="target" and Tr.targeting then return true end
     local e=Tr.latest(c.event,c.over)
     if not e then return false end
+    if c.event=="target" and c.seconds==nil then return false end
     return c.seconds==nil or Tr.now()-e.at<c.seconds
 end
 
@@ -144,6 +147,19 @@ end
 on.PLAYER_LEVEL_UP=function(level) Tr.fire("level-up",{level=open(level)}) end
 on.QUEST_TURNED_IN=function(quest) Tr.fire("quest-done",{quest=open(quest)}) end
 on.PLAYER_DEAD=function() Tr.fire("death") end
+on.PLAYER_TARGET_CHANGED=function()
+    local player=call(UnitExists,"target")==true and call(UnitIsPlayer,"target")==true
+        and call(UnitGUID,"target")~=call(UnitGUID,"player")
+    if player then
+        Tr.targeting=true
+        Tr.fire("target",{guid=call(UnitGUID,"target"),name=call(UnitName,"target")})
+    elseif Tr.targeting then
+        -- lost: the time of losing starts the seconds
+        Tr.targeting=false
+        local e=Tr.last.target or {}
+        Tr.fire("target",{guid=e.guid,name=e.name,lost=true})
+    end
+end
 Tr.on=on
 if CreateFrame then
     local frame=CreateFrame("Frame")

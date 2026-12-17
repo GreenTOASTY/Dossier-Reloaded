@@ -1246,8 +1246,16 @@ end
 readers["combat.player@1"]=function(seq,f)
     if type(f.guid)~="string" then return end
     local known=P.state.players[f.guid] or {}
-    for _,k in ipairs({"name","faction","class","level","guild"}) do if f[k]~=nil then known[k]=f[k] end end
+    for _,k in ipairs({"name","faction","class","level","guild","race"}) do if f[k]~=nil then known[k]=f[k] end end
     P.state.players[f.guid]=known
+    -- QA-143: whoever was seen in combat leaves their race, also for a look recorded without it
+    if f.race then
+        local b=P.state.bodies[f.guid] or {}
+        P.state.bodies[f.guid]=b
+        b.race=b.race or f.race
+        b.class=b.class or f.class
+        if b.last and not b.last.race then b.last.race=b.race end
+    end
 end
 readers["combat.presence@1"]=function(seq,f,at)
     if f.stage~="appeared" or type(f.guid)~="string" then return end
@@ -1809,6 +1817,19 @@ local function movementSums(data)
     return math.floor(total*10+0.5)/10,jumps,glideMeasured and glideMs/1000 or nil
 end
 function P.blockYards(data) return (movementSums(data)) end
+
+-- Distance metrics share one calculation of the current block. The journal still writes full blocks.
+local previewData,previewYards
+function P.pendingDistance(from,to,actor)
+    local movement=ns.MovementJournal
+    local current=movement and movement.pending()
+    if not current or not current.t or current.t<from or current.t>to or (actor~=nil and current.actor~=actor) then return end
+    local data=current.pending.data
+    if data~=previewData then
+        previewData,previewYards=data,P.blockYards(data)
+    end
+    return previewYards
+end
 function P.blockJumps(data) local _,jumps=movementSums(data); return jumps end
 local function block(seq,f,at,_,session)
     local place=P.state.place[P.state.actor or 0]
@@ -1923,17 +1944,48 @@ end
 -- Live rows from Runtime:Emit. Ignored until the first build ran (it then catches up).
 function P.add(seq,kind,fields,at,session,actor)
     local s=P.state
-    if not s.ready or seq~=s.upto+1 then return end
+    if not s.ready then return end
+    if seq~=s.upto+1 then
+        -- R4-148 a: a row was missed (it failed or came in between). Before, every later row was ignored
+        -- until the next /reload; now the index catches up on the next frame.
+        if seq>s.upto+1 and not s.building and not s.catchUp then
+            s.catchUp=true
+            local timer=C_Timer and C_Timer.After
+            local function go() s.catchUp=nil; if P.state==s then P.ensure() end end
+            if timer then timer(0,go) else go() end
+        end
+        return
+    end
     index(seq,kind,fields,at,session,store(),actor)
 end
 
 -- R2-11: raw sources for every journal type the store knows, also before the first row of a type.
+-- R4-148 b: every query and every event OmniView records is a source from the start, not only after its
+-- first row (the library showed a few building blocks after the installation and more after every /reload).
+local genericKnown
+function P.syncGeneric()
+    local ES=ns.EventStream
+    local events=ES and type(ES.registered)=="table" and #ES.registered>0 and ES.registered or nil
+    local getters=type(ns.ClientGetters)=="table" and ns.ClientGetters or {}
+    local key=#getters..":"..(events and #events or 0)
+    if genericKnown==key then return end
+    genericKnown=key
+    for _,e in ipairs(getters) do
+        if type(e[1])=="string" and e[1]~="" then genericSource(P.RAW.."st."..e[1],"st",e[1]) end
+    end
+    for _,name in ipairs(events or {}) do
+        if type(name)=="string" and name~="" then genericSource(P.RAW.."ev."..name,"ev",name) end
+    end
+    P.rawFieldRevision=P.rawFieldRevision+1
+end
 function P.syncRaw(st)
+    P.syncGeneric()
     st=st or store()
     if not st or type(st.schemas)~="table" then return end
     for key,schema in pairs(st.schemas) do rawSource(key,schema) end
 end
 
+P.STALL_SECONDS=5
 -- Build or continue the index. Lazy: the first query or the OmniView window starts it.
 -- With C_Timer a batch per frame, else synchronously (tests, logout).
 function P.ensure()
@@ -1943,8 +1995,17 @@ function P.ensure()
     if s.stream~=st.data.stream then P.state=fresh(); s=P.state; s.stream=st.data.stream end
     P.syncRaw(st)
     if s.ready and s.upto>=st.size then return true end
-    if s.building then return false end
+    local clockNow=type(GetTime)=="function" and GetTime() or nil
+    if s.building then
+        -- R4-148 a: a build whose frame chain ended (error in a frame, lost timer) restarts after a few seconds
+        -- instead of showing "building" until the next /reload
+        if not (clockNow and s.stepAt and clockNow-s.stepAt>P.STALL_SECONDS) then return false end
+        if ns.Diag then ns.Diag.warn("provider","index stalled at %d of %d, restarting",s.upto,st.size) end
+    end
     s.building=true
+    s.buildId=(s.buildId or 0)+1
+    local buildId=s.buildId
+    s.stepAt=clockNow
     local started=type(debugprofilestop)=="function" and debugprofilestop() or nil
     local src,covered,first=rows(st)
     s.view=src
@@ -1957,7 +2018,8 @@ function P.ensure()
     s.refs=first>1 and not s.refsDone and (s.refs or 1) or nil
     local function step()
         local cur=store()
-        if cur~=st or P.state~=s then return end
+        if cur~=st or P.state~=s or s.buildId~=buildId then return end
+        s.stepAt=type(GetTime)=="function" and GetTime() or s.stepAt
         while s.refs do
             local list=ns.WorkspaceHistory.refs(s.refs)
             if list then indexRefs(list,first); s.refs=s.refs+1 else s.refs,s.refsDone=nil,true end
@@ -2003,7 +2065,15 @@ function P.ensure()
                 if not row and reason=="combat" and timer then timer(0.25,step); return end
                 if not row then s.missingBagSamples=true end
             end
-            if row then index(seq,row.type,row.fields,row.observedAt,row.session,src,row.actor) else s.upto=seq end
+            if row then
+                -- R4-148 a: one faulty row must not stop the whole index
+                local ok,err=pcall(index,seq,row.type,row.fields,row.observedAt,row.session,src,row.actor)
+                if not ok then
+                    if s.upto<seq then s.upto=seq end
+                    s.indexErrors=(s.indexErrors or 0)+1
+                    if ns.Diag and s.indexErrors<=5 then ns.Diag.error("provider","row %d %s: %s",seq,tostring(row.type),tostring(err):sub(1,160)) end
+                end
+            else s.upto=seq end
         end
         if s.upto<st.size then
             if timer then timer(0,step) else step() end

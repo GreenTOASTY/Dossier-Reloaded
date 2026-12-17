@@ -319,6 +319,11 @@ E.on("PLAYER_TARGET_CHANGED",function() X.combo() end)
 -- G19 talents and honor of an inspected player (after the client delivered the inspection)
 define("inspect.talents",{"guid:text","keys:texts?","ranks:ints?","config:int?","nodes:ints?","entries:ints?","spells:ints?"})
 define("inspect.honor",{"guid:text","values:ints"})
+-- R4-148 l: another add-on inspected the same player every 10 to 20 seconds; each time the same talents were
+-- written again and the honor data requested from the server again. Now only changes are written, and the
+-- honor request goes out once per player every HONOR_EVERY seconds and never after the server's "too fast".
+X.HONOR_EVERY=600
+local talentKey,honorAt={},{}
 function X.inspectTalents(guid)
     guid=text(guid)
     if not guid then return end
@@ -359,9 +364,18 @@ function X.inspectTalents(guid)
         end
         if #nodes>0 then f.config,f.nodes,f.entries,f.spells=id,nodes,entries,spells; f.ranks=f.ranks or ranks end
     end
-    if f.keys or f.nodes then emit("inspect.talents",f) end
+    if f.keys or f.nodes then
+        local key=table.concat(f.keys or {},",").."|"..table.concat(f.nodes or {},",").."|"..table.concat(f.ranks or {},",")
+        if talentKey[guid]~=key then talentKey[guid]=key; emit("inspect.talents",f) end
+    end
     -- honor of the inspected player arrives separately (open client request, no game action)
-    if type(RequestInspectHonorData)=="function" then X.honorFor=guid; read(RequestInspectHonorData) end
+    local O=ns.ArchiveJournal and ns.ArchiveJournal.ownInspect
+    local t=type(GetTime)=="function" and GetTime() or 0
+    local quiet=O and O.throttledUntil and t<O.throttledUntil
+    if type(RequestInspectHonorData)=="function" and not quiet and t-(honorAt[guid] or -1e9)>=X.HONOR_EVERY then
+        honorAt[guid]=t
+        X.honorFor=guid; read(RequestInspectHonorData)
+    end
 end
 E.on("INSPECT_READY",function(guid) X.inspectTalents(guid) end)
 E.on("INSPECT_HONOR_UPDATE",function()

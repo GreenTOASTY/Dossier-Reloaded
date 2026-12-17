@@ -321,6 +321,7 @@ Cn.WHEN_LABELS = {
     raidinstance = {"in einem Schlachtzugsdungeon", "in a raid dungeon"}, group = {"in einer Gruppe", "in a group"},
     combat = {"im Kampf", "in combat"}, nocombat = {"außerhalb des Kampfes", "out of combat"},
     auction = {"im Auktionshaus", "at the auction house"},
+    target = {"Spieler anvisiert", "player targeted"},
     ["player-kill"] = {"Spieler besiegt", "player defeated"}, loot = {"wertvolle Beute", "valuable loot"},
     ["boss-kill"] = {"Boss besiegt", "boss defeated"}, ["level-up"] = {"Stufenaufstieg", "level up"},
     ["quest-done"] = {"Quest abgegeben", "quest turned in"}, death = {"eigener Tod", "own death"},
@@ -379,8 +380,13 @@ function Cn.describe(c, lang, money)
     if not w then return ({"eigene Bedingung", "custom condition"})[i] end
     local states, events = {}, {}
     for _, id in ipairs(Cn.WHEN_STATES) do if w.states[id] then states[#states + 1] = Cn.WHEN_LABELS[id][i] end end
+    local lingering
     for _, id in ipairs(ns.WorkspaceTriggers.EVENTS) do
-        if w.events[id] then
+        if id == "target" and w.events[id] then
+            -- QA-146: holds while targeted; the seconds run from losing the target
+            lingering = w.seconds and (({"solange ein Spieler im Ziel ist und %d Sekunden danach", "while a player is targeted and %d seconds after"})[i]):format(w.seconds)
+                or ({"solange ein Spieler im Ziel ist", "while a player is targeted"})[i]
+        elseif w.events[id] then
             local text = Cn.WHEN_LABELS[id][i]
             if id == "loot" and (w.over or 0) > 0 and money then text = text .. ({" ab ", " from "})[i] .. money(w.over) end
             events[#events + 1] = text
@@ -394,6 +400,7 @@ function Cn.describe(c, lang, money)
         parts[#parts + 1] = w.seconds and (({"%d Sekunden nach: %s", "for %d seconds after: %s"})[i]):format(w.seconds, list)
             or (({"dauerhaft nach: %s", "permanently after: %s"})[i]):format(list)
     end
+    if lingering then parts[#parts + 1] = lingering end
     return table.concat(parts, w.all and AND or OR)
 end
 

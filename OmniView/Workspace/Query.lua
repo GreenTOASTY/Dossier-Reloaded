@@ -1150,6 +1150,24 @@ local function eachMatch(q,actor,from,to,more,quest,questActor,visit,includeValu
     return true
 end
 
+-- A live distance total combines the cached journal value with the still-open movement block.
+-- Keep the preview out of the query cache: it changes without a new journal row and vanishes on flush.
+local function addLiveDistance(result,actor)
+    local yards=P.pendingDistance(result.from,result.to,actor)
+    if yards==nil then return result end
+    local out={}
+    for k,v in pairs(result) do out[k]=v end
+    out.value=(out.value or 0)+yards
+    out.n=(out.n or 0)+1
+    if out.coverage.status=="empty" then
+        local coverage={}
+        for k,v in pairs(out.coverage) do coverage[k]=v end
+        coverage.status="ok"
+        out.coverage=coverage
+    end
+    return out
+end
+
 -- Runs a checked query. scope: global filters of the workspace ({actor=N} = one character,
 -- where={{field,op,value},...} = extra conditions, see extraWhere).
 -- Result: {value=?, rows={{key,value,n}}?, unit, coverage, from, to}
@@ -1169,6 +1187,9 @@ function Q.run(q,parentRange,scope,pivot)
     local stamp=P.stamp(q)
     local open=stamp and to==now()
     local minute=open and q.group=="minute"
+    local m=measureOf(q)
+    local liveDistance=open and q.source=="movement" and m.agg=="sum" and m.field=="yards"
+        and not (q.group or q.where or more or m.of or m.derive)
     local key=Q.serialize({q,open and (q.range or parentRange or false) or from,
         open and (minute and math.floor(from/60)..":"..math.floor(to/60) or "open") or to,stamp or P.state.version,cov.status,actor or false,more or false,u and u.version or 0,pivot or false,
         q.source=="loot" and scope and scope.priceKey or false,
@@ -1176,9 +1197,8 @@ function Q.run(q,parentRange,scope,pivot)
     local hit=cache[key]
     if hit and (not open or from==hit.from or from>hit.from and (not hit.earliest or hit.earliest>=from)) then
         hit.from,hit.to=from,to
-        return hit
+        return liveDistance and addLiveDistance(hit,actor) or hit
     end
-    local m=measureOf(q)
     local result={unit=unit,coverage=cov,from=from,to=to}
     if q.source=="combat_time" then
         if cov.status=="ok" or cov.status=="partial" then result.value=P.combatSeconds(from,to,actor) end
@@ -1314,7 +1334,8 @@ function Q.run(q,parentRange,scope,pivot)
         elseif q.limit and #rows>q.limit then for i=#rows,q.limit+1,-1 do rows[i]=nil end end
         result.rows=rows
     end
-    return remember(key,result)
+    remember(key,result)
+    return liveDistance and addLiveDistance(result,actor) or result
 end
 
 -- M5 timeline: the single records of a query in time order (the newest `max`, default 60), each

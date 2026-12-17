@@ -304,6 +304,30 @@ local function shape(view,p,W,H,x,y,w,h)
     end
 end
 
+-- R4-148 i: a 3D figure placed on the surface. Its frame lives as long as the card; the choice of player,
+-- mode and hidden controls belong to the placed element, as with a figure component.
+function V.figure(self,index,p,x,y,w,h,ctx)
+    self.figures=self.figures or {}
+    local f=self.figures[index]
+    if not f then
+        local frame=CreateFrame("Frame",nil,self.parent)
+        local card=self.card
+        f={frame=frame}
+        f.view=ns.WorkspaceModelView.create(frame,function(key,...) return ns.Locale.get(key,...) end,function()
+            local S=ns.UI and ns.UI.Standalone
+            if S and S.OpenItemMenu then S.OpenItemMenu(card) end
+        end,card)
+        self.figures[index]=f
+    end
+    f.frame:ClearAllPoints()
+    f.frame:SetPoint("TOPLEFT",self.parent,"TOPLEFT",x,-y)
+    f.frame:SetSize(math.max(1,w),math.max(1,h))
+    f.frame:SetFrameLevel((self.layer:GetFrameLevel() or 1)+2)
+    f.frame:Show()
+    if f.view.locked~=(ctx.locked==true) then f.view:lock(ctx.locked==true) end
+    f.view:show(p.model,ctx.item)
+end
+
 -- R4-35: a control: tick box, stepping button, number with minus and plus, text field, "now" button
 function V.control(self,v,p,index,x,y,w,h,size,k,r,g,b)
     local ctx,K=self.context,ns.WorkspaceControls
@@ -334,6 +358,25 @@ function V.control(self,v,p,index,x,y,w,h,size,k,r,g,b)
     elseif p.control=="now" then
         local at=value and (date or os.date)(ns.Locale.lang()=="de" and "%d.%m. %H:%M" or "%m/%d %H:%M",value)
         bt=box(x,y,w,h,at and label.." · "..at or label,press(),p.align)
+    elseif p.control=="stopwatch" then
+        -- R4-148 i: running time, then Start or Pause/Resume, then Stop, all on the surface
+        local I=ns.WorkspaceIntervals
+        local run=K.watchRun(p)
+        local de=ns.Locale.lang()=="de"
+        local secs=run and I and I.measure(run) or 0
+        local clock=string.format("%d:%02d:%02d",math.floor(secs/3600),math.floor(secs/60)%60,math.floor(secs)%60)
+        if run and run.state=="paused" then clock=clock..(de and " (Pause)" or " (paused)") end
+        local function act(which) return function() if K.watch(p,which) then redraw() end end end
+        local tw=w*0.45
+        text(v,x,y,tw-4*k,h,label~="" and label.." "..clock or clock,size,r,g,b,"LEFT",true)
+        local bw=(w-tw-4*k)/2
+        local first,which
+        if not run then first,which=de and "Start" or "Start","start"
+        elseif run.state=="running" then first,which=de and "Pause" or "Pause","pause"
+        else first,which=de and "Weiter" or "Resume","resume" end
+        bt=box(x+tw,y,bw,h,first,act(which))
+        plus=box(x+tw+bw+4*k,y,bw,h,de and "Stopp" or "Stop",act("stop"))
+        if run and run.state=="running" then self.ticking=true end
     else
         local fw=label~="" and w*0.55 or w
         if label~="" then text(v,x,y,w-fw-4*k,h,label,size,r,g,b,"LEFT",true) end
@@ -360,7 +403,23 @@ end
 function V:draw(canvas,ctx,W,H,parts)
     self.canvas,self.context=canvas,ctx
     ctx.results={}
+    self.ticking=false
+    self.lastLayout={parts,W,H}
     self:layout(parts,W,H)
+    -- a running stopwatch counts up without a workspace refresh
+    if self.ticking and not self.ticker then
+        local acc=0
+        self.ticker=true
+        self.layer:SetScript("OnUpdate",function(_,dt)
+            acc=acc+(dt or 0)
+            if acc<1 then return end
+            acc=0
+            if not self.ticking then return end
+            self.ticking=false
+            local last=self.lastLayout
+            ns.WorkspaceTurn.redraw(self.card,function() self:layout(last[1],last[2],last[3]) end)
+        end)
+    end
 end
 
 function V:layout(parts,W,H)
@@ -380,7 +439,37 @@ function V:layout(parts,W,H)
     local function again() ns.WorkspaceTurn.redraw(self.card,function() self:layout(parts,W,H) end) end
     self.pieceText={}
     self.pieceBackground={}
+    for _,f in pairs(self.figures or {}) do f.frame:Hide() end
+    if self.fold then self.fold:Hide() end
     if type(canvas)~="table" then return end
+    -- R4-148 i: folded up, only the small arrow stays
+    if canvas.collapse then
+        local folded=ns.WorkspaceCanvas.collapsed(ctx.item)
+        if not self.fold then
+            local f=CreateFrame("Button",nil,self.parent)
+            f:SetSize(18,18)
+            f.icon=f:CreateTexture(nil,"OVERLAY")
+            f.icon:SetAllPoints()
+            f.icon:SetTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up")
+            if f.RegisterForClicks then f:RegisterForClicks("LeftButtonUp") end
+            self.fold=f
+        end
+        local f=self.fold
+        f:ClearAllPoints()
+        f:SetPoint("TOPRIGHT",self.parent,"TOPRIGHT",0,0)
+        f:SetFrameLevel((self.layer:GetFrameLevel() or 1)+40)
+        -- open: arrow points up (fold), folded: down (open)
+        if f.icon.SetRotation then f.icon:SetRotation(folded and -math.pi/2 or math.pi/2) end
+        f:SetScript("OnClick",function()
+            ns.WorkspaceCanvas.setCollapsed(ctx.item,not ns.WorkspaceCanvas.collapsed(ctx.item))
+            if ctx.changed then ctx.changed() elseif ctx.redraw then ctx.redraw() end
+        end)
+        if ns.Theme and ns.Theme.SetTip then
+            ns.Theme.SetTip(f,ns.Locale.lang()=="de" and (folded and "Aufklappen" or "Einklappen") or (folded and "Open" or "Fold up"))
+        end
+        f:Show()
+        if folded then return end
+    end
     local Cv,Q=ns.WorkspaceCanvas,ns.WorkspaceQuery
     W,H=math.max(1,W or 1),math.max(1,H or 1)
     local sx,sy=W/1000,H/1000
@@ -553,6 +642,8 @@ function V:layout(parts,W,H)
                 end
                 polyline(v,pts,false,p.width or 2,cr,cg,cb)
             end
+        elseif p.type=="model" then
+            V.figure(self,index,p,x,y,w,h,ctx)
         elseif p.type=="control" then
             V.control(self,v,p,index,x,y,w,h,fsz(13),k,r,g,b)
         elseif p.type=="checklist" then

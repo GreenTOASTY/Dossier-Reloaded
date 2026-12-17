@@ -17,9 +17,9 @@ local STATE_TIPS={city={"Sturmwind, Eisenschmiede, Darnassus, Orgrimmar, Donnerf
     combat={"Solange dein Charakter kämpft.","While your character is fighting."},
     nocombat={"Solange dein Charakter nicht kämpft.","While your character is not fighting."},
     auction={"Solange das Auktionshausfenster offen ist.","While the auction house window is open."}}
-local EVENTS={["player-kill"]={"Spieler besiegt","Player defeated"},loot={"Wertvolle Beute","Valuable loot"},["boss-kill"]={"Boss besiegt","Boss defeated"},
+local EVENTS={target={"Spieler anvisiert","Player targeted"},["player-kill"]={"Spieler besiegt","Player defeated"},loot={"Wertvolle Beute","Valuable loot"},["boss-kill"]={"Boss besiegt","Boss defeated"},
     ["level-up"]={"Stufenaufstieg","Level up"},["quest-done"]={"Quest abgegeben","Quest turned in"},death={"Eigener Tod","Own death"}}
-local EVENT_TIPS={["player-kill"]={"Du oder dein Begleiter tötet draußen einen Spieler, oder du gewinnst ein Duell. Auf Schlachtfeldern verrät das Spiel Add-ons nicht, wer wen getötet hat.",
+local EVENT_TIPS={target={"Solange du einen Spieler im Ziel hast. Verlierst du das Ziel, bleibt die Anzeige noch die eingestellten Sekunden stehen.","While a player is your target. When you lose the target, the display stays for the seconds set below."},["player-kill"]={"Du oder dein Begleiter tötet draußen einen Spieler, oder du gewinnst ein Duell. Auf Schlachtfeldern verrät das Spiel Add-ons nicht, wer wen getötet hat.",
         "You or your pet kills a player outdoors, or you win a duel. On battlegrounds the game does not tell add-ons who killed whom."},
     loot={"Du erhältst einen Gegenstand, der mindestens so viel wert ist wie rechts eingestellt.","You receive an item worth at least the amount set on the right."},
     ["boss-kill"]={"Ein Bosskampf endet mit einem Sieg.","A boss fight ends in victory."},["level-up"]={"Du erreichst eine neue Stufe.","You reach a new level."},
@@ -29,7 +29,7 @@ function S.OpenWhen(entry)
     local Cn,Tr,C,Theme=ns.WorkspaceConditions,ns.WorkspaceTriggers,ns.WorkspaceChrome,ns.Theme
     local d=rawget(S,"whenDialog")
     if not d then
-        d=S.Dialog(tr("HUD-Anzeige · Wann anzeigen","HUD display · When to show"),520,402)
+        d=S.Dialog(tr("HUD-Anzeige · Wann anzeigen","HUD display · When to show"),520,426)
         S.whenDialog=d
         local function label(x,y,text,role)
             local l=C.text(d,"small",role or "muted")
@@ -64,19 +64,19 @@ function S.OpenWhen(entry)
         for i,id in ipairs(Tr.EVENTS) do
             d.events[id]=check(14+(i-1)%3*166,188+math.floor((i-1)/3)*24,tr(unpack(EVENTS[id])),tr(unpack(EVENT_TIPS[id])))
         end
-        label(14,247,tr("Anzeigen für","Show for"))
-        d.seconds=number(92,242,48,3,tr("Wie viele Sekunden die Anzeige nach dem Ereignis stehen bleibt, höchstens 600.","How many seconds the display stays after the event, 600 at most."))
-        label(146,247,tr("Sekunden","seconds"))
-        d.forever=check(214,246,tr("bleibt stehen","stays"),tr("Die Anzeige bleibt nach dem Ereignis bis zum Ausloggen oder Neuladen stehen.","After the event the display stays until you log out or reload."))
-        label(320,247,tr("Beute ab","Loot from"))
-        d.over=number(384,242,62,6,tr("Ab welchem Wert Beute zählt. 100 Silber sind 1 Gold. Ohne Preis-Add-on gilt der Händlerpreis.","From which value loot counts. 100 silver are 1 gold. Without a price add-on the merchant price counts."))
-        label(452,247,tr("Silber","silver"))
-        d.all=check(14,278,tr("Nur wenn alles Angekreuzte zugleich zutrifft","Only when everything ticked holds at the same time"),
+        label(14,271,tr("Anzeigen für","Show for"))
+        d.seconds=number(92,266,48,3,tr("Wie viele Sekunden die Anzeige nach dem Ereignis stehen bleibt, höchstens 600.","How many seconds the display stays after the event, 600 at most."))
+        label(146,271,tr("Sekunden","seconds"))
+        d.forever=check(214,270,tr("bleibt stehen","stays"),tr("Die Anzeige bleibt nach dem Ereignis bis zum Ausloggen oder Neuladen stehen.","After the event the display stays until you log out or reload."))
+        label(320,271,tr("Beute ab","Loot from"))
+        d.over=number(384,266,62,6,tr("Ab welchem Wert Beute zählt. 100 Silber sind 1 Gold. Ohne Preis-Add-on gilt der Händlerpreis.","From which value loot counts. 100 silver are 1 gold. Without a price add-on the merchant price counts."))
+        label(452,271,tr("Silber","silver"))
+        d.all=check(14,302,tr("Nur wenn alles Angekreuzte zugleich zutrifft","Only when everything ticked holds at the same time"),
             tr("Aus: eines davon genügt. An: zum Beispiel nur in einer Gruppe und zugleich in einem Dungeon.","Off: one of them is enough. On: for example only in a group and in a dungeon at once."))
-        d.result=label(14,306,"","accent"); d.result:SetPoint("RIGHT",-14,0); d.result:SetHeight(44); d.result:SetJustifyV("TOP")
+        d.result=label(14,330,"","accent"); d.result:SetPoint("RIGHT",-14,0); d.result:SetHeight(44); d.result:SetJustifyV("TOP")
         local function button(x,width,text,style,fn,tip)
             local b=Theme.CreateButton(d,text,width,24,style,fn)
-            b:SetPoint("TOPLEFT",x,-364)
+            b:SetPoint("TOPLEFT",x,-388)
             b:SetTip(tip)
             return b
         end
@@ -90,8 +90,14 @@ function S.OpenWhen(entry)
         end
         function d.changed()
             d.custom=false
-            d.result:SetText(tr("Erscheint: ","Appears: ")..Cn.describe(Cn.build(d.read()),ns.Locale.lang(),S.Money))
-            d.seconds:SetEnabled(not d.forever:GetChecked())
+            local w=d.read()
+            local text=tr("Erscheint: ","Appears: ")..Cn.describe(Cn.build(w),ns.Locale.lang(),S.Money)
+            -- QA-146: seconds without anything that happened do nothing; say so instead of a silent "always"
+            if next(w.events)==nil then
+                text=text..tr(" · Die Sekunden gelten erst mit einem Häkchen unter „Wenn gerade etwas passiert ist“."," · The seconds count only with a tick under \"When something just happened\".")
+            end
+            d.result:SetText(text)
+            d.seconds:SetEnabled(next(w.events)~=nil and not d.forever:GetChecked())
         end
         function d.fill(w)
             for id,c in pairs(d.states) do c:SetChecked(w.states[id]==true) end

@@ -99,8 +99,12 @@ M.flush=flush
 function M.pending()
     if not (block and block.samples>0 and J.active and J.inWorld and not J.loggingOut) then return end
     if ns.Recording and not ns.Recording.enabled("movement.block@2") then return end
+    if block.previewSamples~=block.samples then
+        block.previewSamples=block.samples
+        block.previewData=table.concat(block.rows,";")
+    end
     return {map=block.map,actor=J.actor,session=J.active,samples=block.samples,t=int(read(time)),
-        pending={anchor=block.anchor,start=block.start,data=table.concat(block.rows,";")}}
+        pending={anchor=block.anchor,start=block.start,data=block.previewData}}
 end
 
 local COLUMNS,ABSOLUTE=13,{[7]=true,[12]=true}

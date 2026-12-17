@@ -25,15 +25,12 @@ end
 -- navigation order of the window. Pages registered under other ids are not shown.
 S.NAV_ORDER={"workspace","hud","recording","storage","export","options","help"}
 
--- Workspaces (tabs in the top bar). OmniViewDB.nexus = {workspaces={{id,name?,profile?}}, active, next}.
--- The key keeps its old name: saved workspaces stay readable for every version, also after going back to one.
--- A workspace without a name shows the localized default name.
+-- Workspaces (tabs in the top bar). OmniViewDB.workspace = {workspaces={{id,name?,profile?}}, active, next, library}
+-- (Workspace/Spec.lua, S.savedState). A workspace without a name shows the localized default name.
 function S.workspaceState()
-    OmniViewDB=OmniViewDB or {}
-    local n=OmniViewDB.nexus
-    if type(n)~="table" or type(n.workspaces)~="table" or #n.workspaces==0 then
-        n={workspaces={{id=1}},active=1,next=2}
-        OmniViewDB.nexus=n
+    local n=ns.WorkspaceSpec.savedState()
+    if type(n.workspaces)~="table" or #n.workspaces==0 then
+        n.workspaces,n.active,n.next={{id=1}},1,2
     end
     return n
 end
@@ -320,18 +317,74 @@ local function header(frame)
     return h
 end
 
+local function applyStarter(ws,id)
+    return ns.WorkspaceSpec.applyStarter(ws,id,ns.Locale.lang(),ns.WorkspaceMapView.hereMap)
+end
+
 function S.NewWorkspace(starter,empty)
-    local Spec=ns.WorkspaceSpec
     local ws=S.addWorkspace()
     if not ws then return nil end
     if empty then ws.items={} end
-    if starter and Spec and Spec.applyStarter then
-        Spec.applyStarter(ws,starter,ns.Locale.lang and ns.Locale.lang() or "de",
-            ns.WorkspaceMapView and ns.WorkspaceMapView.hereCut)
-    end
+    if starter then applyStarter(ws,starter) end
     S.RefreshTabs(); S.Select("workspace")
     return ws
 end
+-- Swap only the untouched standard tab on first setup. A later setup reuses
+-- visible starter tabs and leaves any player-created page in place.
+local function untouchedWorkspace()
+    local state,Spec,L=S.workspaceState(),ns.WorkspaceSpec,ns.WorkspaceLayout
+    local ws=state.workspaces[1]
+    if #state.workspaces~=1 or ws.id~=1 or ws.name or ws.starter or ws.chars
+        or ws.range and ws.range~="session" or ws.scope=="all" or ws.scopeActor or ws.where or ws.select or ws.controls then return end
+    for _,hud in pairs(state.hud or {}) do if type(hud)=="table" then return end end
+    if ws.pages then
+        local page=ws.pages[1]
+        if #ws.pages~=1 or page.name or page.layout~="grid" or next(page.notes or {}) then return end
+    end
+    if ws.items then
+        local defaults=L.ensure(Spec.items({}),function(item) return L.kindOf(Spec.get(item.ref)) end)
+        if #ws.items~=#defaults then return end
+        for i,item in ipairs(ws.items) do
+            local default=defaults[i]
+            if item.ref~=default.ref then return end
+            for key in pairs(item) do if key~="ref" and key~="pos" and key~="uid" then return end end
+            if item.pos then
+                for _,key in ipairs({"x","y","w","h"}) do if item.pos[key]~=default.pos[key] then return end end
+            end
+        end
+    end
+    return ws
+end
+
+function S.OpenStarterWorkspaces(kind,firstSetup)
+    local Spec=ns.WorkspaceSpec
+    local selected=Spec.starter(kind)
+    if kind~="mixed" and not selected then return nil end
+    local visible=S.visibleWorkspaces()
+    local existing={}
+    for _,entry in ipairs(visible) do
+        if entry.ws.starter then existing[entry.ws.starter]=entry.ws end
+    end
+    local starters=selected and {selected} or Spec.STARTERS
+    local spare=firstSetup and untouchedWorkspace()
+    local needed=0
+    for _,starter in ipairs(starters) do if not existing[starter.id] then needed=needed+1 end end
+    if #visible+needed-(spare and 1 or 0)>S.MAX_WORKSPACES then return nil end
+    local first
+    for _,starter in ipairs(starters) do
+        local ws=existing[starter.id]
+        if not ws then
+            ws=spare or S.addWorkspace()
+            spare=nil
+            applyStarter(ws,starter.id)
+        end
+        first=first or ws
+    end
+    S.workspaceState().active=first.id
+    S.RefreshTabs(); S.Select("workspace")
+    return first
+end
+
 function S.OpenNewWorkspaceMenu(anchor)
     local Spec=ns.WorkspaceSpec
     local full=not S.workspaceRoom()

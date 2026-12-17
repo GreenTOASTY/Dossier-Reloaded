@@ -51,18 +51,16 @@ local TEXT={
         LIB_GROUP_TIP_composed="Fertige Auswertungen, die mehrere Werte verrechnen oder kombinieren. Ein guter Start, wenn du nichts selbst bauen willst.",
         LIB_GROUP_TIP_own="Komponenten, die du erstellt, von deiner KI bekommen oder importiert hast.",
         LIB_ADD_TIP="In den aktuellen Workspace legen. Du kannst die Zeile auch mit der Maus hineinziehen.",LIB_REMOVE_TIP="Diese Komponente aus deiner Bibliothek löschen.",
-        LIB_TIP_SOURCE="Woher: %s",LIB_TIP_VIEW="Darstellung: %s",LIB_TIP_USE="Mit „+“ hinzufügen oder in den Workspace ziehen.",LIB_FIELD_PAGE="Weitere Einzelwerte (%d von %d)",LIB_FIELD_FIRST="Zurück zum Anfang",LIB_UNIT_copper="Kupfer",LIB_UNIT_seconds="Sekunden",LIB_NOT_FOUND="Keine passenden Bausteine.",MENU_CLOCK="Dauer als H:MM:SS anzeigen",MENU_DURATION="Dauer als Stunden und Minuten anzeigen",LIB_FOLD_OUT="Seitenleiste mit Komponenten aufklappen",LIB_FOLD_IN="Seitenleiste zuklappen",LIB_SUB="Hinzufügen · teilen · importieren",LIB_ALL="Alle",LIB_STD="Standard",LIB_OWN="Eigene",LIB_BASIC="Grundbausteine",LIB_COMPOSED="Zusammengesetzt",LIB_OWN_GROUP="Eigene Komponenten",LIB_EMPTY="Noch keine. „+ Komponente erstellen“ oder „Importieren“.",LIB_SHARE_PACKAGE="Komponenten teilen",LIB_SHARE="Workspace teilen",FILTER="Filter",PILL_LIVE="Live · alle 2 s",FOOT_TIP="Tipp: Layout bearbeiten, dann Ecken ziehen",LIB_TITLE="Komponentenbibliothek",LIB_IMPORT="Importieren",LIB_SPEC="Spezifikation für KI",LIB_PACKAGE="Komponenten dieses Workspace als Paket exportieren",EXPORT_PACKAGE_TITLE="Komponentenpaket als Text (zum Teilen oder Importieren)",
+        LIB_TIP_SOURCE="Woher: %s",LIB_TIP_VIEW="Darstellung: %s",LIB_TIP_USE="Mit „+“ hinzufügen oder in den Workspace ziehen.",LIB_FIELD_PAGE="Weitere Einzelwerte (%d von %d)",LIB_FIELD_FIRST="Zurück zum Anfang",LIB_UNIT_copper="Kupfer",LIB_UNIT_seconds="Sekunden",LIB_NOT_FOUND="Keine passenden Bausteine.",MENU_CLOCK="Dauer als H:MM:SS anzeigen",MENU_DURATION="Dauer als Stunden und Minuten anzeigen",LIB_FOLD_OUT="Seitenleiste mit Komponenten aufklappen",LIB_FOLD_IN="Seitenleiste zuklappen",LIB_SUB="Hinzufügen · teilen · importieren",LIB_ALL="Alle",LIB_STD="Standard",LIB_OWN="Eigene",LIB_BASIC="Grundbausteine",LIB_COMPOSED="Zusammengesetzt",LIB_OWN_GROUP="Eigene Komponenten",LIB_EMPTY="Noch keine. „+ Komponente erstellen“ oder „Importieren“.",LIB_SHARE_PACKAGE="Komponenten teilen",LIB_SHARE="Workspace teilen",FILTER="Filter",PILL_LIVE="Live · etwa jede Sekunde",FOOT_TIP="Tipp: Layout bearbeiten, dann Ecken ziehen",LIB_TITLE="Komponentenbibliothek",LIB_IMPORT="Importieren",LIB_SPEC="Spezifikation für KI",LIB_PACKAGE="Komponenten dieses Workspace als Paket exportieren",EXPORT_PACKAGE_TITLE="Komponentenpaket als Text (zum Teilen oder Importieren)",
         LIB_SPEC_TITLE="OmniView Component Specification (für ChatGPT, Claude usw.)",
-        SPEC_SHORT="Kurzfassung",SPEC_REST="Zusatzteil",SPEC_FULL="Alles",
-        TIP_SPEC_SHORT="Passt auch in kostenlose KIs ohne Konto und reicht für fast alle Wünsche.",
-        TIP_SPEC_REST="Nur nötig, wenn die KI danach fragt: seltene Quellen, Netz, Sankey, Boxplot, Bedienelemente und ganze Workspaces. Als zweite Nachricht einfügen.",
-        TIP_SPEC_FULL="Kurzfassung und Zusatzteil in einem. Nur für KIs mit Konto oder Abo, kostenlose lehnen so viel Text oft ab.",
-        SPEC_SHORT_NOTE="Alles ist markiert: Strg+C drücken, in die KI einfügen und darunter deinen Wunsch schreiben.",
-        SPEC_REST_NOTE="Alles ist markiert: Strg+C drücken und im selben Chat als zweite Nachricht einfügen. Schreibe deinen Wunsch noch einmal darunter.",
-        SPEC_FULL_NOTE="Alles ist markiert: Strg+C drücken und einfügen. Lehnt die KI den Text ab, nimm die Kurzfassung.",
+        SPEC_chatgpt="ChatGPT (alles)",SPEC_perplexity="Perplexity",SPEC_gemini="Gemini und andere",
+        TIP_SPEC_chatgpt="Die vollständige Spezifikation. Falls deine KI beim Senden abbricht, probiere die kürzere Fassung „Gemini und andere“.",
+        TIP_SPEC_perplexity="Ohne die Feldlisten der Rohquellen, sonst vollständig. Perplexity nimmt ohne Konto höchstens 40.000 Zeichen samt deinem Wunsch (am 17.12.2026 getestet).",
+        TIP_SPEC_gemini="Die kleinste Fassung, unter 29.500 Zeichen, für KIs mit enger Grenze wie Gemini. Oben steht, was fehlt; die KI kann es auf GitHub nachlesen.",
+        SPEC_NOTE="Alles ist markiert (%s Zeichen): Strg+C drücken, in die KI einfügen und darunter deinen Wunsch schreiben. Ein Stück, keine zweite Nachricht.",
         -- R4-31 (owner 13.12.2026): building components can be left to any AI, explained step by step
         AI_GUIDE_INTRO="Beschreib einer KI wie ChatGPT, Claude oder Gemini in normalen Worten, was du sehen möchtest. Sie schreibt daraus eine Komponente, die du hier einfügst.",
-        AI_GUIDE_S1="Klick unten links auf „Spezifikation kopieren“. Der Text ist schon markiert: Strg+C drücken, Fenster schließen.",
+        AI_GUIDE_S1="Klick unten links auf „Spezifikation kopieren“ und wähle oben deine KI. Der Text ist schon markiert: Strg+C drücken, Fenster schließen.",
         AI_GUIDE_S2="Öffne die KI deiner Wahl und starte einen neuen Chat.",
         AI_GUIDE_S3="Strg+V ins Eingabefeld, darunter dein Wunsch, z. B. „Zeig mir mein Gold pro Stunde.“ Du kannst auch ein Bild oder eine Skizze mitschicken.",
         AI_GUIDE_S4="Wähle bei Bedarf eine Darstellung. Kopiere dann nur den vollständigen JSON-Code von { bis } (Kopierknopf oder Strg+C).",
@@ -105,7 +103,7 @@ local TEXT={
         MODEL_AUTO="Automatisch",MODEL_TARGET="Aktuelles Ziel",MODEL_LAST_TARGET="Letztes Ziel behalten",MODEL_SHOW_CONTROLS="Drehen und Zoomen einblenden",MODEL_HIDE_CONTROLS="Drehen und Zoomen ausblenden",MODEL_ROTATE_LEFT="Nach links drehen",MODEL_ROTATE_RIGHT="Nach rechts drehen",MODEL_ZOOM_IN="Heranzoomen",MODEL_ZOOM_OUT="Herauszoomen",MODEL_UNKNOWN_RACE="Volk der dargestellten Figur unbekannt",MODEL_UNKNOWN="Unbekannter Spieler",MODEL_PICK="Spieler wählen",MODEL_PICK_TIP="Wähle die Quelle des Modells oder einen aufgezeichneten Spieler.",MODEL_NONE="3D-Figuren sind in diesem Client nicht verfügbar.",
         MODEL_GROUP="Gruppe",MODEL_GROUP_WITH_SELF="Eigene Figur mit anzeigen",MODEL_GROUP_WITHOUT_SELF="Eigene Figur ausblenden",MODEL_NO_GROUP="Du bist in keiner Gruppe.",MODEL_NO_KILL="Noch keinen Spieler besiegt.",HUD_WHEN="Wann anzeigen …",HUD_WHEN_ROW="Wann …",HUD_WHEN_STATE="erscheint: %s",
         MODEL_NO_TARGET="Wähle einen Spieler in deiner Nähe an. OmniView inspiziert ihn außerhalb des Kampfes.",MODEL_EMPTY="Noch keine inspizierten Spieler aufgezeichnet.",MODEL_NOW="jetzt",
-        MODEL_STAGE1="Ersatzmodell: eigener Körper. Historischer Körper nicht verfügbar",MODEL_STAGE2="Figur: gleiches Volk, Gesicht und Frisur nicht bekannt",MODEL_STAGE3="Figur: echtes Aussehen",
+        MODEL_STAGE1="Ersatz: eigener Körper, das Volk wurde nicht aufgezeichnet",MODEL_STAGE1_CLIENT="Ersatz: eigener Körper, das Spiel zeigt dieses Volk hier nicht",MODEL_STAGE2="Figur: gleiches Volk, Gesicht und Frisur nicht bekannt",MODEL_STAGE3="Figur: echtes Aussehen",
         V_HEATMAP="Heatmap",V_HISTOGRAM="Histogramm",V_SCATTER="Streudiagramm",V_BOXPLOT="Boxplot",V_SANKEY="Sankey",V_NETWORK="2D-Netz",NET_PRESET="Gemeinsame Sichtungen",NET_STYLE="Darstellung",NET_SIZE="Knotengröße",NET_STRENGTH="Linienstärke",NET_COLOR="Knotenfarbe",NET_LABELS="Beschriftung",NET_weight="nach Gewicht",NET_degree="nach Verbindungen",NET_uniform="gleich",NET_auto="automatisch",NET_always="immer",NET_hover="bei Mauszeiger",FLOW_FROM="Von (Feld oder =Name)",FLOW_TO="Nach (Feld oder =Name)",FLOW_STAGE="Spalte %d",FLOW_BAD="Wähle vorhandene Felder oder feste Namen mit =. Alle Flüsse brauchen dieselbe Einheit.",FLOW_EDGES="%s Verbindungen",FLOW_PARTIAL="%s ohne Messung · %s negative Werte",FLOW_LIMIT="Einige Verbindungen liegen außerhalb der Anzeigegrenze.",BOX_BAD="Wähle einen numerischen Messwert oder eine Berechnung je Gruppe.",BOX_MEDIAN="Median %s",BOX_NOTE="%s Messwerte · %s Ausreißer",BOX_SAMPLE="Stichprobe %s von %s · %s Ausreißer in der Stichprobe",BOX_LIMIT="Zu viele Gruppen für einen Boxplot. Begrenze Zeitraum oder Auswahl.",SCATTER_X="X-Achse",SCATTER_Y="Y-Achse",SCATTER_BAD="Wähle zwei numerische Achsenfelder.",SCATTER_SAMPLE="%s von %s Punkten",SCATTER_MISSING="%s ohne Wertepaar",SCATTER_PAIRS="%s Wertepaare",HIST_BOUNDS="Grenzen (0,100,200) oder Breite (100)",HIST_FIELD="Messwert",HIST_BAD="Gib steigende Klassengrenzen oder eine positive Breite ein und wähle einen numerischen Messwert.",HIST_MISSING="%s ohne Messwert",HEAT_PENDING="Raster wird berechnet",HEAT_EMPTY="Keine Werte mit Kartenposition",HEAT_MISSING="%s ohne Position · %s ohne Messwert",HEAT_LIMIT="Rastergrenze erreicht",HEAT_VALUES="Werte je Kartenfeld",HEAT_SCALE="%s bis %s je Feld",MAP_CHOOSE="Gebiet wählen",TURN_RESET="Set upright again",MAP_AREA="Gebiet ausschneiden",MAP_AREA_HINT="Klick auf ein Gebiet, z. B. ein Tal oder eine Stadt · Rechtsklick bricht ab",MAP_AREA_TAKE="Klick schneidet aus: %s",MAP_AREA_BUSY="Umriss wird gelesen …",MAP_AREA_NONE="Hier nennt das Spiel kein erkundetes Gebiet. Nimm die Schere.",MAP_CELLS="Kartenraster",MAP_CELLS_N="%d × %d Felder",MAP_SHOW="Ebenen ein- und ausblenden",MAP_SHOW_ON="%s: sichtbar",MAP_SHOW_OFF="%s: ausgeblendet",MAP_GAP="Lücke im Weg",MAP_GAP_TEXT="Zwischen %s und %s ist hier kein Weg aufgezeichnet.",HEAT_RECORDS="%s Datensätze",HEAT_POSITION="Wähle eine Datenquelle mit Kartenkoordinaten.",HEAT_MEASURE="Wähle Anzahl, Summe, Mittelwert, Minimum, Maximum oder den letzten Wert ohne weitere Verknüpfung.",V_PIE="Kreis",V_CANVAS="Freie Fläche",V_TIMER="Stoppuhr",TIMER_HINT="Eine Stoppuhr mit Start, Pause, Weiter und Stopp. Jede gestoppte Zeitspanne landet in der Quelle „Eigene Zeitspannen“; andere Komponenten können danach rechnen (z. B. Gold je Lauf).",TIMER_CATEGORY="Kategorie (frei, z. B. Farmen, Dungeon):",TIMER_IDLE_LABEL="Automatisch pausieren nach … Minuten ohne Aktivität (leer = nie):",TIMER_RESUME_NONE="nur von Hand weiter",TIMER_RESUME_ACTIVITY="weiter bei Aktivität",TIMER_RESUME_COMBAT="weiter beim nächsten Kampf",TIMER_ZONE="Beenden beim Verlassen des Gebiets",TIMER_USE="Die Aufzeichnung läuft unabhängig weiter. Die Stoppuhr setzt nur Zeitmarken; sie steuert nichts im Spiel.",TIMER_START="Start",TIMER_PAUSE="Pause",TIMER_RESUME="Weiter",TIMER_STOP="Stopp",TIMER_IDLE="Bereit",TIMER_RUNNING="läuft",TIMER_PAUSED="pausiert",TIMER_AUTO_PAUSED="automatisch pausiert",TIMER_LINE="aktiv %s · Pause %s",TIMER_LAST="Zuletzt: %s (%s aktiv) · %d beendet",TIMER_NONE="Noch keine beendete Zeitspanne.",PIE_OTHER="Sonstige",
         MAP_LIVE_EMPTY="Aktuelles Gebiet nicht verfügbar", MAP_LIVE_LAST="Letzte bekannte Karte. Das aktuelle Gebiet ist vorübergehend nicht verfügbar.", MAP_LIVE_HINT="Weg · ! Kampf · Gold am Beuteort",
         MAP_LIVE_ELSEWHERE="Du bist gerade nicht auf dieser Karte. Hier steht dein Weg aus dieser Sitzung, sobald du hier unterwegs warst.",
@@ -122,7 +120,7 @@ local TEXT={
         ROUTE_limit="Dieser Laufweg ist zu lang. Wähle einen kürzeren Zeitraum.",
         ROUTE_indexing="Der Index wird aufgebaut. Versuche es gleich erneut.",
         ROUTE_history="Für diesen Zeitraum fehlt die Historie. Lade sie oder wähle einen kürzeren Zeitraum.",
-        MAP_COUNT="%s Kills", MAP_ZONE="Karte %d", MAP_CYCLE="%s  …", MAP_NAVIGATION="Mausrad zoomt · Ziehen verschiebt den Ausschnitt (wird gespeichert) · 1:1 setzt zurück",MAP_FIT="Kartenansicht",MAP_FIT_WHOLE="Ganze Karte zeigen",MAP_FIT_FILL="Karte füllt das Element",MAP_CUT="Ausschnitt ausschneiden (Schere)",MAP_CUT_HINT="Linke Maustaste halten und den Umriss zeichnen · Loslassen schneidet aus · Rechtsklick bricht ab",
+        MAP_COUNT="%s Kills", MAP_ZONE="Karte %d", MAP_CYCLE="%s  …", MAP_NAVIGATION="Mausrad zoomt · Ziehen verschiebt den Ausschnitt (wird gespeichert) · 1:1 setzt zurück",MAP_FIT="Kartenansicht",MAP_FIT_WHOLE="Ganze Karte zeigen",MAP_FIT_FILL="Karte füllt das Element",MAP_CUT="Ausschnitt ausschneiden (Schere)",MAP_UNCUT="Ganze Karte zeigen",MAP_RECUT="Ausschnitt neu ziehen",MAP_CUT_HERE="Diese Karte zuschneiden",MAP_OPTIONS="Karte und Ausschnitt",MAP_OPTIONS_TIP="Wähle die Karte, ändere ihren Umriss oder zeige wieder die ganze Karte.",MAP_PICK="Karte wählen",MAP_PICK_HERE="Wo ich gerade bin",MAP_CUT_HINT="Linke Maustaste halten und den Umriss zeichnen · Loslassen schneidet aus · Rechtsklick bricht ab",
         FILTER_ADD="+ Filter",FILTER_SEL="Auswahl",FILTER_WS_TITLE="Filter für den Workspace",FILTER_CARD_TITLE="Filter dieser Karte",
         FILTER_FIELD="Feld",FILTER_VALUE="Wert",FILTER_APPLY="Hinzufügen",FILTER_CLEAR="Alle entfernen",FILTER_HINT="Zeigt in allen passenden Karten dieses Workspace nur Einträge, die zutreffen. Beispiel: „Gebiet ist Westfall“. Ein Klick auf eine Zeile oder Säule einer Karte wählt ebenfalls aus.",FILTER_EFFECT="Wirkt in %d von %d Karten. Karten, die „%s“ nicht kennen, bleiben unverändert.",FILTER_EFFECT_CARD="Gilt nur für diese Karte: Es zählen nur Einträge, bei denen „%s“ passt.",FILTER_EFFECT_EMPTY="Noch keine Karten in diesem Workspace. Der Filter wirkt, sobald Karten mit „%s“ dazukommen.",
         FILTER_CARD_HINT="Gilt nur für diese Karte. Die Filter des Workspace wirken zusätzlich.",FILTER_NONE="Keine Filter.",MENU_FILTER="Filter …",
@@ -219,17 +217,15 @@ local TEXT={
         LIB_GROUP_TIP_composed="Finished evaluations that combine several values. A good start if you do not want to build anything yourself.",
         LIB_GROUP_TIP_own="Components you created, received from your AI or imported.",
         LIB_ADD_TIP="Put it into the current workspace. You can also drag the row there.",LIB_REMOVE_TIP="Delete this component from your library.",
-        LIB_TIP_SOURCE="Source: %s",LIB_TIP_VIEW="Display: %s",LIB_TIP_USE="Add it with \"+\" or drag it into the workspace.",LIB_FIELD_PAGE="More recorded fields (%d of %d)",LIB_FIELD_FIRST="Back to the start",LIB_UNIT_copper="Copper",LIB_UNIT_seconds="Seconds",LIB_NOT_FOUND="No matching components.",MENU_CLOCK="Show duration as H:MM:SS",MENU_DURATION="Show duration in hours and minutes",LIB_FOLD_OUT="Open the component side panel",LIB_FOLD_IN="Close the side panel",LIB_SUB="Add · share · import",LIB_ALL="All",LIB_STD="Standard",LIB_OWN="Own",LIB_BASIC="Building blocks",LIB_COMPOSED="Composed",LIB_OWN_GROUP="Own components",LIB_EMPTY="None yet. \"+ Create component\" or \"Import\".",LIB_SHARE_PACKAGE="Share components",LIB_SHARE="Share workspace",FILTER="Filter",PILL_LIVE="Live · every 2 s",FOOT_TIP="Tip: edit the layout, then drag the corners",LIB_TITLE="Component library",LIB_IMPORT="Import",LIB_SPEC="Specification for AI",LIB_PACKAGE="Export this workspace's components as a package",EXPORT_PACKAGE_TITLE="Component package as text (to share or import)",
+        LIB_TIP_SOURCE="Source: %s",LIB_TIP_VIEW="Display: %s",LIB_TIP_USE="Add it with \"+\" or drag it into the workspace.",LIB_FIELD_PAGE="More recorded fields (%d of %d)",LIB_FIELD_FIRST="Back to the start",LIB_UNIT_copper="Copper",LIB_UNIT_seconds="Seconds",LIB_NOT_FOUND="No matching components.",MENU_CLOCK="Show duration as H:MM:SS",MENU_DURATION="Show duration in hours and minutes",LIB_FOLD_OUT="Open the component side panel",LIB_FOLD_IN="Close the side panel",LIB_SUB="Add · share · import",LIB_ALL="All",LIB_STD="Standard",LIB_OWN="Own",LIB_BASIC="Building blocks",LIB_COMPOSED="Composed",LIB_OWN_GROUP="Own components",LIB_EMPTY="None yet. \"+ Create component\" or \"Import\".",LIB_SHARE_PACKAGE="Share components",LIB_SHARE="Share workspace",FILTER="Filter",PILL_LIVE="Live · about once a second",FOOT_TIP="Tip: edit the layout, then drag the corners",LIB_TITLE="Component library",LIB_IMPORT="Import",LIB_SPEC="Specification for AI",LIB_PACKAGE="Export this workspace's components as a package",EXPORT_PACKAGE_TITLE="Component package as text (to share or import)",
         LIB_SPEC_TITLE="OmniView Component Specification (for ChatGPT, Claude etc.)",
-        SPEC_SHORT="Short version",SPEC_REST="Supplement",SPEC_FULL="Everything",
-        TIP_SPEC_SHORT="Also fits free AIs without an account and is enough for nearly every wish.",
-        TIP_SPEC_REST="Only needed when the AI asks for it: rare sources, network, Sankey, box plot, controls and complete workspaces. Paste it as a second message.",
-        TIP_SPEC_FULL="Short version and supplement in one. Only for AIs with an account or a subscription; free ones often refuse this much text.",
-        SPEC_SHORT_NOTE="Everything is selected: press Ctrl+C, paste it into the AI and write your wish below it.",
-        SPEC_REST_NOTE="Everything is selected: press Ctrl+C and paste it into the same chat as a second message. Write your wish below it once more.",
-        SPEC_FULL_NOTE="Everything is selected: press Ctrl+C and paste it. If the AI refuses the text, use the short version.",
+        SPEC_chatgpt="ChatGPT (everything)",SPEC_perplexity="Perplexity",SPEC_gemini="Gemini and others",
+        TIP_SPEC_chatgpt="The complete specification. If your AI fails to send it, try the smaller “Gemini and others” version.",
+        TIP_SPEC_perplexity="Without the field lists of the raw sources, otherwise complete. Perplexity takes at most 40,000 characters without an account, your wish included (tested on 17.12.2026).",
+        TIP_SPEC_gemini="The smallest version, below 29,500 characters, for AIs with a tight limit such as Gemini. The top says what is missing; the AI can read it on GitHub.",
+        SPEC_NOTE="Everything is selected (%s characters): press Ctrl+C, paste it into the AI and write your wish below it. One piece, no second message.",
         AI_GUIDE_INTRO="Tell an AI such as ChatGPT, Claude or Gemini in plain words what you want to see. It writes a component that you paste in here.",
-        AI_GUIDE_S1="Click \"Copy specification\" bottom left. The text is already selected: press Ctrl+C, close the window.",
+        AI_GUIDE_S1="Click \"Copy specification\" bottom left and pick your AI at the top. The text is already selected: press Ctrl+C, close the window.",
         AI_GUIDE_S2="Open the AI of your choice and start a new chat.",
         AI_GUIDE_S3="Ctrl+V into the input field, your wish below it, e.g. \"Show me my gold per hour.\" You can also attach a picture or sketch.",
         AI_GUIDE_S4="Choose a view if asked. Then copy only the complete JSON from { to } (use the code copy button or Ctrl+C).",
@@ -271,7 +267,7 @@ local TEXT={
         MODEL_AUTO="Automatic",MODEL_TARGET="Current target",MODEL_LAST_TARGET="Keep last target",MODEL_SHOW_CONTROLS="Show rotation and zoom controls",MODEL_HIDE_CONTROLS="Hide rotation and zoom controls",MODEL_ROTATE_LEFT="Rotate left",MODEL_ROTATE_RIGHT="Rotate right",MODEL_ZOOM_IN="Zoom in",MODEL_ZOOM_OUT="Zoom out",MODEL_UNKNOWN_RACE="Displayed figure's race unknown",MODEL_UNKNOWN="Unknown player",MODEL_PICK="Choose a player",MODEL_PICK_TIP="Choose the model source or a recorded player.",MODEL_NONE="3D figures are not available in this client.",
         MODEL_GROUP="Group",MODEL_GROUP_WITH_SELF="Show own figure too",MODEL_GROUP_WITHOUT_SELF="Hide own figure",MODEL_NO_GROUP="You are not in a group.",MODEL_NO_KILL="No player defeated yet.",HUD_WHEN="When to show …",HUD_WHEN_ROW="When …",HUD_WHEN_STATE="appears: %s",
         MODEL_NO_TARGET="Target a player near you. OmniView inspects them out of combat.",MODEL_EMPTY="No inspected players recorded yet.",MODEL_NOW="now",
-        MODEL_STAGE1="Fallback: your character's body. Historical body unavailable",MODEL_STAGE2="Figure: same race, face and hair unknown",MODEL_STAGE3="Figure: real look",
+        MODEL_STAGE1="Stand-in: your own body, the race was not recorded",MODEL_STAGE1_CLIENT="Stand-in: your own body, the game cannot show this race here",MODEL_STAGE2="Figure: same race, face and hair unknown",MODEL_STAGE3="Figure: real look",
         V_HEATMAP="Heatmap",V_HISTOGRAM="Histogram",V_SCATTER="Scatterplot",V_BOXPLOT="Box plot",V_SANKEY="Sankey",V_NETWORK="2D network",NET_PRESET="Overlapping sightings",NET_STYLE="Appearance",NET_SIZE="Node size",NET_STRENGTH="Line width",NET_COLOR="Node color",NET_LABELS="Labels",NET_weight="by weight",NET_degree="by connections",NET_uniform="uniform",NET_auto="automatic",NET_always="always",NET_hover="on hover",FLOW_FROM="From (field or =name)",FLOW_TO="To (field or =name)",FLOW_STAGE="Column %d",FLOW_BAD="Choose existing fields or fixed names using =. All flows need the same unit.",FLOW_EDGES="%s connections",FLOW_PARTIAL="%s missing measurements · %s negative values",FLOW_LIMIT="Some connections exceed the display limit.",BOX_BAD="Choose a numeric measurement or a calculation per group.",BOX_MEDIAN="Median %s",BOX_NOTE="%s values · %s outliers",BOX_SAMPLE="Sample of %s from %s · %s outliers in sample",BOX_LIMIT="Too many groups for a box plot. Narrow the period or selection.",SCATTER_X="X axis",SCATTER_Y="Y axis",SCATTER_BAD="Choose two numeric fields for the axes.",SCATTER_SAMPLE="%s of %s points",SCATTER_MISSING="%s missing pairs",SCATTER_PAIRS="%s pairs",HIST_BOUNDS="Boundaries (0,100,200) or width (100)",HIST_FIELD="Measurement",HIST_BAD="Enter increasing class boundaries or a positive width and choose a numeric measurement.",HIST_MISSING="%s missing values",HEAT_PENDING="Calculating grid",HEAT_EMPTY="No values with map coordinates",HEAT_MISSING="%s missing positions · %s missing values",HEAT_LIMIT="Grid limit reached",HEAT_VALUES="Values per map cell",HEAT_SCALE="%s to %s per cell",MAP_CHOOSE="Choose area",TURN_RESET="Set upright again",MAP_AREA="Cut out an area",MAP_AREA_HINT="Click an area, such as a valley or a city · Right click cancels",MAP_AREA_TAKE="Click cuts out: %s",MAP_AREA_BUSY="Reading the outline …",MAP_AREA_NONE="The game names no explored area here. Use the scissors.",MAP_CELLS="Map grid",MAP_CELLS_N="%d × %d cells",MAP_SHOW="Show and hide layers",MAP_SHOW_ON="%s: visible",MAP_SHOW_OFF="%s: hidden",MAP_GAP="Gap in the trail",MAP_GAP_TEXT="No trail was recorded here between %s and %s.",HEAT_RECORDS="%s records",HEAT_POSITION="Choose a data source with map coordinates.",HEAT_MEASURE="Choose count, sum, average, minimum, maximum, or latest without an additional join.",V_PIE="Pie",V_CANVAS="Free surface",V_TIMER="Stopwatch",TIMER_HINT="A stopwatch with start, pause, resume and stop. Every stopped time span goes to the source “Own time spans”; other components can calculate with it (e.g. gold per run).",TIMER_CATEGORY="Category (free, e.g. farming, dungeon):",TIMER_IDLE_LABEL="Pause automatically after … minutes without activity (empty = never):",TIMER_RESUME_NONE="resume by hand only",TIMER_RESUME_ACTIVITY="resume on activity",TIMER_RESUME_COMBAT="resume at the next fight",TIMER_ZONE="Stop when leaving the zone",TIMER_USE="Recording runs on independently. The stopwatch only sets time marks; it controls nothing in the game.",TIMER_START="Start",TIMER_PAUSE="Pause",TIMER_RESUME="Resume",TIMER_STOP="Stop",TIMER_IDLE="Ready",TIMER_RUNNING="running",TIMER_PAUSED="paused",TIMER_AUTO_PAUSED="paused automatically",TIMER_LINE="active %s · paused %s",TIMER_LAST="Last: %s (%s active) · %d finished",TIMER_NONE="No finished time span yet.",PIE_OTHER="Other",
         MAP_LIVE_EMPTY="Current area unavailable", MAP_LIVE_LAST="Last known map. The current area is temporarily unavailable.", MAP_LIVE_HINT="Trail · ! Combat · Gold at loot locations",
         MAP_LIVE_ELSEWHERE="You are not on this map right now. Your trail from this session appears here once you have been here.",
@@ -289,7 +285,7 @@ local TEXT={
         ROUTE_limit="This route is too long. Select a shorter range.",
         ROUTE_indexing="The index is building. Try again shortly.",
         ROUTE_history="History is missing for this range. Load it or select a shorter range.",
-        MAP_COUNT="%s kills", MAP_ZONE="Map %d", MAP_CYCLE="%s  …", MAP_NAVIGATION="Mouse wheel zooms · Drag moves the part shown (kept) · 1:1 resets",MAP_FIT="Map view",MAP_FIT_WHOLE="Show whole map",MAP_FIT_FILL="Map fills the element",MAP_CUT="Cut out a part (scissors)",MAP_CUT_HINT="Hold the left button and draw the outline · Release to cut · Right click cancels",
+        MAP_COUNT="%s kills", MAP_ZONE="Map %d", MAP_CYCLE="%s  …", MAP_NAVIGATION="Mouse wheel zooms · Drag moves the part shown (kept) · 1:1 resets",MAP_FIT="Map view",MAP_FIT_WHOLE="Show whole map",MAP_FIT_FILL="Map fills the element",MAP_CUT="Cut out a part (scissors)",MAP_UNCUT="Show the whole map",MAP_RECUT="Draw the cut again",MAP_CUT_HERE="Cut this map",MAP_OPTIONS="Map and outline",MAP_OPTIONS_TIP="Choose the map, change its outline or show the whole map again.",MAP_PICK="Choose map",MAP_PICK_HERE="Where I am now",MAP_CUT_HINT="Hold the left button and draw the outline · Release to cut · Right click cancels",
         FILTER_ADD="+ Filter",FILTER_SEL="Selection",FILTER_WS_TITLE="Workspace filter",FILTER_CARD_TITLE="Filter of this card",
         FILTER_FIELD="Field",FILTER_VALUE="Value",FILTER_APPLY="Add",FILTER_CLEAR="Remove all",FILTER_HINT="Shows only matching entries in every suitable card of this workspace. Example: \"Zone is Westfall\". Clicking a row or column of a card selects as well.",FILTER_EFFECT="Applies to %d of %d cards. Cards that do not know \"%s\" stay unchanged.",FILTER_EFFECT_CARD="Applies to this card only: only entries where \"%s\" matches count.",FILTER_EFFECT_EMPTY="No cards in this workspace yet. The filter applies as soon as cards with \"%s\" are added.",
         FILTER_CARD_HINT="Applies to this card only. The workspace filters apply as well.",FILTER_NONE="No filters.",MENU_FILTER="Filter …",
@@ -1226,7 +1222,12 @@ local function newCard(content,kind)
     elseif kind=="map" then
         card.mapPanel=ns.WorkspaceMapView.create(chart,T,function() if S.OpenItemMenu then S.OpenItemMenu(card) end end,nil,format)
         card.mapPanel.redraw=function(draw) ns.WorkspaceTurn.redraw(card,draw) end
-        card.mapPanel.cutEnded=function() if S.TurnNow(card)~=0 then S.refreshWorkspace() end end
+        card.mapPanel.cutEnded=function()
+            if rawget(card.mapPanel,"recut") then
+                card.mapPanel.recut=nil
+                S.refreshWorkspace()
+            elseif S.TurnNow(card)~=0 then S.refreshWorkspace() end
+        end
     elseif kind=="rows" then
         card.lines={}
         card.addLine=function(n)
@@ -1687,6 +1688,7 @@ function S.SetCutOutline(card)
     local parts=rawget(card,"resolvedParts")
     local chart=parts and parts.chart
     if not points or not chart or type(w)~="number" or type(h)~="number" then
+        card.mapPanel:frameLine(nil)
         if rawget(card,"cutPx") then card.cutPx=nil; S.SetCardOutline(card,nil,w,h) end
         return
     end
@@ -1700,7 +1702,7 @@ function S.SetCutOutline(card)
     S.SetCardOutline(card,points,w,h)
     local style=styleOf(rawget(card,"def"),rawget(card,"item"))
     local own=rawget(card,"item") and card.item.paint
-    local shown=not parts.bgHidden and own and (own.border or own.borderWidth)
+    local shown=not parts.bgHidden and (not own or own.borderWidth~=0)
     local r,g,b=styleColor(style,"border","accent")
     card.mapPanel:frameLine(shown and (style.borderWidth or 2) or nil,r,g,b)
 end
@@ -1911,7 +1913,7 @@ function S.TurnNow(card)
     local board=S.views and S.views.workspace
     if board and rawget(board,"partCard")==card then return 0 end
     local panel=rawget(card,"mapPanel")
-    if panel and panel.cutting and panel:cutting()==true then return 0 end
+    if panel and (rawget(panel,"recut") or panel.cutting and panel:cutting()==true) then return 0 end
     return ns.WorkspaceParts.turnOf(rawget(card,"item"),rawget(card,"def"))
 end
 local BACKDROP={"Center","TopEdge","BottomEdge","LeftEdge","RightEdge","TopLeftCorner","TopRightCorner","BottomLeftCorner","BottomRightCorner",
@@ -1952,7 +1954,11 @@ local function adaptCard(card,w,h,previewItem)
     local r,own=P.resolve(item,card.kind,w,h,def)
     local hudClear=rawget(card,"hudClear")
     if hudClear~=nil then r.bgHidden=hudClear end
+    -- R4-148 i: a folded surface shows only its arrow
+    if def and def.canvas and def.canvas.collapse and ns.WorkspaceCanvas.collapsed(item) then r.bgHidden=true end
     local shape=P.shapeOf(item,def)
+    -- QA-138: a map cut has no rectangle around it; its frame and mouse area follow the outline
+    if card.kind=="map" and ns.WorkspaceMapView.cutOf(item) then shape="none" end
     local style=styleOf(def,item)
     local turn=S.TurnNow(card)
     S.ClipCardContents(card,shape,w,h)
@@ -2761,6 +2767,13 @@ end
 
 -- M4d: layout of the prototype: toolbar (eyebrow, title, page, Grid/Canvas, edit, library), filter bar,
 -- board; the library docks on the right and narrows everything else instead of covering it.
+local function queueWorkspaceCards(view,ws)
+    if rawget(view,"jobs") then return end
+    local jobs={}
+    for i,card in ipairs(view.cards) do jobs[i]={card,ws} end
+    S.SpreadFill(view,jobs)
+end
+
 local function workspaceBuild(view)
     local Theme,C=ns.Theme,ns.WorkspaceChrome
     local main=CreateFrame("Frame",nil,view)
@@ -2836,16 +2849,22 @@ local function workspaceBuild(view)
     view.layout=function() layoutCards(view) end
     -- the board area changes with the window and when the library docks (sizes resolve a frame later)
     main:SetScript("OnSizeChanged",view.layout)
-    -- live: refresh every 2 s while visible (queries are cached until the journal grows)
-    local elapsed=0
+    -- Evaluate visible cards once per second. The surrounding controls and layout keep their
+    -- two-second cadence. Expensive cards share the same per-frame refresh budget as the others.
+    local elapsed,updateControls=0,false
     view:SetScript("OnUpdate",function(self,dt)
         elapsed=elapsed+(tonumber(dt) or 0)
         S.SpreadFill(self)
-        if elapsed<2 then return end
-        elapsed=0
-        self.spread=true
-        S.pages.workspace.refresh(self)
-        self.spread=nil
+        if elapsed<1 then return end
+        elapsed=elapsed%1
+        updateControls=not updateControls
+        if updateControls then
+            queueWorkspaceCards(self,self.workspace)
+        else
+            self.spread=true
+            S.pages.workspace.refresh(self)
+            self.spread=nil
+        end
     end)
 end
 
@@ -2886,15 +2905,13 @@ local function workspaceRefresh(view)
     -- another workspace or changed items: rebuild the cards
     local items=ns.WorkspaceSpec.items(ws)
     if rawget(view,"workspace")~=ws or rawget(view,"signature")~=#items..":"..tostring(ws.page or 1) or rawget(view,"dirty") then
-        view.workspace,view.dirty=ws,nil
+        view.workspace,view.dirty,view.jobs=ws,nil,nil
         syncCards(view)
     end
     if view.layout then view.layout() end
     if not ns.WorkspaceQuery then return end
     if rawget(view,"spread") then
-        local jobs={}
-        for i,card in ipairs(view.cards) do jobs[i]={card,ws} end
-        S.SpreadFill(view,jobs)
+        queueWorkspaceCards(view,ws)
         return
     end
     view.jobs=nil
@@ -2902,27 +2919,6 @@ local function workspaceRefresh(view)
 end
 S.RegisterPage("workspace","NAV_WORKSPACE",workspaceBuild,workspaceRefresh)
 S.pages.workspace.full=true
--- Paket 6: components with rules or a visibility condition follow game states once a second (only while the
--- workspace is on screen; queries are cached, so unchanged values cost little)
-do
-    local ticker=CreateFrame("Frame")
-    local elapsed=0
-    ticker:SetScript("OnUpdate",function(_,dt)
-        elapsed=elapsed+(dt or 0)
-        if elapsed<1 then return end
-        elapsed=0
-        local view=S.views and S.views.workspace
-        if not (view and view.IsShown and view:IsShown() and S.frame and S.frame:IsShown()) then return end
-        local ws=rawget(view,"workspace")
-        local Cn=ns.WorkspaceConditions
-        if not (ws and Cn) then return end
-        for _,card in ipairs(view.cards or {}) do
-            local def=rawget(card,"def")
-            if def and (def.view=="heatmap" or def.view=="histogram" or def.view=="scatter" or def.view=="boxplot" or def.view=="sankey" or def.view=="network" or Cn.live(def)) then fillCard(card,ws) end
-        end
-    end)
-    S.conditionTicker=ticker
-end
 
 local function refreshWorkspace()
     local view=S.views and S.views.workspace
@@ -3510,18 +3506,54 @@ local MENU={{"MENU_EDIT",function(c) S.EditParts(c) end},
     {"MENU_REMOVE",function(c) ns.WorkspaceSpec.removeItem(workspaceSettings(),c.index); refreshWorkspace() end},
     -- R4-23: the map covers the element (default) or shows the whole map
     {"MAP_FIT",function(c)
-        c.item.mapView={fit=ns.WorkspaceMapView.fitOf(c.item)=="fill" and "whole" or nil}
-        if not c.item.mapView.fit then c.item.mapView=nil end
+        local item=c.item
+        local fit=ns.WorkspaceMapView.fitOf(item)=="fill" and "whole" or nil
+        local view=item.mapView or {}
+        view.fit,view.z,view.x,view.y=fit,nil,nil,nil
+        item.mapView=next(view) and view or nil
         refreshWorkspace()
     end,"mapfit"},
     -- R4-25: freehand cut, becomes an element of its own next to the map
     {"MAP_CUT",function(c) S.StartMapCut(c) end,"mapcut"},
     {"MAP_AREA",function(c) S.StartMapCut(c,true) end,"mapcut"},
+    -- QA-140/141: change a cut where it is, back to the whole map, another map
+    {"MAP_PICK",nil,"mappick"},
     {"MAP_CELLS",nil,"mapcells"},
     {"MAP_SHOW",nil,"mapshow"},
     {"ROUTE_MENU",function(c) S.OpenRouteDialog(c) end,"route"},
     {"MAP_LAYERS",function(c) S.OpenMapLayers(c) end,"maplayers"},
     {"LAYER_MENU",function(c) S.OpenMapEditor(c) end,"map"}}
+-- QA-140/141: the map of an element is chosen and its cut changed where it stands
+local function uncut(item)
+    local map=ns.WorkspaceMapView.cutOf(item)
+    if not map then return nil end
+    local old=type(item.mapView)=="table" and item.mapView or {}
+    item.mapView={map=map,fit=old.fit}
+    if item.shape=="none" then item.shape=nil end
+    return map
+end
+function S.UncutMap(card)
+    if uncut(card.item) then refreshWorkspace() end
+end
+function S.PickMap(card,id)
+    local item=card.item
+    uncut(item)
+    local old=type(item.mapView)=="table" and item.mapView or {}
+    item.mapView={map=id,fit=old.fit}
+    refreshWorkspace()
+end
+-- The whole map again, then the scissors on the same element; the new cut replaces the old one.
+function S.RecutMap(card)
+    local item=card.item
+    local panel=rawget(card,"mapPanel")
+    if not panel or not ns.WorkspaceMapView.cutOf(item) then return false end
+    panel.recut=item
+    S.DrawCardForSize(card,card.anchor.w,card.anchor.h,workspaceSettings())
+    if S.StartMapCut(card,nil,true) then return true end
+    panel.recut=nil
+    refreshWorkspace()
+    return false
+end
 -- Per-item valuation like farming trackers: right click on an item row of a loot card.
 S.VALUE_CHOICES={{"vendor","VAL_VENDOR"},{"auction","VAL_AUCTION"},{"max","VAL_MAX"},{"none","VAL_NONE"}}
 function S.UserValuation()
@@ -3580,12 +3612,38 @@ function S.OpenItemMenu(card)
         mapcells=card.kind=="map" and definition and definition.view=="heatmap" and type(rawget(card,"item"))=="table",
         mapshow=card.kind=="map" and #S.mapLayerEntries(card)>0,
         mapcut=card.kind=="map" and definition and (definition.view=="map" or definition.view=="heatmap") and type(rawget(card,"item"))=="table"
-            and not ns.WorkspaceMapView.cutOf(card.item)}
+            and not ns.WorkspaceMapView.cutOf(card.item),
+        mapcutted=card.kind=="map" and not rawget(card,"projection") and type(rawget(card,"item"))=="table" and ns.WorkspaceMapView.cutOf(card.item)~=nil,
+        mappick=card.kind=="map" and not rawget(card,"projection") and type(rawget(card,"item"))=="table" and definition and not definition.liveMap and rawget(card,"mapPanel")~=nil}
     local entries={}
     for _,action in ipairs(MENU) do
         local key,run,mode=action[1],action[2],action[3]
         if mode==nil or show[mode] then
-            if key=="MAP_CELLS" then
+            if key=="MAP_PICK" then
+                local sub={}
+                local here=ns.WorkspaceMapView.playerMap()
+                local now=rawget(card.mapPanel,"mapID")
+                local maps,seen={},{}
+                if here then
+                    maps[1]={(here==now and "» " or "   ")..T("MAP_PICK_HERE"),function() S.PickMap(card,here) end}
+                    seen[here]=true
+                end
+                local function addMap(id)
+                    if not id or seen[id] then return end
+                    seen[id]=true
+                    maps[#maps+1]={(id==now and "» " or "   ")..ns.WorkspaceMapView.nameOf(id,T),function() S.PickMap(card,id) end}
+                end
+                addMap(now)
+                for _,group in ipairs(rawget(card.mapPanel,"allMaps") or {}) do addMap(group.id) end
+                if show.mapcutted then
+                    sub[#sub+1]={T("MAP_RECUT"),function() S.RecutMap(card) end}
+                    sub[#sub+1]={T("MAP_UNCUT"),function() S.UncutMap(card) end}
+                elseif show.mapcut then
+                    sub[#sub+1]={T("MAP_CUT_HERE"),function() S.StartMapCut(card,nil,true) end,S.CanCutMap(card)}
+                end
+                if #maps>0 then sub[#sub+1]={T("MAP_PICK"),sub=maps} end
+                if #sub>0 then entries[#entries+1]={T("MAP_OPTIONS"),sub=sub,key=key,tip=T("MAP_OPTIONS_TIP")} end
+            elseif key=="MAP_CELLS" then
                 local sub={}
                 local now=card.item.mapCells or definition.cells or 20
                 for _,n in ipairs({10,20,30,40,60}) do
@@ -6624,15 +6682,27 @@ function S.OpenAIGuide()
     d:Show(); d.pulse(true)
     return d
 end
--- QA-135: the specification for an AI, short version first
+-- R4-149: the specification for an AI, one piece per AI profile; the last choice is kept
 function S.ShowSpec()
-    local choices={}
-    for i,part in ipairs({"short","rest","full"}) do
-        local key="SPEC_"..part:upper()
-        choices[i]={label=T(key),tip=T("TIP_"..key),note=T(key.."_NOTE"),
-            text=function() return ns.WorkspaceSpec.describe(lang(),part~="full" and part or nil) end}
+    local Spec=ns.WorkspaceSpec
+    local ui
+    if type(OmniViewDB)=="table" then
+        OmniViewDB.ui=type(OmniViewDB.ui)=="table" and OmniViewDB.ui or {}
+        ui=OmniViewDB.ui
     end
-    ns.UI.CopyWindow:ShowChoices(choices,T("LIB_SPEC_TITLE"))
+    local choices,start={},1
+    for i,p in ipairs(Spec.PROFILES) do
+        local text
+        choices[i]={label=T("SPEC_"..p.id),tip=T("TIP_SPEC_"..p.id),
+            text=function()
+                text=Spec.describe(lang(),p.id)
+                if ui then ui.specProfile=p.id end
+                return text
+            end}
+        choices[i].note=function() return T("SPEC_NOTE",ns.Locale.number(select(2,text:gsub("[^\128-\191]","")))) end
+        if ui and ui.specProfile==p.id then start=i end
+    end
+    ns.UI.CopyWindow:ShowChoices(choices,T("LIB_SPEC_TITLE"),start)
 end
 function S.OpenImport(fromBuilder)
     local Theme=ns.Theme
@@ -6899,6 +6969,7 @@ local function projectionFrame(root,entry)
     root.cards[entry]=card
     return card
 end
+S.HUD_ADAPT_EVERY=1/30
 -- New size of a display (clamped like the options dialog); while dragging only the frame follows,
 -- at the end the display is refreshed completely and an open options dialog shows the new numbers.
 function S.ResizeHUD(entry,w,h,dragging)
@@ -6906,12 +6977,28 @@ function S.ResizeHUD(entry,w,h,dragging)
     local card=root and root.cards[entry]
     local sw,sh=UIParent:GetWidth() or 1920,UIParent:GetHeight() or 1080
     local minW,minH=entry.bare and 24 or 60,entry.bare and 16 or 32
-    entry.w=math.floor(math.max(minW,math.min(sw,tonumber(w) or 150))+0.5)
-    entry.h=math.floor(math.max(minH,math.min(sh,tonumber(h) or 70))+0.5)
+    local nw=math.floor(math.max(minW,math.min(sw,tonumber(w) or 150))+0.5)
+    local nh=math.floor(math.max(minH,math.min(sh,tonumber(h) or 70))+0.5)
+    -- R4-148 j: while dragging, a mouse standing still costs nothing, the frame follows every frame and
+    -- its contents at most 30 times a second; the full refresh comes when the button is released
+    if dragging then
+        if nw==entry.w and nh==entry.h then return end
+        entry.w,entry.h=nw,nh
+        if not card then return end
+        local screenW,screenH=UIParent:GetWidth(),UIParent:GetHeight()
+        card:SetSize(math.min(screenW or nw,nw),math.min(screenH or nh,nh))
+        local now=type(GetTime)=="function" and GetTime() or 0
+        if now-(rawget(card,"adaptedAt") or -1)>=S.HUD_ADAPT_EVERY then
+            card.adaptedAt=now
+            S.AdaptCard(card,card:GetWidth() or nw,card:GetHeight() or nh)
+            styleProjection(card,entry)
+        end
+        return
+    end
+    entry.w,entry.h=nw,nh
     -- R4-29: a linked canvas block takes the same size
     local it=pushSize(entry)
-    if card then positionProjection(card,entry) end
-    if dragging then return end
+    if card then card.adaptedAt=nil; positionProjection(card,entry) end
     if it then refreshWorkspace() end
     if S.hudRebare then S.hudRebare(entry) end
     S.RefreshHUD()
@@ -7014,8 +7101,8 @@ function S.RefreshHUD()
             elapsed=elapsed+dt
             S.SpreadFill(self)
             -- R4-82: once a second, like dedicated trackers (queries are cached, unchanged cards cost little)
-            if elapsed<1 then return end
-            elapsed=0
+            if elapsed<1 or rawget(self,"jobs") then return end
+            elapsed=elapsed%1
             if syncHUD() then S.RefreshHUD(); return end
             local jobs={}
             for entry,card in pairs(self.cards) do

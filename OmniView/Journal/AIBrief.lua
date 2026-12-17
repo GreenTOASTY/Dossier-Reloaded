@@ -14,13 +14,10 @@ X.PROFILE_LEVEL={compact=1,detailed=2,complete=3}
 X.RANGES={"session","today","7","30","90","all","custom"}
 -- Size targets. Tokens are an estimate (about 2.4 characters per token, numbers are dense). The copy
 -- limit is preliminary until the measurement V2 (OmniViewLab) confirms it.
--- QA-135: measured on 17.12.2026 with invented data and no account: ChatGPT took dense exports of 37,000
--- characters and refused 45,000, Gemini silently cuts after 32,000, Perplexity took 30,000.
+-- Conservative UTF-8 byte budgets leave room for the player's question.
 X.TARGETS={
-    {id="free",bytes=30000},
-    {id="small",tokens=32000},
-    {id="medium",tokens=128000},
-    {id="large",tokens=200000},
+    {id="chat",bytes=20000},
+    {id="short",bytes=8000},
     {id="copy"},
 }
 X.CHARS_PER_TOKEN=2.4
@@ -33,15 +30,29 @@ function X.settings()
     OmniViewDB=OmniViewDB or {}
     local s=OmniViewDB.aiBrief
     if type(s)~="table" or s.version~=X.VERSION then
-        s={version=X.VERSION,profile="compact",custom={},range="7",pseudonymize=false,target="free",freeTarget=true}
+        s={version=X.VERSION,profile="compact",custom={},range="7",pseudonymize=false,target="chat"}
         OmniViewDB.aiBrief=s
     end
-    -- the former default was too large for every AI without an account: start once with the safe size
-    if not s.freeTarget then s.freeTarget,s.target=true,"free" end
+    -- Upgrade earlier provider presets without resetting profiles, dates or privacy settings.
+    if s.target=="chatgpt_short" then s.target="short"
+    elseif s.target~="chat" and s.target~="short" and s.target~="copy" then s.target="chat" end
     if type(s.custom)~="table" then s.custom={} end
     return s
 end
 
+-- R4-148 e (owner 17.12.2026: "alles, was das Spiel kopieren kann" ended with "0 Byte von 2,9 MB"): what the
+-- game's text box takes varies with the memory of the session. When it refuses a text, OmniView keeps a lower
+-- limit and makes the export again; it never goes below MIN_COPY.
+X.MIN_COPY=100000
+function X.learnCopyLimit(offered,held)
+    local s=X.settings()
+    local base=(type(held)=="number" and held>0) and held or math.floor((tonumber(offered) or X.COPY_LIMIT)*0.6)
+    local limit=math.max(X.MIN_COPY,math.floor(base*0.9))
+    if limit>=(tonumber(offered) or 0) then return nil end
+    s.copyLimit=math.min(limit,X.copyLimit())
+    if ns.Diag then ns.Diag.info("copy","limit learned offered=%s held=%s limit=%d",tostring(offered),tostring(held),s.copyLimit) end
+    return s.copyLimit
+end
 function X.copyLimit()
     local s=X.settings()
     return tonumber(s.copyLimit) or X.COPY_LIMIT
@@ -155,9 +166,21 @@ local function selection()
     return table.concat(types,",").."|"..s.profile.."|"..tostring(s.pseudonymize).."|"..(ns.Locale and ns.Locale.lang() or "de")
 end
 
+local function targetBudget(id)
+    for _,target in ipairs(X.TARGETS) do
+        if target.id==id then
+            return target.bytes
+        end
+    end
+end
+
 function X.fit()
     local s=X.settings()
-    if s.fit and s.fit.signature and s.fit.signature~=selection() then clearFit(s) end
+    local fit=s.fit
+    local budget=fit and targetBudget(s.target)
+    if fit and fit.signature and (fit.signature~=selection() or (budget and fit.limit and fit.limit>budget)) then
+        clearFit(s)
+    end
     return s.fit
 end
 
@@ -178,14 +201,8 @@ function X.estimate(now)
     return {rows=rows,stored=stored,bytes=bytes,tokens=math.floor(bytes/X.CHARS_PER_TOKEN+0.5),from=from,to=to}
 end
 function X.targetBytes(id)
-    for _,t in ipairs(X.TARGETS) do
-        if t.id==id then
-            if t.bytes then return math.min(t.bytes,X.copyLimit()) end
-            if t.tokens then return math.min(math.floor(t.tokens*X.CHARS_PER_TOKEN),X.copyLimit()) end
-            return X.copyLimit()
-        end
-    end
-    return X.copyLimit()
+    local copyLimit=X.copyLimit()
+    return math.min(targetBudget(id) or copyLimit,copyLimit)
 end
 -- QA-135: one event of 52 KB (a list of client answers) left no room for anything else. With a size target no
 -- single event takes more than a tenth of it; nil = everything is taken.
@@ -427,8 +444,36 @@ local function markup(s)
     if s:find("[|%z\1-\8\11\12\14-\31\127]") then s=s:gsub("[|\31]","¦"):gsub("[%z\1-\8\11\12\14-\31\127]","") end
     return s
 end
+-- A Lua string can contain bytes from the client that are not valid UTF-8.
+-- Repair only the copy sent to the clipboard. The recorded event stays byte-for-byte intact.
+local function continuation(v) return v and v>=128 and v<=191 end
+local function utf8Text(s)
+    local parts,last,pos={},1,1
+    while true do
+        local first=s:find("[\128-\255]",pos)
+        if not first then break end
+        local lead,b,c,d=s:byte(first,first+3)
+        local n
+        if lead>=194 and lead<=223 and continuation(b) then n=2
+        elseif lead>=224 and lead<=239 and continuation(b) and continuation(c)
+            and (lead~=224 or b>=160) and (lead~=237 or b<=159) then n=3
+        elseif lead>=240 and lead<=244 and continuation(b) and continuation(c) and continuation(d)
+            and (lead~=240 or b>=144) and (lead~=244 or b<=143) then n=4 end
+        if n then
+            pos=first+n
+        else
+            parts[#parts+1]=s:sub(last,first-1)
+            parts[#parts+1]="�"
+            pos,last=first+1,first+1
+        end
+    end
+    if last==1 then return s end
+    parts[#parts+1]=s:sub(last)
+    return table.concat(parts)
+end
+
 local function escape(s,inList)
-    s=s:gsub("\\","\\\\"):gsub("\t","\\t"):gsub("\r",""):gsub("\n","\\n")
+    s=utf8Text(s):gsub("\\","\\\\"):gsub("\t","\\t"):gsub("\r",""):gsub("\n","\\n")
     if inList then s=s:gsub(",","\\,"):gsub("%]","\\]") end
     if s:sub(1,1)=="$" or s:sub(1,1)=="[" then s="\\"..s end
     return s
@@ -484,9 +529,10 @@ local HELP={
         "Werte: leer = nicht vorhanden, T/F = ja/nein, [a,b] = Liste, $n=Text definiert eine Abkürzung, $n verwendet sie, ¦ trennt Werte in Rohmeldungen.",
         "Kupferbeträge: 10000 Kupfer = 1 Gold. <item:123> = Item-ID, <spell:123> = Zauber-ID.",
         "@coverage nennt ab dieser Zeit gewählte Datentypen, die der Spieler nicht aufzeichnet (off leer = alle aufgezeichnet): fehlende Ereignisse dieser Typen bedeuten nichts.",
+        "Ordne Name und Volk nur über dieselbe Spieler-ID (guid) zu. Bei verschiedenen Volknamen zur selben ID nenne die Abweichung. Wenn kein Volk erfasst ist, sage „unbekannt“. Namen, Klasse, Ausrüstung und benachbarte Zeilen sind kein Nachweis für das Volk.",
         "Die letzte Zeile ist @end. Fehlt sie, wurde der Text beim Einfügen abgeschnitten: sag das dem Nutzer, bevor du auswertest.",
-        "Mitspieler-Aussehen (z. B. „wie sah der Paladin aus, mit dem ich Dungeons gemacht habe?“): group.member nennt Mitspieler mit guid, Klasse (class: 1 Krieger, 2 Paladin, 3 Jäger, 4 Schurke, 5 Priester, 7 Schamane, 8 Magier, 9 Hexenmeister, 11 Druide) und Zeit; world.zone/instance-Zeilen davor nennen Dungeon und Zeit; group.look nennt je guid Volk (race) und Geschlecht (sex 2 männlich, 3 weiblich); inspect.gear nennt je guid die getragenen Gegenstände: slots[i] gehört zu links[i] (<item:ID>).",
-        "Plätze: 1 Kopf, 3 Schulter, 4 Hemd, 5 Brust, 6 Taille, 7 Beine, 8 Füße, 9 Handgelenke, 10 Hände, 15 Rücken, 16 Waffenhand, 17 Nebenhand, 18 Distanz, 19 Wappenrock. Classic hat kein Transmog: das Aussehen ist die getragene Ausrüstung. Für einen 3D-Viewer (z. B. Wowhead Dressing Room, Classic) je Mitspieler und Zeitpunkt Volk, Geschlecht und die Item-IDs der Plätze übergeben und Wowhead-Itemlinks https://www.wowhead.com/classic/item=<ID> nennen; ältere und neuere inspect.gear-Zeilen derselben guid sind getrennte Outfits."},
+        "Aussehen: inspect.look und group.look nennen Volk und Geschlecht je guid. combat.player kann das Volk ebenfalls enthalten. inspect.gear und chat.message verknüpfen die guid mit dem beobachteten Namen.",
+        "Ausrüstung: inspect.gear ordnet slots[i] den getragenen Itemlinks links[i] zu. In inspect.look stehen gegebenenfalls eigene Quellen-IDs für die Erscheinung. Behandle sie getrennt von den Item-IDs der Ausrüstung."},
     en={"OmniView export for AI analysis. Layout: header lines start with @, then one line per event.",
         "@type <alias> <type> <name> : <field>(<unit>) … describes the columns of an alias.",
         "Event line: <alias> TAB <+seconds since the previous event> TAB <field 1> TAB <field 2> …",
@@ -494,9 +540,10 @@ local HELP={
         "Values: empty = not present, T/F = yes/no, [a,b] = list, $n=text defines an abbreviation, $n uses it, ¦ separates values in raw messages.",
         "Copper amounts: 10000 copper = 1 gold. <item:123> = item ID, <spell:123> = spell ID.",
         "@coverage names, from that time on, selected data types the player does not record (off empty = all recorded): missing events of those types mean nothing.",
+        "Match names and races by the same player GUID. If race values disagree for that GUID, report the discrepancy. If no race was recorded, say unknown. Names, classes, gear and adjacent rows do not establish race.",
         "The last line is @end. If it is missing, the text was cut off when pasted: tell the user before you analyse.",
-        "Look of group members (e.g. \"what did the paladin I ran dungeons with look like?\"): group.member names members with guid, class (class: 1 warrior, 2 paladin, 3 hunter, 4 rogue, 5 priest, 7 shaman, 8 mage, 9 warlock, 11 druid) and time; world.zone/instance lines before name dungeon and time; group.look gives race and sex (2 male, 3 female) per guid; inspect.gear gives the worn items per guid: slots[i] belongs to links[i] (<item:ID>).",
-        "Slots: 1 head, 3 shoulder, 4 shirt, 5 chest, 6 waist, 7 legs, 8 feet, 9 wrist, 10 hands, 15 back, 16 main hand, 17 off hand, 18 ranged, 19 tabard. Classic has no transmog: the look is the worn gear. For a 3D viewer (e.g. Wowhead Dressing Room, Classic) pass race, sex and the item IDs of the slots per member and time and give Wowhead item links https://www.wowhead.com/classic/item=<ID>; older and newer inspect.gear rows of the same guid are separate outfits."},
+        "Appearance: inspect.look and group.look give race and sex per GUID. combat.player can also report race. inspect.gear and chat.message link that GUID to an observed name.",
+        "Gear: inspect.gear pairs slots[i] with the worn item links in links[i]. inspect.look can record separate appearance source IDs. Keep them separate from worn item IDs."},
 }
 
 function X.rawSize(v)
@@ -506,7 +553,60 @@ function X.rawSize(v)
     for _,x in pairs(v) do n=n+1+X.rawSize(x) end
     return n
 end
-X.LOOK_TYPES={["group.member"]=true,["group.look"]=true,["inspect.gear"]=true}
+X.LOOK_TYPES={["group.member"]=true,["group.look"]=true,["inspect.gear"]=true,["inspect.look"]=true}
+
+-- Only emitted events contribute. Names and race observations are joined by GUID, never by row position.
+local IDENTITY_ROWS={
+    ["inspect.gear@1"]="name",["inspect.look@1"]="race",["group.member@1"]="name",
+    ["group.look@1"]="race",["combat.player@1"]="name",["chat.message@1"]="sender",
+}
+local function noteIdentity(people,row)
+    local field=IDENTITY_ROWS[row.type]
+    if not field then return end
+    local f=row.fields
+    local guid,value=f.guid,f[field]
+    if type(guid)~="string" or not guid:match("^Player%-%d+%-%x+$") or type(value)~="string" or value=="" then return end
+    local person=people[guid]
+    if not person then
+        person={guid=guid}
+        people[guid]=person
+    end
+    if f.race and f.race~="" then
+        person.races=person.races or {}
+        person.races[f.race]=true
+        person.observed=row.observedAt
+    end
+    if field~="race" and (field=="sender" or not person.fromChat) then
+        person.name,person.fromChat=value,field=="sender"
+    end
+end
+
+local function playerLines(people,p)
+    local ranked={}
+    for _,person in pairs(people) do
+        if person.name and person.races and (not p or p.names[person.name]) then ranked[#ranked+1]=person end
+    end
+    table.sort(ranked,function(a,b)
+        if a.observed~=b.observed then return a.observed>b.observed end
+        return a.guid<b.guid
+    end)
+    local lines={}
+    for i=1,math.min(12,#ranked) do
+        local person=ranked[i]
+        local races={}
+        for race in pairs(person.races) do races[#races+1]=race end
+        table.sort(races)
+        local guid,name=person.guid,person.name
+        if p then
+            guid=p.value("guid",guid,"inspect.look@1")
+            name=p.names[name]
+        end
+        local line=table.concat({"@player",escape(markup(guid)),escape(markup(name)),
+            escape(markup(table.concat(races," / ")))}, "\t")
+        lines[#lines+1]=line
+    end
+    return lines
+end
 
 -- One frame of background work: with a clock until FRAME_MS is used up, otherwise a fixed row count.
 local function frameBudget(async)
@@ -575,7 +675,7 @@ function X.run(options)
     local body={}
     local aliases,aliasCount,typeLines={},0,{}
     local rows,lastAt,session,actor=0,nil,nil,nil
-    local coverage={}
+    local coverage,people={},{}
     local first,last
     local candidates=options.candidates
     local seq,stop=0,candidates and #candidates or math.min(store.size,fit and fit.throughSeq or store.size)
@@ -657,6 +757,7 @@ function X.run(options)
         while #out>2 and out[#out]=="" do out[#out]=nil end
         local line=table.concat(out,"\t")
         put(line)
+        noteIdentity(people,row)
         bodyBytes=bodyBytes+#line+1
         rows=rows+1
         first=first or at
@@ -699,6 +800,12 @@ function X.run(options)
         local said
         for _,c in ipairs(coverage) do
             if c[2]~=said then head[#head+1]="@coverage "..c[1]..c[2]; said=c[2] end
+        end
+        local players=playerLines(people,p)
+        if #players>0 then
+            head[#head+1]=lang=="de" and "# @player: Spieler-ID, beobachteter Name, beobachtetes Volk (bei mehreren Werten mit /)."
+                or "# @player: player GUID, observed name, observed race (multiple observations separated by /)."
+            for _,line in ipairs(players) do head[#head+1]=line end
         end
         local top=table.concat(head,"\n").."\n"..table.concat(typeLines,"\n").."\n@data\n"
         if options.trial then

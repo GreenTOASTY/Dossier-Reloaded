@@ -85,8 +85,14 @@ function M.validate(canvas,defs)
     local errors={}
     local function err(where,why) errors[#errors+1]=where..(why and (": "..why) or "") end
     if type(canvas)~="table" then return nil,{"canvas"} end
-    for k in pairs(canvas) do if k~="background" and k~="items" then err("canvas",tostring(k)) end end
+    for k in pairs(canvas) do if k~="background" and k~="items" and k~="collapse" then err("canvas",tostring(k)) end end
     local out={items={}}
+    -- R4-148 i: a small arrow folds the whole surface up and opens it again
+    if canvas.collapse~=nil then
+        if type(canvas.collapse)~="boolean" then err("canvas","collapse") end
+        out.collapse=canvas.collapse==true or nil
+    end
+    local figures=0
     local bg=canvas.background
     if bg~=nil then
         if type(bg)~="table" then err("background") else
@@ -111,7 +117,8 @@ function M.validate(canvas,defs)
     local ALLOWED={type=true,role=true,x=true,y=true,w=true,h=true,x2=true,y2=true,shape=true,fill=true,stroke=true,width=true,radius=true,
         points=true,closed=true,text=true,editable=true,size=true,color=true,align=true,formula=true,unit=true,query=true,symbols=true,rows=true,
         columns=true,toggle=true,header=true,series=true,bars=true,axis=true,pivot=true,
-        visible=true,reset=true,control=true,var=true,label=true,value=true,options=true,min=true,max=true,step=true}
+        visible=true,reset=true,control=true,var=true,label=true,value=true,options=true,min=true,max=true,step=true,
+        category=true,auto=true,model=true}
     local names={}
     for i,p in ipairs(items) do
         local where="items "..i
@@ -119,7 +126,7 @@ function M.validate(canvas,defs)
             for k in pairs(p) do if not ALLOWED[k] then err(where,tostring(k)) end end
             local c={type=p.type}
             if p.type~="control" then
-                for _,k in ipairs({"control","var","label","value","options","min","max","step"}) do if p[k]~=nil then err(where,k) end end
+                for _,k in ipairs({"control","var","label","value","options","min","max","step","category","auto"}) do if p[k]~=nil then err(where,k) end end
             end
             if p.reset~=nil and p.type~="checklist" then err(where,"reset") end
             if p.editable~=nil and (p.type~="text" or type(p.editable)~="boolean") then err(where,"editable") end
@@ -130,6 +137,7 @@ function M.validate(canvas,defs)
             if p.role~=nil and (p.type~="shape" or p.role~="shape" and p.role~="background") then err(where,"role") end
             if p.pivot~=nil and p.type~="table" then err(where,"pivot") end
             if p.series~=nil and p.type~="chart" then err(where,"series") end
+            if p.model~=nil and p.type~="model" then err(where,"model") end
             local box=p.type~="shape" or (p.shape~="line" and p.shape~="path")
             if box then
                 c.x,c.y,c.w,c.h=within(p.x,0,1000),within(p.y,0,1000),within(p.w,1,1000),within(p.h,1,1000)
@@ -199,6 +207,11 @@ function M.validate(canvas,defs)
                         end
                     end
                 end
+            elseif p.type=="model" then
+                -- R4-148 i: a 3D figure (or the party side by side) as a piece of the surface; one per surface
+                figures=figures+1
+                if not ns.WorkspaceSpec.model(p.model) or figures>1 then err(where,"model") end
+                c.model=ns.WorkspaceSpec.copy(p.model)
             elseif p.type=="control" then
                 ns.WorkspaceControls.check(p,c,function(why) err(where,why) end)
                 if c.var and names[c.var] then err(where,"var twice") end
@@ -340,6 +353,15 @@ end
 local function period(piece)
     if piece.reset=="daily" then return (date or os.date)("%Y-%m-%d") end
     if piece.reset=="session" then return tostring(ns.WorkspaceProvider.sessionStart() or 0) end
+end
+-- folded up with the small arrow (canvas.collapse)
+function M.collapsed(item)
+    return type(item)=="table" and type(item.canvasState)=="table" and item.canvasState.collapsed==true
+end
+function M.setCollapsed(item,on)
+    if type(item)~="table" then return end
+    if type(item.canvasState)~="table" then item.canvasState={} end
+    item.canvasState.collapsed=on or nil
 end
 function M.rowState(item,index,piece,row)
     local s=stateOf(item,index)
@@ -537,33 +559,24 @@ function M.chartSeries(piece,defs,range,scope)
 end
 
 -- The free surface explained for an AI (part of WorkspaceSpec.describe).
-function M.describe(lang)
-    local en=lang~="de"
-    local lines={
-        en and "## Free surface (view \"canvas\")" or "## Freie Fläche (view \"canvas\")",
-        en and "One element made of freely placed pieces, e.g. a notepad with a checklist, a table with switches, numbers and a line chart. No query or formula at the top level; instead \"canvas\": {\"background\": {...}, \"items\": [...]}. Positions x,y,w,h in per mille of the element (0-1000, top left is 0,0). Colours \"#rrggbb\". At most 48 items."
-            or "Ein Element aus frei platzierten Stücken, z. B. ein Notizblock mit Checkliste, Tabelle mit Schaltern, Zahlen und Liniendiagramm. Oben keine query und keine formula, sondern \"canvas\": {\"background\": {...}, \"items\": [...]}. Positionen x,y,w,h in Promille des Elements (0-1000, oben links 0,0). Farben \"#rrggbb\". Höchstens 48 Stücke.",
-        en and "Define the background explicitly. Put the base colour and border in canvas.background. Add background artwork such as paper or a clip as shape pieces with role \"background\". A shape with role \"shape\" is independently selectable, movable, resizable and reorderable. Shapes start behind content. Text, value, chart, checklist and table pieces each need their own box. Use a shape for artwork and a functional piece for each label, value, chart or control. A full-size functional piece keeps its own menu."
-            or "Definiere den Hintergrund ausdrücklich. Lege Grundfarbe und Rahmen in canvas.background fest. Ergänze Papier oder Klammer als shape mit role \"background\". Eine Form mit role \"shape\" kann einzeln ausgewählt, verschoben, skaliert und umgeordnet werden. Formen liegen zunächst hinter Subelementen. Jedes Textfeld, jeder Wert, jedes Diagramm, jede Checkliste und jede Tabelle hat einen eigenen Bereich. Verwende Formen für Grafik und für jede Beschriftung, Zahl oder Funktion ein eigenes Subelement. Auch ein flächendeckendes Subelement behält sein eigenes Menü.",
-        "- background: {shape: rect|round|none, color, border, borderWidth 0-8, radius 0-48}",
-        "- {type:\"shape\", role: background|shape, shape: rect|round|circle, x,y,w,h, fill?, stroke?, width 1-12?, radius 0-48?}",
-        "- {type:\"shape\", role: background|shape, shape:\"line\", x,y,x2,y2, stroke, width}",
-        "- {type:\"shape\", role: background|shape, shape:\"path\", points:[[x,y],...] (2-64), closed?, stroke, fill?, width}  "..(en and "(e.g. a paper clip, a ring)" or "(z. B. Büroklammer, Ring)"),
-        "- {type:\"text\", x,y,w,h, text, size 6-96?, color?, align LEFT|CENTER|RIGHT?}",
-        "- {type:\"value\", x,y,w,h, formula (as in a metric), unit?, size?, color?, align?}",
-        "- {type:\"chart\", x,y,w,h, query grouped by day|hour|minute|weekday|session, color?, width 1-6?, bars:true?, axis:false?}  "..(en and "(line chart; bars:true draws columns from zero, not together with series; title, value lines and first/last entry appear when there is room, axis:false hides them)" or "(Liniendiagramm; bars:true zeichnet Säulen ab null, nicht zusammen mit series; Titel, Wertelinien und erster/letzter Eintrag erscheinen, wenn Platz ist, axis:false blendet sie aus)"),
-        "- {type:\"checklist\", x,y,w,h, symbols: check|status, rows:[{text, state}] (1-1000), size?, color?}  "..(en and "states: check = empty|check; status = empty|check|cross|warn (green tick, red cross, yellow exclamation). A click switches to the next state." or "Zustände: check = empty|check; status = empty|check|cross|warn (grüner Haken, rotes Kreuz, gelbes Ausrufezeichen). Ein Klick schaltet weiter."),
-        'chart optional "series":[{"title":"Kills","color":"#55bbff","formula":{"query":{"source":"kills"}}}]. Up to 5 extra formulas on the same time grouping. Each line scales independently from its own minimum to maximum. Most recent 64 keys at most. Optional cumulative:true sums the displayed buckets starting at the left edge. For a character balance use wallet, latest balance, scoped to one character. Loot value is not current inventory.',
-        'table column {"show":"formula","title":"Kills","formula":{"query":{"source":"kills"}}}. The table query supplies the row keys and order. Each formula query inherits its group unless it sets its own matching key field. Use independent where, range and measure. Missing keys or zero divisors display a dash. Max 100 columns; what does not fit scrolls with the mouse wheel (sideways with Shift), so never shrink the text to fit long lists.',
-        "- {type:\"sheet\", x,y,w,h, columns:[{title?, width?}] (1-100), rows:[[\"cell\",...],...] (1-1000), header?, size?, color?}  "..(en and "(a table with fixed texts that the player fills in by hand; use table for recorded data)" or "(Tabelle mit festen Texten, die der Spieler von Hand ausfüllt; für aufgezeichnete Daten table verwenden)"),
-        "- {type:\"table\", x,y,w,h, query (grouped, 50 rows unless limit is set, max 1000), columns:[{show: key|icon|value|check|toggle|formula, formula?: FORMULA, title?, width? (per mille of the table width, all columns together 1000; columns without width share the rest)}], toggle:{states:[\"vendor\",\"auction\",\"farm\"], labels:[\"\",\"AH\"]}?, header?}  "..(en and "A toggle column (only for source loot) shows a switch per row; clicking it switches the valuation of that row, and its value column changes. A check column shows a tick box per row." or "Eine toggle-Spalte (nur Quelle loot) zeigt je Zeile einen Schalter; ein Klick wechselt die Bewertung dieser Zeile, ihre Wertespalte ändert sich. Eine check-Spalte zeigt je Zeile ein Häkchenfeld."),
-    }
-    -- second result: rare extras, left out of the short specification
-    local extra={
-        'Free surface: use one table with key, quantity formula, unit price formula, total value and toggle columns. Exactly one loot table grouped by item with toggle controls all loot value calculations on this canvas. States include vendor, auction, farm and none (ignore).',
-        'Free surface: optional table "pivot":"map" displays the query measure by row group and a second field as columns. Supply normal columns for switching back. No toggle. Up to 10 distinct column values in encounter order plus overall measure, ellipsis when truncated.',
-    }
-    return table.concat(lines,"\n"),table.concat(extra,"\n")
+-- R4-149: part of the one AI specification; English only (the spec's technical part is English)
+-- R4-149: part of the one AI specification; English only (the spec's technical part is English)
+-- R4-149: part of the one AI specification; English only (the spec's technical part is English)
+function M.describe()
+    return [=[## Free surface ("view":"canvas", component/2)
+One element of freely placed pieces (notepad with checklist, table with switches, numbers, line chart): no top-level query or formula, instead "canvas":{"background":{...},"items":[...]} (max 48 items). x,y,w,h in per mille of the element (0-1000 from top left), colours "#rrggbb".
+Define the background: base colour and border in canvas.background, artwork (paper, clip) as shapes with role "background"; role "shape" = selectable, movable, resizable and reorderable on its own. Shapes start behind content. Every text, value, chart, checklist, table and control gets its own box; shapes only for artwork. A full-size functional piece keeps its own menu.
+- background: {shape: rect/round/none, color, border, borderWidth 0-8, radius 0-48}
+- {type:"shape", role: background/shape, shape: rect/round/circle, x,y,w,h, fill, stroke, width 1-12, radius 0-48}; shape "line": x,y,x2,y2, stroke, width; shape "path": points [[x,y],...] 2-64, closed, stroke, fill, width (paper clip, ring)
+- {type:"text", x,y,w,h, text, size 6-96, color, align LEFT/CENTER/RIGHT}
+- {type:"value", x,y,w,h, formula, unit, size, color, align}
+- {type:"chart", x,y,w,h, query grouped by day/hour/minute/weekday/session, color, width 1-6, bars:true (columns from zero, not with series), axis:false (hides title, value lines, first/last entry, else shown when there is room)}. "series":[{"title":"Kills","color":"#55bbff","formula":{"query":{"source":"kills"}}}] = up to 5 more formulas on the same time groups, each line scaled from its own min to max; newest 64 keys; cumulative:true sums from the left. Character balance: wallet, latest balance, one character. Loot value is not current inventory.
+- {type:"checklist", x,y,w,h, symbols: check/status, rows:[{text,state}] 1-1000, size, color, reset: daily/session}; check = empty/check, status = empty/check/cross/warn (green tick, red cross, yellow !); a click steps on.
+- {type:"sheet", x,y,w,h, columns:[{title,width}] 1-100, rows:[["cell",...]] 1-1000, header, size, color} = fixed texts the player fills in (recorded data: table).
+- {type:"table", x,y,w,h, query (grouped, 50 rows unless limit, max 1000), columns:[{show: key/icon/value/check/toggle/formula, formula, title, width (per mille of the table, all 1000, the rest is shared)}], toggle:{states:["vendor","auction","farm"],labels:["","AH"]}, header}. check = tick box per row. toggle (loot only) = switch per row changing its valuation and value; exactly one loot table grouped by item with toggle controls all loot values of the canvas; states vendor, auction, farm, none (ignore). Item value table: key, quantity formula, unit price formula, total value, toggle. Formula column {"show":"formula","title":"Kills","formula":{"query":{"source":"kills"}}}: the table query gives row keys and order, each formula query inherits its group unless it sets its own matching key field, own where, range, measure; missing keys or zero divisors show a dash. Max 100 columns; more scrolls with the wheel (Shift = sideways), never shrink text for long lists. "pivot":"map" = measure by row group with a second field as columns (up to 10 values in order of appearance plus total, ellipsis if cut; no toggle; give normal columns to switch back).
+- {type:"model", x,y,w,h, model as view "model"} = one 3D figure per surface; who "group" = party side by side.
+- "collapse":true beside "items" = arrow top right folds the element to just the arrow.
+Build ONE element: stopwatch, figure and fold arrow go on the surface with the numbers they drive.]=]
 end
 
 -- Example close to the owner's sketch (a notepad on a clipboard).
@@ -583,9 +596,11 @@ function M.newPiece(kind,lang)
         elseif control=="number" then p.label=en and "Minutes" or "Minuten"; p.value,p.min,p.max,p.step=10,1,1440,5
         elseif control=="text" then p.label=en and "Note" or "Notiz"
         elseif control=="now" then p.label=en and "New round" or "Neue Runde"
+        elseif control=="stopwatch" then p.label=en and "Run" or "Lauf"; p.category=en and "Run" or "Lauf"
         else return nil end
         p.x,p.y,p.w,p.h=300,450,400,90
         return p
+    elseif kind=="model" then p={type="model",model={who="latest"}}
     elseif kind=="value" then p={type="value",formula={query={source="kills"}},size=24,align="CENTER"}
     elseif kind=="chart" then p={type="chart",query={source="kills",group="minute",sort="key",limit=30}}
     elseif kind=="sheet" then p={type="sheet",header=true,columns={{title=en and "What" or "Was"},{title=en and "How many" or "Wie viel",width=300}},rows={{"",""},{"",""},{"",""}}}
@@ -595,8 +610,8 @@ function M.newPiece(kind,lang)
     for k,v in pairs(box) do p[k]=v end
     return p
 end
-M.NEW_KINDS={"text","checklist","value","chart","table","sheet"}
-M.NEW_CONTROLS={"control_switch","control_cycle","control_number","control_text","control_now"}
+M.NEW_KINDS={"text","checklist","value","chart","table","model","sheet"}
+M.NEW_CONTROLS={"control_switch","control_cycle","control_number","control_text","control_now","control_stopwatch"}
 M.NEW_SHAPES={"rect","round","circle","triangle","hexagon","star","line"}
 -- A drawn or ready-made outline (0..1 of the surface, flat list) as a filled piece of its own.
 function M.outlineShape(points,x,y,w,h)

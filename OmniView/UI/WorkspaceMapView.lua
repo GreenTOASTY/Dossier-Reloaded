@@ -166,6 +166,12 @@ local function mapName(id,t)
     return not restricted(name) and ns.WorkspaceSpec.plain(name,90) or t("MAP_ZONE",id)
 end
 
+function M.nameOf(id,t) return mapName(id,t) end
+-- QA-139: a prepared workspace shows the whole map of the zone the player is in, no cut of its own
+function M.hereMap()
+    local id=M.playerMap()
+    return id and {map=id,fit="whole"} or nil
+end
 function M.playerMap()
     local id=C_Map and fromAPI(C_Map.GetBestMapForUnit,"player")
     if type(id)=="number" and id>0 and id<2^31 and id%1==0 then return id end
@@ -402,7 +408,13 @@ function M.create(parent,t,menu,events,formatHeat)
     end
     function root:chooseMap(id)
         self.mapID=id
-        upright(function() self:update(self.maps,self.item,self.w,self.h) end)
+        -- QA-140: the chosen map stays with the element
+        local item=rawget(self,"item")
+        if not events and type(item)=="table" and not M.cutOf(item) then
+            local old=type(item.mapView)=="table" and item.mapView or {}
+            item.mapView={fit=old.fit,map=id}
+        end
+        upright(function() self:update(rawget(self,"allMaps") or self.maps,self.item,self.w,self.h) end)
     end
     -- QA-079/080: all areas with data in one list instead of stepping through them
     local selector
@@ -749,9 +761,22 @@ function M.create(parent,t,menu,events,formatHeat)
 
     function root:update(groups,item,w,h)
         local changedItem=rawget(self,"item")~=item
-        if changedItem then self.mapID=nil end
+        local saved=not events and M.viewOf(item)
+        if saved and type(saved.map)=="number" then self.mapID=saved.map
+        elseif changedItem then self.mapID=nil end
+        self.allMaps=groups
         local cutMap,cutShape
-        if not events then cutMap,cutShape=M.cutOf(item) end
+        if not events and rawget(self,"recut")~=item then cutMap,cutShape=M.cutOf(item) end
+        -- QA-140: a chosen map without data yet is shown empty instead of another one
+        if not cutMap and saved and type(saved.map)=="number" then
+            local found=false
+            for _,group in ipairs(groups) do if group.id==saved.map then found=true end end
+            if not found then
+                local list={{id=saved.map,points={},routes={}}}
+                for _,group in ipairs(groups) do list[#list+1]=group end
+                groups=list
+            end
+        end
         if cutMap then
             local own
             for _,group in ipairs(groups) do if group.id==cutMap then own=group end end
@@ -765,7 +790,7 @@ function M.create(parent,t,menu,events,formatHeat)
         if group.load then group:load() end
         self.index,self.mapID=index,group.id
         local wasFill=fill
-        fill=not events and not cutMap and M.fitOf(item)=="fill"
+        fill=not events and not cutMap and rawget(self,"recut")~=item and M.fitOf(item)=="fill"
         local restore=changedItem or rawget(self,"artID")~=group.id or wasFill~=fill or cut~=cutShape
         if restore then
             zoom,offsetX,offsetY=1,0,0
@@ -893,7 +918,8 @@ function M.create(parent,t,menu,events,formatHeat)
     -- R4-25 (owner 13.12.2026): scissors. Hold the left button and draw the outline; on release the
     -- outline (map coordinates) goes to done(mapID,cut). A right click cancels.
     function root:canCut()
-        return not events and not cut and not M.cutOf(self.item) and type(interactive)=="function" and self:IsShown()
+        return not events and not cut and (rawget(self,"recut")==self.item or not M.cutOf(self.item))
+            and type(interactive)=="function" and self:IsShown()
             and rawget(self,"art")~=nil and type(IsMouseButtonDown)=="function"
     end
     -- area: one click takes the outline of the named area under the mouse instead of a drawn line
@@ -919,16 +945,19 @@ function M.create(parent,t,menu,events,formatHeat)
             cutter:SetScript("OnUpdate",nil)
             cutter:Hide()
             for _,l in ipairs(cutter.lines) do l:Hide() end
-            local ended=rawget(root,"cutEnded"); if ended then ended() end
-            if not ok or #points<F.MIN_POINTS*2 then return end
-            local outline={}
-            for i=1,#points,2 do
-                outline[#outline+1]=math.max(0,math.min(1,(points[i]-offsetX)/(width*zoom)))
-                outline[#outline+1]=math.max(0,math.min(1,(points[i+1]-offsetY)/(height*zoom)))
+            local id=rawget(root,"mapID")
+            local valid
+            if ok and #points>=F.MIN_POINTS*2 then
+                local outline={}
+                for i=1,#points,2 do
+                    outline[#outline+1]=math.max(0,math.min(1,(points[i]-offsetX)/(width*zoom)))
+                    outline[#outline+1]=math.max(0,math.min(1,(points[i+1]-offsetY)/(height*zoom)))
+                end
+                valid=F.valid(F.simplify(outline))
+                if valid and F.area(valid)*width*zoom*height*zoom<400 then valid=nil end
             end
-            local valid=F.valid(F.simplify(outline))
-            -- at least about 20 x 20 pixels on screen
-            if valid and F.area(valid)*width*zoom*height*zoom>=400 then done(rawget(root,"mapID"),valid) end
+            local ended=rawget(root,"cutEnded"); if ended then ended() end
+            if valid then done(id,valid) end
         end
         local function add(x,y)
             local n=#points
@@ -983,6 +1012,12 @@ function M.create(parent,t,menu,events,formatHeat)
             cutter:SetScript("OnUpdate",cutter.look)
         end
         cutter:EnableMouse(true)
+        cutter:EnableMouseWheel(true)
+        cutter:SetScript("OnMouseWheel",function(_,delta)
+            if #points>0 or cutter.tracing then return end
+            local x,y=cursor()
+            if inside(x,y) then applyZoom(math.max(1,math.min(4,zoom*2^(delta/2))),x,y) end
+        end)
         cutter:SetScript("OnMouseDown",function(_,button)
             if button~="LeftButton" then finish(false); return end
             local x,y=cursor()

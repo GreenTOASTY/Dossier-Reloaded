@@ -332,10 +332,32 @@ end)
 -- itself to know what they wore in a run. NotifyInspect is an open client function for add-ons; it is only
 -- called out of combat, one member every few seconds, never while the player has the inspect window open,
 -- and once per member and instance visit. The gear itself is recorded by A.inspect like any inspection.
-local O={GAP=4,RETRY=30,TICK=2}
+-- R4-148 l (owner 17.12.2026, twice "Ihr macht das zu schnell" on a crowded bank roof, one second after a
+-- group change): the server limits inspections for the whole client, other add-ons included. OmniView now
+-- waits CALM seconds after a group change and FOREIGN seconds after an inspection it did not ask for, and
+-- pauses BACKOFF seconds after the server's "too fast" message.
+local O={GAP=6,RETRY=30,TICK=2,CALM=10,FOREIGN=10,BACKOFF=60,THROTTLE_ID=543}
 A.ownInspect=O
-O.done,O.asked,O.last={},{},0
+O.done,O.asked,O.last,O.quietUntil={},{},0,0
 local function now() return read(GetTime) or 0 end
+function O.hold(seconds)
+    local t=now()+seconds
+    if t>O.quietUntil then O.quietUntil=t end
+end
+function O.throttled(id,message)
+    if tonumber(id)==O.THROTTLE_ID then return true end
+    if type(message)~="string" then return false end
+    for _,key in ipairs({"ERR_GENERIC_THROTTLE","ERR_INSPECT_THROTTLED","SPELL_FAILED_CUSTOM_ERROR_THROTTLE"}) do
+        local g=rawget(_G,key)
+        if type(g)=="string" and g~="" and message==g then return true end
+    end
+    return false
+end
+E.on("GROUP_ROSTER_UPDATE",function() O.hold(O.CALM) end)
+O.throttledUntil=0
+E.on("UI_ERROR_MESSAGE",function(id,message)
+    if O.throttled(id,message) then O.hold(O.BACKOFF); O.throttledUntil=now()+O.BACKOFF end
+end)
 local function place()
     local name,kind,_,_,_,_,_,id=read(GetInstanceInfo)
     return tostring(id or name or "world")..":"..tostring(kind or "")
@@ -373,7 +395,7 @@ function O.candidate()
     end
 end
 function O.step()
-    if not (J.active and O.allowed()) or now()-O.last<O.GAP then return end
+    if not (J.active and O.allowed()) or now()-O.last<O.GAP or now()<O.quietUntil then return end
     local unit,guid=O.candidate()
     if not unit then return end
     O.last=now(); O.asked[guid]=now(); O.mine=guid
@@ -383,6 +405,8 @@ function O.ready(guid)
     guid=text(guid)
     if not guid then return end
     O.done[guid]=place()
+    -- someone else (the player or another add-on) inspected: leave the server some room
+    if O.mine~=guid then O.hold(O.FOREIGN) end
     if O.mine==guid then
         O.mine=nil
         -- the gear is read in A.inspect shortly after; release the inspection afterwards unless the
