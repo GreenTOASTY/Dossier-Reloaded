@@ -88,7 +88,6 @@ Karte|Zeigt die Einträge auf der Gebietskarte.|Shows the entries on the zone ma
 Stoppuhr|Misst Zeit, von Hand oder durch Ereignisse gestartet.|Measures time, started by hand or by events.
 7 Tage|Die letzten sieben Tage.|The last seven days.
 30 Tage|Die letzten 30 Tage.|The last 30 days.
-90 Tage|Die letzten 90 Tage.|The last 90 days.
 Heute|Alles seit Mitternacht.|Everything since midnight.
 Gestern|Der ganze gestrige Tag.|All of yesterday.
 Diese Woche|Seit Montag dieser Woche.|Since Monday of this week.
@@ -104,7 +103,6 @@ Letzte Minuten aus*=Last minutes from*|Wie weit zurück gezählt wird, stellt ei
 Letzte Stunden aus*=Last hours from*|Wie weit zurück gezählt wird, stellt ein Bedienelement ein.|A control sets how far back to count.
 Letzte Tage aus*=Last days from*|Wie weit zurück gezählt wird, stellt ein Bedienelement ein.|A control sets how far back to count.
 Zeitraum aus*=Period from*|Den Zeitraum stellt ein Bedienelement ein.|A control sets the period.
-Eigener|Einen eigenen Anfang und ein eigenes Ende wählen.|Choose your own start and end.
 Zeitraum wählen|Legt fest, aus welcher Zeit die Daten stammen.|Sets which time the data comes from.
 Zeitraum anwenden|Übernimmt den gewählten Anfang und das gewählte Ende.|Applies the chosen start and end.
 Wie Workspace|Nimmt die Einstellung, die oben für den ganzen Workspace gilt.|Uses the setting at the top that applies to the whole workspace.
@@ -226,6 +224,12 @@ Detailliert|Zusätzlich die einzelnen Ereignisse der wichtigsten Themen.|Also th
 Vollständig|Alles, was für den Zeitraum aufgezeichnet wurde. Kann sehr lang werden.|Everything recorded for the period. Can get very long.
 Vollständig: alles, auch andere Spieler=Complete: everything, other players too|Zeichnet auch in Städten alles auf. Braucht mehr Platz und kann im Gedränge ruckeln.|Records everything in cities as well. Needs more space and may stutter in crowds.
 Sparsam (empfohlen): flüssiger im Gedränge=Light (recommended): smoother in crowds|In Hauptstädten zeichnet OmniView weniger über fremde Spieler auf. Dein Gold und deine Beute bleiben vollständig.|In capitals OmniView records less about other players. Your money and loot stay complete.
+Experimentiermodus einschalten …=Turn on experiment mode …|Nur für die Entwicklung: fragt auch ungeprüfte Abfragen. Kann das Spiel abstürzen lassen. Braucht den Companion.|Development only: also asks unchecked queries. Can crash the game. Needs the Companion.
+Experimentiermodus ausschalten=Turn off experiment mode|Fragt wieder nur geprüfte Abfragen.|Asks checked queries only again.
+Vorheriger Teil=Previous part|Zeigt den vorigen Teil des Exports noch einmal.|Shows the previous part of the export again.
+Nächster Teil=Next part|Zeigt den nächsten Teil. Erst klicken, wenn der jetzige in der KI angekommen ist.|Shows the next part. Click it only after the current one has reached the AI.
+Vorauswahl wiederherstellen=Restore preset|Verwirft deine eigene Auswahl an Themen und Quellen und nimmt wieder die Vorauswahl der Detailstufe.|Drops your own choice of topics and sources and goes back to the preset of the detail level.
+Zeitraum optimieren=Optimize period|Sucht den längsten Zeitraum, der in eine Chatnachricht passt, und übernimmt ihn.|Finds the longest period that fits into one chat message and selects it.
 Download-Link anzeigen|Zeigt die Adresse, unter der du den Companion bekommst.|Shows the address where you get the Companion.
 Link kopieren=Copy link|Zeigt die Adresse markiert an. Kopiere sie mit Strg+C.|Shows the address selected. Copy it with Ctrl+C.
 +15°|Dreht um 15 Grad nach rechts.|Turns 15 degrees to the right.

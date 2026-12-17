@@ -1145,6 +1145,11 @@ local function recordingBuild(view)
             end}
         end
         entries[#entries+1]={T("REC_QUERIES"),function() S.OpenQueries() end}
+        -- R4-150: experiment mode for development, only with the Companion's crash guard
+        local Q=ns.StateStream
+        if Q then
+            entries[#entries+1]={Q.exp and T("REC_EXP_OFF") or T("REC_EXP_ON"),function() S.ToggleExperiment(view) end}
+        end
         S.BoardPopup(view.city,entries)
     end)
     city:SetPoint("RIGHT",chat,"LEFT",-6,0)
@@ -1282,6 +1287,26 @@ function S.OpenQueries()
     queries:Refresh()
     queries:Show(); if queries.Raise then queries:Raise() end
     return queries
+end
+
+-- R4-150 (owner 18.12.2026): "nur ich" may run into crashes. The experiment mode also asks the queries without
+-- proof; it is off by default, warns, and needs the Companion's crash guard (Journal/StateStream.lua).
+function S.ToggleExperiment(view)
+    local Q=ns.StateStream
+    local function tell(text) if view and view.notice then view.notice:SetText(text) end end
+    if Q.exp then Q.setExperimental(false); tell(T("REC_EXP_OFF_HINT")); return end
+    if not Q.guarded() then tell(T("REC_EXP_NO_GUARD")); return end
+    local function on()
+        if Q.setExperimental(true) then
+            local n=0
+            for _,e in ipairs(ns.ClientGetters or {}) do if e.x then n=n+1 end end
+            tell(T("REC_EXP_ON_HINT",n))
+        else tell(T("REC_EXP_NO_GUARD")) end
+    end
+    if not StaticPopupDialogs or not StaticPopup_Show then return on() end
+    StaticPopupDialogs.OMNIVIEW_EXPERIMENT={text=T("EXP_ASK"),button1=T("EXP_YES"),button2=T("EXP_NO"),
+        timeout=0,whileDead=true,hideOnEscape=true,showAlert=true,OnAccept=on}
+    StaticPopup_Show("OMNIVIEW_EXPERIMENT")
 end
 
 -- R4-121 (owner 14.12.2026): asked once, the first time the player rests in a capital city. Escape or

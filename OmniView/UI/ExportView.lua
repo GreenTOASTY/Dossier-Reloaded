@@ -520,6 +520,10 @@ local function build(view)
         if after and not fitPeriod then after(0.12,start) else start() end
     end
     view.update=refresh
+    -- for the tests and the tour: the controls of the page
+    view.profiles,view.choosePeriod,view.clearPeriod,view.allTopics,view.topics=profiles,choosePeriod,clearPeriod,allTopics,topicButtons
+    view.tree,view.sourceCount,view.resetSources,view.pseudo,view.multipart=tree,sourceCount,resetSources,pseudo,multipart
+    view.period,view.stats,view.message,view.run,view.optimize,view.extended,view.help=period,stats,message,run,optimize,extended,help
 end
 
 S.RegisterPage("export","NAV_EXPORT",build,function(view) view.update() end)

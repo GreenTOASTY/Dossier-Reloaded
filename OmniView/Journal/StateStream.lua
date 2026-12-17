@@ -326,7 +326,16 @@ local function askOne(f,name,unit,reason)
     return askArgs(f,name,reason)
 end
 -- 1, 2, … until EMPTY_STOP answers in a row are empty or repeat the one before; extra arguments follow the index.
-local function askIndex(f,name,reason,...)
+-- R4-150: with a limit (the count the game reported) exactly 1..limit, never past it; false = not asked.
+local function askIndex(f,name,reason,limit,...)
+    if limit==false then return end
+    if limit then
+        for i=1,math.min(limit,S.MAX_COUNT) do
+            local ok,any,key,out,n=answer(f,i,...)
+            if ok then write(name.."["..i.."]",key,out,n,reason,any) end
+        end
+        return
+    end
     local empty,previous=0,nil
     for i=1,S.MAX_INDEX do
         local ok,any,key,out,n=answer(f,i,...)
@@ -380,8 +389,71 @@ local function prove(entry)
     local name=entry and entry[1]
     if name and outcome[name] and not halted[name] then proven[name]=true end
 end
+-- R4-150 (18.12.2026, real crash at a guild member's: the guild bank log asked past its end). Every entry of
+-- ClientGetters carries its proof (tools/client_getters.py). x = no proof yet: asked only in the experiment mode,
+-- which needs the Companion's crash guard (it reads the game's crash report and puts the query on OmniView_Safety,
+-- so the same query never crashes a second time). n = the count that bounds an index. ctx = asked only while
+-- that window is open, the way Blizzard's own window asks.
+S.MAX_COUNT=1000
+S.context={}
+S.exp=false
+function S.guarded()
+    S.crashed()
+    local d=rawget(_G,"OmniViewSafety")
+    return type(d)=="table" and d.guard==true
+end
+function S.experimental()
+    return type(OmniViewDB)=="table" and OmniViewDB.experimental==true and S.guarded() or false
+end
+-- Switches the experiment mode; refuses without the Companion's guard. Returns the new state.
+function S.setExperimental(on)
+    if type(OmniViewDB)~="table" then return false end
+    if on and not S.guarded() then return false end
+    OmniViewDB.experimental=on and true or nil
+    S.exp=S.experimental()
+    return S.exp
+end
+-- Entries of the spell book (for queries by spell book index): end of the last skill line.
+local function spellbookCount()
+    local B=rawget(_G,"C_SpellBook")
+    local lines=B and B.GetNumSpellBookSkillLines and tonumber(read(B.GetNumSpellBookSkillLines))
+    if lines and B.GetSpellBookSkillLineInfo then
+        local total=0
+        for i=1,math.min(lines,64) do
+            local info=read(B.GetSpellBookSkillLineInfo,i)
+            if type(info)=="table" and tonumber(info.itemIndexOffset) and tonumber(info.numSpellBookItems) then
+                total=math.max(total,info.itemIndexOffset+info.numSpellBookItems)
+            end
+        end
+        return total
+    end
+    local tabs=tonumber(read(rawget(_G,"GetNumSpellTabs")))
+    if not tabs then return false end
+    local total=0
+    for i=1,math.min(tabs,16) do
+        local _,_,offset,count=read(rawget(_G,"GetSpellTabInfo"),i)
+        if tonumber(offset) and tonumber(count) then total=math.max(total,offset+count) end
+    end
+    return total
+end
+-- The bound of an index: what the entry's count function reports for the arguments in front of the index.
+-- nil = the entry has no count (its index from 1 is proven harmless), false = the count is not readable now.
+function S.limit(entry,...)
+    local n=entry and entry.n
+    if not n then return nil end
+    if n=="spellbook" then return spellbookCount() end
+    local f=resolve(n)
+    if not f then return false end
+    for i=1,select("#",...) do if secret((select(i,...))) then return false end end
+    local ok,v=pcall(f,...)
+    v=ok and not secret(v) and tonumber(v) or nil
+    if not v then return false end
+    return math.max(0,math.min(math.floor(v),S.MAX_COUNT))
+end
 function S.ask(entry,reason)
     local name,mode=entry[1],entry[2]
+    if entry.x and not S.exp then return end
+    if entry.ctx and not S.context[entry.ctx] then return end
     if stopped(name) or broken[name] or halted[name] or S.crashed()[name] then return end
     -- R4-79 (owner rule 14.12.2026): reset times and timers once per session, event entries only on their event
     if entry.once then
@@ -400,15 +472,16 @@ function S.ask(entry,reason)
     local f=resolve(name)
     if not f then return end
     if mode==2 then
-        if indexed[name] then return askIndex(f,name,reason) end
+        if indexed[name] then return askIndex(f,name,reason,S.limit(entry)) end
         local ok=pcall(f)
         if not ok then
-            if pcall(f,1) then indexed[name]=true; return askIndex(f,name,reason) end
+            -- with a count from 1 to the count; without, only where index 1.. is proven harmless (generator)
+            if entry.n or pcall(f,1) then indexed[name]=true; return askIndex(f,name,reason,S.limit(entry)) end
             broken[name]=true; return
         end
         return askOne(f,name,nil,reason)
     end
-    if mode==3 then return askIndex(f,name,reason) end
+    if mode==3 then return askIndex(f,name,reason,S.limit(entry)) end
     if mode==4 then
         for slot=1,S.ACTION_SLOTS do askArgs(f,name.."["..slot.."]",reason,slot) end
         return
@@ -426,7 +499,7 @@ function S.ask(entry,reason)
     if mode==8 then return S.askItems(f,name,reason,entry[3]) end
     if mode==10 then
         local map=C_Map and C_Map.GetBestMapForUnit and read(C_Map.GetBestMapForUnit,"player")
-        if map then return askIndex(f,name,reason,map) end
+        if map then return askIndex(f,name,reason,S.limit(entry),map) end
         return
     end
     if mode==11 then
@@ -447,16 +520,18 @@ function S.ask(entry,reason)
         for i=1,math.min(#values,64) do askArgs(f,name.."["..values[i].."]",reason,values[i]) end
         return
     end
-    if mode==13 then return S.askMulti(f,name,reason,entry.args) end
+    if mode==13 then return S.askMulti(f,name,reason,entry.args,entry) end
     if mode==6 then
         local bank=Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
-        return askIndex(f,name,reason,bank)
+        return askIndex(f,name,reason,S.limit(entry),bank)
     end
     if mode~=1 then return askOne(f,name,nil,reason) end
     local as=entry[3]
     for _,unit in ipairs(S.UNITS) do
         local key=unit=="player" and name or name.."("..unit..")"
-        if as=="guid" then
+        -- R4-150: another unit only while it exists (Blizzard's frames never ask an absent unit)
+        if unit~="player" and read(UnitExists,unit)~=true then
+        elseif as=="guid" then
             local guid=read(UnitGUID,unit)
             if guid then askArgs(f,key,reason,guid) end
         elseif as=="location" then
@@ -557,11 +632,15 @@ local function values(spec)
     end
     return out
 end
-function S.askMulti(f,name,reason,specs)
+function S.askMulti(f,name,reason,specs,entry)
     if type(specs)~="table" or #specs==0 then return end
     local budget,args,n=S.MULTI_MAX,{},#specs
     local lists={}
-    for i,spec in ipairs(specs) do if spec~="index" then lists[i]=values(spec) end end
+    local bounded
+    for i,spec in ipairs(specs) do
+        if spec~="index" then lists[i]=values(spec)
+        elseif entry and entry.n and not bounded then bounded=i end
+    end
     local function rec(i)
         if budget<=0 then return false end
         if i>n then
@@ -573,7 +652,16 @@ function S.askMulti(f,name,reason,specs)
             return askArgs(f,key,reason,args[1],args[2],args[3])
         end
         local any=false
-        if specs[i]=="index" then
+        if i==bounded then
+            -- R4-150: 1 .. the count for the arguments in front of the index, never past it
+            local limit
+            if i==1 then limit=S.limit(entry) elseif i==2 then limit=S.limit(entry,args[1]) else limit=S.limit(entry,args[1],args[2]) end
+            for k=1,limit and math.min(limit,S.MAX_COUNT) or 0 do
+                args[i]=k
+                if rec(i+1) then any=true end
+                if budget<=0 then break end
+            end
+        elseif specs[i]=="index" then
             local empty=0
             for k=1,S.MAX_INDEX do
                 args[i]=k
@@ -871,12 +959,13 @@ end
 -- when it differs from the last one). "idle" = nothing to ask about yet (no such ID, window or item seen).
 S.OUTCOMES={"error","protected","empty"}
 function S.outcomes()
-    local lists={error={},protected={},empty={},idle={},halted={}}
+    local lists={error={},protected={},empty={},idle={},halted={},experimental={}}
     for _,e in ipairs(ns.ClientGetters or {}) do
         local name=e[1]
         local code=outcome[name]
         if code~=4 and resolve(name) then
-            local list=(halted[name] or S.crashed()[name]) and "halted" or S.OUTCOMES[code or 0] or (broken[name] and "error") or "idle"
+            local list=(halted[name] or S.crashed()[name]) and "halted" or (e.x and not S.exp) and "experimental"
+                or S.OUTCOMES[code or 0] or (broken[name] and "error") or "idle"
             lists[list][#lists[list]+1]=name
         end
     end
@@ -885,7 +974,7 @@ end
 function S.recordOutcomes()
     if not started or not (J.active and next(outcome)) then return end
     local lists,values=S.outcomes(),{}
-    for _,reason in ipairs({"error","protected","empty","idle","halted"}) do
+    for _,reason in ipairs({"error","protected","empty","idle","halted","experimental"}) do
         local part=reason..":"
         for _,name in ipairs(lists[reason]) do
             if #part+#name+1>S.MAX_TEXT-10 then values[#values+1]=part; part=reason..":" end
@@ -905,11 +994,74 @@ E.on("OMNIVIEW_SESSION_STARTED",function()
     kindCount={}
     halted,current,S.fused,S.refusals={},nil,nil,0
     for name in pairs(proven) do proven[name]=nil end
+    S.context={}
+    S.exp=S.experimental()
     last=memory()
     S.censusDue=true
     if not ns.Recording or ns.Recording.enabled("state.raw@1") then S.start() else S.stop() end
 end)
-E.on("PLAYER_LOGOUT",function() S.flush("logout"); pcall(S.recordOutcomes); S.stop(); pcall(S.packMemory) end)
+-- R4-150: in the experiment mode the queries without proof that answered this session are kept as evidence
+-- (OmniViewDB.evidence, one packed text per build). tools/client_evidence.py takes them into the next version.
+-- A session that crashes writes nothing; the Companion's guard names the query from the crash report instead.
+function S.recordEvidence()
+    if not S.exp or type(OmniViewDB)~="table" then return end
+    local build=tostring((select(2,read(GetBuildInfo))))
+    local ev=OmniViewDB.evidence
+    if type(ev)~="table" or ev.v~=1 or ev.build~=build then ev={v=1,build=build,packed=""}; OmniViewDB.evidence=ev end
+    local seen={}
+    for name in (type(ev.packed)=="string" and ev.packed or ""):gmatch("[^\30]+") do seen[name]=true end
+    local list={}
+    for name in pairs(seen) do list[#list+1]=name end
+    for _,e in ipairs(ns.ClientGetters or {}) do
+        local name=e[1]
+        -- without arguments an empty answer proves the call; with arguments it needs a value
+        local need=(e[2]==0 or e[2]==2) and 3 or 4
+        if e.x and not seen[name] and (outcome[name] or 0)>=need and not broken[name] and not halted[name] then
+            seen[name]=true; list[#list+1]=name
+        end
+    end
+    table.sort(list)
+    ev.packed=table.concat(list,"\30")
+end
+E.on("PLAYER_LOGOUT",function() S.flush("logout"); pcall(S.recordOutcomes); pcall(S.recordEvidence); S.stop(); pcall(S.packMemory) end)
+-- R4-150: the guild bank is read only while it is open, its log only after the game reported it, each up to
+-- the count it reports (like Blizzard's guild bank window). On opening, the log of every tab and the money log
+-- are requested once per visit, as the window does when its log tab is clicked.
+S.GUILD_TABS=8
+local function askContext(ctx)
+    if not started then return end
+    for _,entry in ipairs(ns.ClientGetters or {}) do
+        if entry.ctx==ctx then S.safeAsk(entry,"event") end
+    end
+end
+S.askContext=askContext
+local function guildBank(open)
+    S.context.guildbank=open or nil
+    S.context.guildlog=nil
+    if not open then return end
+    local query=rawget(_G,"QueryGuildBankLog")
+    local tabs=tonumber(read(rawget(_G,"GetNumGuildBankTabs"))) or 0
+    if type(query)=="function" then
+        for tab=1,math.min(tabs,S.GUILD_TABS) do pcall(query,tab) end
+        local max=tonumber(rawget(_G,"MAX_GUILDBANK_TABS"))
+        if max and max>=tabs then pcall(query,max+1) end   -- the money log, as Blizzard's window asks it
+    end
+end
+S.guildBank=guildBank
+E.on("GUILDBANKFRAME_OPENED",function() guildBank(true) end)
+E.on("GUILDBANKFRAME_CLOSED",function() guildBank(false) end)
+local function banker(kind)
+    local types=Enum and Enum.PlayerInteractionType
+    return types and types.GuildBanker~=nil and kind==types.GuildBanker
+end
+E.on("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",function(kind) if banker(kind) and not S.context.guildbank then guildBank(true) end end)
+E.on("PLAYER_INTERACTION_MANAGER_FRAME_HIDE",function(kind) if banker(kind) then guildBank(false) end end)
+E.on("GUILDBANKLOG_UPDATE",function()
+    if not S.context.guildbank then return end
+    S.context.guildlog=true
+    askContext("guildlog")
+end)
+E.on("GUILDBANKBAGSLOTS_CHANGED",function() if S.context.guildbank then askContext("guildbank") end end)
 for _,e in ipairs({"PLAYER_LEAVING_WORLD","LOADING_SCREEN_ENABLED"}) do E.on(e,function() S.flush("leaving-world") end) end
 -- 14.12.2026: ADDON_ACTION_FORBIDDEN only names the refused C function ("resume()" inside a coroutine). The
 -- warning keeps what ran just before: the last queries here and the last event registration.

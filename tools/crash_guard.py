@@ -65,8 +65,10 @@ def scan(game, since=0.0):
 
 def lua_text(blocked):
     items = "".join('"%s",' % n for n in sorted(set(blocked)) if re.fullmatch(r"[A-Za-z0-9_.]+", n))
+    # R4-150: guard=true tells the add-on that the Companion watches crash reports; only then may the owner
+    # switch on the experiment mode (queries without proof). The file is written even with an empty list.
     return ("-- Written by the OmniView Companion (R4-106): game queries that crashed the client. Data only.\n"
-            "OmniViewSafety={version=1,blocked={%s}}\n" % items).encode("utf-8")
+            "OmniViewSafety={version=2,guard=true,blocked={%s}}\n" % items).encode("utf-8")
 
 
 def toc_text():
@@ -115,6 +117,8 @@ def check(game, state):
     import game_data
     addons = Path(game) / "Interface" / "AddOns"
     place = game_data.DATA if game_data.shared(addons) else FOLDER
-    if new or (blocked and not (addons / place / DATA).exists()):
+    target = addons / place / DATA
+    current = target.read_bytes()[:400] if target.exists() else b""
+    if new or b"guard=true" not in current:
         write(addons, blocked)
     return new

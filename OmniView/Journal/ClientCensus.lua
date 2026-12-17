@@ -9,5 +9,6 @@ ns.ClientCensus={
     "C_SpecializationInfo.GetTalentInfo",
     "C_TradeSkillUI.GetRecipeItemQualityInfo",
     "C_Traits.GetGroupCurrencyInfo",
+    "C_TransmogOutfitInfo.GetOutfitSituation",
     "C_TransmogOutfitInfo.GetTransmogOutfitSlotFromInventorySlot",
 }

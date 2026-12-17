@@ -1,5 +1,5 @@
 # OmniView Component Specification
-Local addon: 0.2.64. Online reference: https://github.com/GreenTOASTY/OmniView/blob/main/AI_SPEC.md
+Local addon: 0.2.65. Online reference: https://github.com/GreenTOASTY/OmniView/blob/main/AI_SPEC.md
 If you can browse, use the reference for details. If it describes another version, use this prompt and schemas confirmed in the player's in-game library. An inaccessible link or missing recorded data is not evidence that a feature is unsupported.
 I play World of Warcraft and use the add-on OmniView, which displays my game data. Build me a display element for it as JSON. The format is below, my wish at the very end.
 ## Output and validation
@@ -66,7 +66,7 @@ Tracked quest: ["trackedQuest","eq",true] on money/loot follows the focused ques
 id: type fields; … · * = also actor seq session t (int, t = time).
 achievements*: int id points; text name; bool again
 action_slots*: int actionID slot spell; text actionKind trigger
-activity:
+activity: 
 ammo*: int quantity; int(count) moved refill spent; bool inCombat
 auras*: int spell stacks; int(seconds) duration; text harmful state
 bag_items*: int item itemClass itemSubclass quality quantity usedSlots; int(copper) auctionValue marketValue vendorValue; text bagPlace className name priceSource subclassName; bool bound
@@ -79,7 +79,7 @@ combat_group: int actor damage healing map petDamage t; text instanceName player
 combat_intervals*: int map start; int(seconds) seconds
 combat_minutes: int actor deaths done healed kills map t taken; text instanceName zone
 combat_sessions: int actor deaths done healed kills t taken; int(seconds) seconds
-combat_time:
+combat_time: 
 crafts*: int count itemID; int(copper) auctionValue marketValue vendorValue; text item name priceSource
 duels*: text opponent result stage
 farm_values: int actor item map t; int(count) assumedReturnQuantity openSaleQuantity pricedSaleQuantity quantity soldQuantity; number x y; number(copper) historicalMarket observedNet
@@ -105,7 +105,7 @@ pvp_week*: int lastDK lastHK lastHonor lastStanding progress rank thisHK thisHon
 quest_items*: int item itemClass itemSubclass quality quantity quest; int(copper) auctionValue marketValue vendorValue; text className name priceSource questName subclassName; bool bound
 quest_objectives*: int gain have index need quest; text kill questName text; bool done
 quests*: int id level; int(copper) money; int(xp) xp; text name state; bool complete
-span_time:
+span_time: 
 wallet*: int(copper) balance
 xp*: int level map; int(xp) amount max rested; text trigger zone
 xp_kills*: int levelDiff targetLevel; int(xp) amount; text target
@@ -167,7 +167,7 @@ raw:character.collection*: int part total; text kind trigger
 raw:character.equipment*: text trigger
 raw:character.equipset*: int set; text name; bool equipped
 raw:character.itemlevels*: int average equipment equipped
-raw:character.macros*:
+raw:character.macros*: 
 raw:character.spells*: text trigger
 raw:character.stats*: text trigger
 raw:character.talents*: int unspent; text trigger
@@ -193,8 +193,8 @@ raw:combatlog.state*: int anchor epoch ms; text action detail mode; bool active 
 raw:cooldown.start*: int duration id remaining slot; text kind
 raw:coverage.gap*: int lastSeen previous; text reason
 raw:craft.seen*: int anchor count ms; text guid item player; bool self
-raw:diag.api*:
-raw:diag.events*:
+raw:diag.api*: 
+raw:diag.events*: 
 raw:diag.eventshape*: text event
 raw:diag.frame*: int addonKB fps home inKBs luaKB memoryUs ms outKBs samplerCalls samplerMaxUs samplerUs world
 raw:diag.probe*: text what
@@ -231,12 +231,12 @@ raw:guild.self*: int rankIndex; text guild rank realm
 raw:hardcore.death*: text name
 raw:identity.actor*: int region; text faction guid guidStatus name realm
 raw:identity.observed*: int region; text faction guid guidStatus name realm
-raw:ignore.list*:
+raw:ignore.list*: 
 raw:inspect.gear*: text guid name
 raw:inspect.honor*: text guid
 raw:inspect.look*: int class sex; text guid race
 raw:inspect.talents*: int config; text guid
-raw:instance.lockouts*:
+raw:instance.lockouts*: 
 raw:integration.status*: text detail name state
 raw:item.action*: int basis context itemID map multicraft operation quality quantity quest recipe requiredSlots slot spell variant; text guid kind state; bool enchant
 raw:item.ammo*: int quantity slot variant; text state
@@ -264,12 +264,12 @@ raw:loot.roll*: int count itemID quality roll; int(seconds) seconds; text item; 
 raw:loot.rollresult*: int itemID; text item key source winner; bool done
 raw:mail.pending*: bool new
 raw:merchant.offer*: int npc; text merchant
-raw:minimap.tracking*:
+raw:minimap.tracking*: 
 raw:movement.block*: int anchor instance map samples start; text data reason
 raw:movement.edge*: int anchor facing flags instance map ms mx my wx wy z; text state
 raw:movement.flutter*: int anchor count from to
 raw:npc.gossip*: int npc; text name text
-raw:pet.stable*:
+raw:pet.stable*: 
 raw:pet.state*: int happiness level; text family name trigger; bool present
 raw:player.attack*: text state
 raw:player.aura*: int duration instance ms remaining spell stacks; text source state; bool harmful
@@ -906,6 +906,7 @@ raw:st.C_Item.GetCurrentItemLevel*: int index; number currentItemLevel; text rea
 raw:st.C_Item.GetDetailedItemLevelInfo*: int index; number actualItemLevel sparseItemLevel; text reason unit; bool previewLevel
 raw:st.C_Item.GetItemChildInfo*: int index; text reason result unit
 raw:st.C_Item.GetItemClassInfo*: int index; text reason result unit
+raw:st.C_Item.GetItemConversionOutputIcon*: int index; number icon; text reason unit
 raw:st.C_Item.GetItemCount*: int index; number count; text reason unit
 raw:st.C_Item.GetItemCreationContext*: int index; number itemID; text creationContext reason unit
 raw:st.C_Item.GetItemFamily*: int index; number result; text reason unit
@@ -1582,16 +1583,21 @@ raw:st.C_SpecializationInfo.GetAllClassIDs*: int index; text allClassIDs reason 
 raw:st.C_SpecializationInfo.GetAllSelectedPvpTalentIDs*: int index; text reason selectedPvpTalentIDs unit
 raw:st.C_SpecializationInfo.GetClassIDFromSpecID*: int index; number classID; text reason unit
 raw:st.C_SpecializationInfo.GetCombatConfigIDForSpecGroup*: int index; number configID; text reason unit
+raw:st.C_SpecializationInfo.GetInspectSelectedPvpTalent*: int index; number selectedTalentID; text reason unit
 raw:st.C_SpecializationInfo.GetInspectSpecialization*: int index; number specializationID; text reason unit
 raw:st.C_SpecializationInfo.GetNumSpecializationsForClassID*: int index; number specCount; text reason unit
 raw:st.C_SpecializationInfo.GetPvpTalentAlertStatus*: int index; text reason unit; bool hasNewTalent hasUnspentSlot
+raw:st.C_SpecializationInfo.GetPvpTalentInfo*: int index; text reason talentInfo unit
 raw:st.C_SpecializationInfo.GetPvpTalentSlotInfo*: int index; text reason slotInfo unit
 raw:st.C_SpecializationInfo.GetPvpTalentSlotUnlockLevel*: int index; number requiredLevel; text reason unit
+raw:st.C_SpecializationInfo.GetPvpTalentUnlockLevel*: int index; number requiredLevel; text reason unit
+raw:st.C_SpecializationInfo.GetSpecIDs*: int index; text reason specIDs unit
 raw:st.C_SpecializationInfo.GetSpecialization*: int index; number specializationIndex; text reason unit
 raw:st.C_SpecializationInfo.GetSpecializationInfo*: int index; number icon pointsSpent previewPointsSpent primaryStat specId; text background description name reason role unit; bool isUnlocked
 raw:st.C_SpecializationInfo.GetSpecializationMasterySpells*: int index; text reason spellIDs unit
 raw:st.C_SpecializationInfo.HasPlayerEarnedATalentPoint*: int index; text reason unit; bool hasEarned
 raw:st.C_SpecializationInfo.IsInitialized*: int index; text reason unit; bool isSpecializationDataInitialized
+raw:st.C_SpecializationInfo.IsPvpTalentLocked*: int index; text reason unit; bool locked
 raw:st.C_SpecializationInfo.IsSpecSelectionEnabled*: int index; text reason unit; bool enabled
 raw:st.C_Spell.DoesSpellExist*: int index; text reason unit; bool spellExists
 raw:st.C_Spell.GetAuraStatChanges*: int index; number healthChange; text powerTypeChanges reason unit
@@ -1801,6 +1807,7 @@ raw:st.C_TradeSkillUI.GetProfessionNameForSkillLineAbility*: int index; text pro
 raw:st.C_TradeSkillUI.GetProfessionSkillLineID*: int index; number skillLineID; text reason unit
 raw:st.C_TradeSkillUI.GetProfessionSlots*: int index; text reason slots unit
 raw:st.C_TradeSkillUI.GetProfessionSpells*: int index; text knownSpells reason unit
+raw:st.C_TradeSkillUI.GetQualitiesForRecipe*: int index; text qualityIDs reason unit
 raw:st.C_TradeSkillUI.GetRecipeInfo*: int index; text reason recipeInfo unit
 raw:st.C_TradeSkillUI.GetRecipeInfoForSkillLineAbility*: int index; text reason recipeInfo unit
 raw:st.C_TradeSkillUI.GetRecipeOutputItemData*: int index; text outputInfo reason unit
@@ -1811,6 +1818,7 @@ raw:st.C_TradeSkillUI.GetRecipeSchematic*: int index; text reason schematic unit
 raw:st.C_TradeSkillUI.GetRecipesTracked*: int index; text reason recipeIDs unit
 raw:st.C_TradeSkillUI.GetRecraftItems*: int index; text items reason unit
 raw:st.C_TradeSkillUI.GetRemainingRecasts*: int index; number remaining; text reason unit
+raw:st.C_TradeSkillUI.GetSalvagableItemIDs*: int index; text itemIDs reason unit
 raw:st.C_TradeSkillUI.GetShowLearned*: int index; text reason unit; bool flag
 raw:st.C_TradeSkillUI.GetShowUnlearned*: int index; text reason unit; bool flag
 raw:st.C_TradeSkillUI.GetSkillLineForGear*: int index; number skillLineID; text reason unit
@@ -1834,6 +1842,7 @@ raw:st.C_Trainer.GetTrainerType*: int index; number trainerType; text reason uni
 raw:st.C_Traits.CanEditConfig*: int index; text errorMessage reason unit; bool canEdit
 raw:st.C_Traits.ConfigHasStagedChanges*: int index; text reason unit; bool hasChanges
 raw:st.C_Traits.GetConditionInfo*: int index; text condInfo reason unit
+raw:st.C_Traits.GetConfigIDBySystemID*: int index; number configID; text reason unit
 raw:st.C_Traits.GetConfigIDByTreeID*: int index; number configID; text reason unit
 raw:st.C_Traits.GetConfigInfo*: int index; text configInfo reason unit
 raw:st.C_Traits.GetDefinitionInfo*: int index; text definitionInfo reason unit
@@ -1842,6 +1851,7 @@ raw:st.C_Traits.GetGroupDisplayInfoByTreeID*: int index; text displayInfos reaso
 raw:st.C_Traits.GetIncreasedTraitData*: int index; text itemName reason unit
 raw:st.C_Traits.GetLoadoutSerializationVersion*: int index; number serializationVersion; text reason unit
 raw:st.C_Traits.GetMaxAvailableTraitCurrency*: int index; number maxAvailable; text reason unit
+raw:st.C_Traits.GetNodeCost*: int index; text costs reason unit
 raw:st.C_Traits.GetNodeInfo*: int index; text nodeInfo reason unit
 raw:st.C_Traits.GetStagedChanges*: int index; text nodeIDsWithPurchases nodeIDsWithRefunds nodeIDsWithSelectionSwaps reason unit
 raw:st.C_Traits.GetStagedChangesCost*: int index; text costs reason unit
@@ -1858,7 +1868,10 @@ raw:st.C_Traits.HasValidInspectData*: int index; text reason unit; bool hasValid
 raw:st.C_Traits.IsReadyForCommit*: int index; text reason unit; bool isReadyForCommit
 raw:st.C_Transmog.CanHaveSecondaryAppearanceForSlotID*: int index; text reason unit; bool canHaveSecondaryAppearance
 raw:st.C_Transmog.GetItemIDForSource*: int index; number itemID; text reason unit
+raw:st.C_Transmog.GetSlotForInventoryType*: int index; number slot; text reason unit
 raw:st.C_Transmog.IsAtTransmogNPC*: int index; text reason unit; bool isAtNPC
+raw:st.C_TransmogCollection.GetAppearanceCameraID*: int index; number cameraID; text reason unit
+raw:st.C_TransmogCollection.GetAppearanceCameraIDBySource*: int index; number cameraID; text reason unit
 raw:st.C_TransmogCollection.GetAppearanceInfoBySource*: int index; text info reason unit
 raw:st.C_TransmogCollection.GetAppearanceSourceDrops*: int index; text encounterInfo reason unit
 raw:st.C_TransmogCollection.GetAppearanceSourceInfo*: int index; text info reason unit
@@ -1881,6 +1894,9 @@ raw:st.C_TransmogCollection.GetSourceRequiredHoliday*: int index; text holidayNa
 raw:st.C_TransmogCollection.GetValidAppearanceSourcesForClass*: int index; text reason sources unit
 raw:st.C_TransmogCollection.HasAnyAppearance*: int index; text reason unit; bool hasAnyAppearance
 raw:st.C_TransmogCollection.IsAppearanceHiddenVisual*: int index; text reason unit; bool isHiddenVisual
+raw:st.C_TransmogCollection.IsNewAppearance*: int index; text reason unit; bool isNew
+raw:st.C_TransmogCollection.IsSearchDBLoading*: int index; text reason unit; bool isLoading
+raw:st.C_TransmogCollection.IsSearchInProgress*: int index; text reason unit; bool inProgress
 raw:st.C_TransmogCollection.IsSourceTypeFilterChecked*: int index; text reason unit; bool checked
 raw:st.C_TransmogCollection.IsSpellItemEnchantmentHiddenVisual*: int index; text reason unit; bool isHiddenVisual
 raw:st.C_TransmogCollection.IsUsingDefaultFilters*: int index; text reason unit; bool isUsingDefaultFilters
@@ -1892,6 +1908,8 @@ raw:st.C_TransmogOutfitInfo.GetAllSlotLocationInfo*: int index; text appearanceS
 raw:st.C_TransmogOutfitInfo.GetAllTransmogOutfitOptionSheatheCategoryInfo*: int index; text categoryInfo reason unit
 raw:st.C_TransmogOutfitInfo.GetCollectionInfoForSlotAndOption*: int index; text collectionInfo reason unit
 raw:st.C_TransmogOutfitInfo.GetCurrentlyViewedOutfitID*: int index; number outfitID; text reason unit
+raw:st.C_TransmogOutfitInfo.GetEquippedSlotOptionFromTransmogSlot*: int index; number option; text reason unit
+raw:st.C_TransmogOutfitInfo.GetIllusionDefaultIMAIDForCollectionType*: int index; number imaID; text reason unit
 raw:st.C_TransmogOutfitInfo.GetItemModifiedAppearanceEffectiveCategory*: int index; number categoryID; text reason unit
 raw:st.C_TransmogOutfitInfo.GetLinkedSlotInfo*: int index; text linkedSlotInfo reason unit
 raw:st.C_TransmogOutfitInfo.GetMaxNumberOfTotalOutfitsForSource*: int index; number maxOutfitCount; text reason unit
@@ -1908,6 +1926,7 @@ raw:st.C_TransmogOutfitInfo.GetSourceIDsForSlot*: int index; text reason sources
 raw:st.C_TransmogOutfitInfo.GetUISituationCategoriesAndOptions*: int index; text categoryData reason unit
 raw:st.C_TransmogOutfitInfo.GetViewedOutfitSlotInfo*: int index; text reason slotInfo unit
 raw:st.C_TransmogOutfitInfo.HasPendingOutfitSituations*: int index; text reason unit; bool hasPending
+raw:st.C_TransmogOutfitInfo.HasPendingOutfitTransmogs*: int index; text reason unit; bool hasPending
 raw:st.C_TransmogOutfitInfo.InTransmogEvent*: int index; text reason unit; bool inTransmogEvent
 raw:st.C_TransmogOutfitInfo.IsEquippedGearOutfitDisplayed*: int index; text reason unit; bool isDisplayed
 raw:st.C_TransmogOutfitInfo.IsEquippedGearOutfitLocked*: int index; text reason unit; bool isLocked
@@ -1915,11 +1934,16 @@ raw:st.C_TransmogOutfitInfo.IsLockedOutfit*: int index; text reason unit; bool i
 raw:st.C_TransmogOutfitInfo.IsSlotWeaponSlot*: int index; text reason unit; bool isWeaponSlot
 raw:st.C_TransmogOutfitInfo.IsTransmogEnabled*: int index; text reason unit; bool enabled
 raw:st.C_TransmogOutfitInfo.SlotHasSecondary*: int index; text reason unit; bool hasSecondary
+raw:st.C_TransmogSets.GetAllSourceIDs*: int index; text reason sources unit
 raw:st.C_TransmogSets.GetAvailableSets*: int index; text reason sets unit
 raw:st.C_TransmogSets.GetBaseSetID*: int index; number baseTransmogSetID; text reason unit
 raw:st.C_TransmogSets.GetBaseSets*: int index; text reason sets unit
+raw:st.C_TransmogSets.GetCameraIDs*: int index; number detailsCameraID vendorCameraID; text reason unit
+raw:st.C_TransmogSets.GetIsFavorite*: int index; text reason unit; bool isFavorite isGroupFavorite
+raw:st.C_TransmogSets.GetSetInfo*: int index; text reason set unit
 raw:st.C_TransmogSets.GetSetPrimaryAppearances*: int index; text apppearances reason unit
 raw:st.C_TransmogSets.GetSetsFilter*: int index; text reason unit; bool isChecked
+raw:st.C_TransmogSets.GetSourcesForSlot*: int index; text reason sources unit
 raw:st.C_TransmogSets.GetUsableSets*: int index; text reason sets unit
 raw:st.C_TransmogSets.GetVariantSets*: int index; text reason sets unit
 raw:st.C_TransmogSets.HasAvailableSets*: int index; text reason unit; bool hasAvailableSets
@@ -2878,7 +2902,7 @@ raw:state.raw*: int n; text name reason
 raw:statistic.list*: int part
 raw:time.anchor*: int epoch heartbeat interval server; number clock; text format reason
 raw:trainer.offer*: int npc; text name
-raw:transmog.slots*:
+raw:transmog.slots*: 
 raw:travel.taxinodes*: int map
 raw:who.result*: int total
 raw:world.clock*: int hour minute server; text trigger
