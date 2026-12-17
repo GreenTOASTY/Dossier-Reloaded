@@ -1,0 +1,28 @@
+"""Windows build of the OmniView Companion as a folder (no single-file packer: fewer antivirus false alarms).
+
+Needs PyInstaller in a separate build environment:  python -m pip install pyinstaller
+Then:  python -B companion/build.py   ->  dist/OmniViewCompanion/OmniViewCompanion.exe
+The add-on's Catalog.lua is bundled so the Companion works without the repository. Unsigned (decision of the
+owner, 11.12.2026); publish only through the release gate with checksums.
+"""
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main():
+    sep = ";"
+    args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--windowed",
+            "--name", "OmniViewCompanion", "--icon", str(ROOT / "companion/OmniView.ico"),
+            "--add-data", f"{ROOT / 'companion/OmniView.ico'}{sep}.",
+            "--add-data", f"{ROOT / 'companion/Wordmark.png'}{sep}.", "--paths", str(ROOT / "tools"), "--paths", str(ROOT / "companion"),
+            "--add-data", f"{ROOT / 'OmniView/Journal/Catalog.lua'}{sep}OmniView/Journal",
+            "--add-data", f"{ROOT / 'OmniView/Journal/ClientFields.lua'}{sep}OmniView/Journal",
+            "--distpath", str(ROOT / "dist"), "--workpath", str(ROOT / "build"), str(ROOT / "companion/app.py")]
+    return subprocess.call(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,14 @@
+# OmniView Companion · source code
+
+Windows program that goes with the World of Warcraft addon OmniView. It runs outside the game, reads copies of the addon's save files and the game's own combat log, and writes exports, an archive and data files for the addon. It never changes the game's save files and never touches the running game.
+
+Its only network connection is the feedback form, and only when you send a report yourself (`feedback.py`).
+
+- Code: this folder and the modules in [`tools`](../tools). Standard library only.
+- Start: `pythonw companion/app.py` from the top folder (Python 3.13 or newer, Windows)
+- Build: `python -m pip install pyinstaller`, then `python -B companion/build.py`
+- Finished program: [Releases](https://github.com/GreenTOASTY/OmniView/releases)
+
+Unofficial. Not affiliated with, endorsed by or supported by Blizzard Entertainment.
+
+Copyright (c) 2026 GreenTOASTY. GNU General Public License, version 3 (GPL-3.0), see [LICENSE](../LICENSE).

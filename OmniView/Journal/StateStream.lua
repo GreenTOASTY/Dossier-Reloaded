@@ -1,0 +1,960 @@
+local _,ns=...
+-- R4-79 (owner 14.12.2026: "alle Daten aufzeichnen, die das Spiel hergibt"): the state counterpart of
+-- EventStream. Some game state has no event of its own and can only be read by asking the client. Every
+-- read-only, unprotected, unrestricted query of Blizzard's API documentation without required arguments
+-- (or with one unit argument, asked for "player") is listed in Journal/ClientGetters.lua
+-- (tools/client_getters.py). This file asks them in turn, a few per frame, and records state.raw whenever
+-- an answer differs from the last one. Only functions that exist in this client are called, always
+-- protected (pcall); protected functions are never in the list. Nothing is written or triggered.
+local E,J=ns.Economy,ns.ReloadedJournal
+local int,read=E.int,E.read
+local S={}
+ns.StateStream=S
+
+assert(J:RegisterType("state.raw@1","omniview.events",{"name:text","values:texts?","n:int","reason:text"}))
+-- 16.12.2026 (owner: nothing recorded twice without need, nothing lost): answers are collected in blocks that
+-- keep every distinct answer once, however many queries give it. names = queries without their argument,
+-- dict = distinct answers (values joined by \31), data = rows "dt.q.a" separated by ";": dt = seconds since the
+-- previous row (first row: since epoch), q = index into names, a = index into dict (0 = no values), then "f"
+-- for a first answer or "e" for one asked by an event, then the argument as in state.raw, e.g. "0.3.7f[58]".
+assert(J:RegisterType("state.block@1","omniview.events",{"epoch:int","count:int","names:texts","dict:texts","data:text","reason:text"}))
+
+S.PER_FRAME=4        -- queries per frame while a pass runs
+S.PASS_SECONDS=30    -- a new pass starts this long after the previous one began
+S.MAX_TEXT=400       -- one text of the own name lists (census, outcomes)
+S.MAX_ITEMS=60       -- a longer list is written in its own order with its size in front
+S.UNITS={"player","target","pet"}   -- unit queries are asked for these (key "name(unit)" except player)
+S.MAX_INDEX=200     -- R4-79: index queries ask 1, 2, … at most this far
+S.EMPTY_STOP=3      -- … and stop after this many empty answers in a row
+S.ACTION_SLOTS=120  -- action slots asked for action bar queries
+-- 14.12.2026 (real session): tooltip answers carry a new running number (dataInstanceID) on every call, so
+-- every spell book and bag tooltip counted as changed in every pass (7,000 of 16,000 rows in 16 minutes).
+-- The number says nothing about the game and is left out of the stored answer.
+S.NOISE={dataInstanceID=true}
+S.FRAME_MS=1         -- 14.12.2026: at most this much time per frame, so a pass never causes a stutter
+
+local function resolve(name)
+    local space,fn=name:match("^([%w_]+)%.([%w_]+)$")
+    local f
+    if space then
+        local t=rawget(_G,space)
+        if type(t)=="table" then f=rawget(t,fn) end
+    else
+        f=rawget(_G,name)
+    end
+    return type(f)=="function" and f or nil
+end
+S.resolve=resolve
+
+-- Interface objects (nameplates, UIParent) are no game state: only their kind is written.
+local function isObject(v)
+    local ok,get=pcall(function() return v.GetObjectType end)
+    return ok and type(get)=="function"
+end
+local function scalar(v)
+    if E.restricted and E.restricted(v) then return "<secret>" end
+    local t=type(v)
+    if t=="nil" then return "<nil>" end
+    if t=="string" then return v end
+    if t=="number" or t=="boolean" then return tostring(v) end
+    return "<"..t..">"
+end
+-- Tables are written flat and sorted ("key=value", nested as "key.{sub=value}"), so equal content always gives
+-- equal text. R4-79 (owner 16.12.2026, plan block 1): nothing is shortened any more. All levels and entries are
+-- kept (before: 400 characters, 60 entries, two levels, so every tooltip line was lost); spread() below splits
+-- what is too long for one stored text. Left out are only methods of mixin tables and running numbers (NOISE).
+-- Lists without names keep their order, with their size in front when long.
+S.MAX_DEPTH=12       -- guard against tables that contain themselves ("<table>")
+local function colour(v)
+    -- a colour object as #rrggbb (alpha behind it unless opaque): tooltips carry two per line
+    local r,g,b,a,n=rawget(v,"r"),rawget(v,"g"),rawget(v,"b"),rawget(v,"a"),0
+    if type(r)~="number" or type(g)~="number" or type(b)~="number" then return end
+    for _,c in ipairs({r,g,b}) do if c<0 or c>1 then return end end
+    for k,x in pairs(v) do if type(x)~="function" and k~="r" and k~="g" and k~="b" and k~="a" then return end end
+    local function hex(c) return string.format("%02x",math.floor(c*255+0.5)) end
+    return "#"..hex(r)..hex(g)..hex(b)..(type(a)=="number" and a>=0 and a<1 and hex(a) or "")
+end
+local function hidden(v) return E.restricted and E.restricted(v) or false end
+local flat,pause
+function flat(v,depth)
+    if pause then pause() end
+    if hidden(v) or type(v)~="table" then return scalar(v) end
+    if isObject(v) then return "<object>" end
+    depth=depth or 1
+    if depth>S.MAX_DEPTH then return "<table>" end
+    local keys,hiddenValue={},false
+    for k,x in pairs(v) do
+        local secretValue=hidden(x)
+        hiddenValue=hiddenValue or secretValue
+        if not S.NOISE[k] and (secretValue or type(x)~="function") then keys[#keys+1]=k end
+    end
+    if not hiddenValue then
+        local c=colour(v)
+        if c then return c end
+    end
+    local out,count={},#keys
+    if count>S.MAX_ITEMS and #v==count then
+        out[1]="n="..count
+        for i=1,count do out[i+1]=flat(v[i],depth+1) end
+        return "{"..table.concat(out,",").."}"
+    end
+    table.sort(keys,function(a,b) return tostring(a)<tostring(b) end)
+    for i,k in ipairs(keys) do
+        local text=flat(v[k],depth+1)
+        out[i]=tostring(k)..(text:sub(1,1)=="{" and type(v[k])=="table" and "." or "=")..text
+    end
+    return "{"..table.concat(out,",").."}"
+end
+-- Lists that belong to the interface files and are the same for every player (fonts, icons, templates): their
+-- size and a fingerprint say everything the game state holds; the thousands of names are no recording.
+S.ASSETS={GetFonts=true,["C_XMLUtil.GetTemplates"]=true,["C_Texture.GetAtlasElements"]=true,GetMacroIcons=true,
+    GetMacroItemIcons=true,["C_UIColor.GetColors"]=true,["C_System.GetFrameStack"]=true,ConsoleGetAllCommands=true}
+-- One stored text holds at most 8192 bytes. Longer values go on in further entries "\30<value>\30<rest>" behind
+-- the normal ones; join() puts them together again (also tools/journal_source_views.py).
+S.MAX_PART=8000
+function S.spread(values)
+    local long
+    for i=1,#values do if #values[i]>S.MAX_PART then long=true; break end end
+    if not long then return values end
+    local out={}
+    for i=1,#values do out[i]=values[i] end
+    for i=1,#values do
+        local text,first=values[i],true
+        while #text>S.MAX_PART do
+            local cut=S.MAX_PART
+            while cut>1 and (text:byte(cut+1) or 0)>=128 and text:byte(cut+1)<192 do cut=cut-1 end  -- whole characters
+            local part=text:sub(1,cut)
+            text=text:sub(cut+1)
+            if first then out[i]=part; first=false else out[#out+1]="\30"..i.."\30"..part end
+        end
+        if not first then out[#out+1]="\30"..i.."\30"..text end
+    end
+    return out
+end
+function S.join(values)
+    local last=values and values[#values]
+    if type(last)~="string" or last:sub(1,1)~="\30" then return values end
+    local out={}
+    for _,text in ipairs(values) do
+        local i,rest=text:match("^\30(%d+)\30(.*)$")
+        if i then i=tonumber(i); out[i]=(out[i] or "")..rest else out[#out+1]=text end
+    end
+    return out
+end
+S.flat=flat
+
+-- 14.12.2026 (real session: 79,673 state rows, 9 MB in 44 minutes): the last answer of every query is kept
+-- per character as a short fingerprint across sessions, so an unchanged answer is never written again; an
+-- empty-like answer of a numbered query (nothing, false, 0, "", "none", {}) or the same answer as the number
+-- before counts as empty and is not written either.
+local last={}        -- name -> fingerprint of the last recorded answer (per character, kept in OmniViewDBChar)
+-- IDs met by the recording per kind (mode 7 and the id: sources of mode 13); declared before both use them
+local seenId,idQueue,idCount={},{},0
+-- R4-79 (owner 16.12.2026: proof that everything is recorded): how each query ended this session, so a silent
+-- one can be told from one that was never asked. 4 = a value, 3 = asked but empty, 2 = protected, 1 = error.
+local outcome={}
+local current        -- the list entry being asked (R4-107 brake)
+local function ended(code)
+    if current and (outcome[current] or 0)<code then outcome[current]=code end
+end
+function S.answered(name) return (outcome[name] or 0)>=3 end
+local broken={}      -- old API that failed without arguments: skipped for the rest of the session
+-- 14.12.2026: kept as ONE packed text in the character file ("name\31fingerprint\30…"), unpacked at session
+-- start and packed again at logout. As a table every name and fingerprint was a constant of its own, and the
+-- game loads at most 262,143 of them per file (thousands of seen IDs would have come close).
+S.MEMORY_MAX=150000  -- entries kept; beyond this ID answers are not remembered (asked again next session)
+local memoryTable
+local function memory()
+    if type(OmniViewDBChar)~="table" then memoryTable=nil; return {} end
+    if memoryTable and S.packMemory then S.packMemory() end  -- a new session within the same login
+    local build=tostring((select(2,read(GetBuildInfo))))
+    local m=OmniViewDBChar.stateMemory
+    local keys={}
+    if type(m)=="table" and m.v==2 and m.build==build and type(m.packed)=="string" then
+        for name,key in m.packed:gmatch("([^\31\30]+)\31([^\31\30]+)") do keys[name]=key end
+    end
+    OmniViewDBChar.stateMemory={v=2,build=build,packed=type(m)=="table" and m.v==2 and m.build==build and m.packed or ""}
+    memoryTable=keys
+    return keys
+end
+S.memory=memory
+function S.packMemory()
+    local m=type(OmniViewDBChar)=="table" and OmniViewDBChar.stateMemory
+    if type(m)~="table" or type(memoryTable)~="table" then return end
+    local parts,n,ids={},0,{}
+    for name,key in pairs(memoryTable) do
+        if type(name)=="string" and type(key)=="string" then
+            if name:find("{",1,true) then ids[#ids+1]=name
+            else n=n+1; parts[n]=name.."\31"..key end
+        end
+    end
+    for _,name in ipairs(ids) do
+        if n>=S.MEMORY_MAX then break end
+        n=n+1; parts[n]=name.."\31"..memoryTable[name]
+    end
+    m.packed=table.concat(parts,"\30")
+    m.keys=nil
+end
+local function fingerprint(text)
+    local h=5381
+    for i=1,#text,64 do
+        local bytes={text:byte(i,math.min(i+63,#text))}
+        for j=1,#bytes do h=(h*33+bytes[j])%4294967296 end
+    end
+    return #text..":"..h
+end
+S.fingerprint=fingerprint
+-- 14.12.2026 (real session, 18,092 Lua errors): a protected value (secret) must not even be compared; it
+-- counts as empty and is never recorded (no way around the protection).
+local function emptyLike(v)
+    if E.restricted and E.restricted(v) then return true end
+    if v==nil or v==false or v==0 or v=="" or v=="none" then return true end
+    if type(v)=="table" and not (E.restricted and E.restricted(v)) then return next(v)==nil end
+    return false
+end
+local function pack(ok,...)
+    return ok,select("#",...),{...}
+end
+-- Answer of f for the given arguments: ok, non-empty?, fingerprint, values as text, count.
+-- 14.12.2026 (real session, stutter when turning): one entry can ask hundreds of times (spell book, bags,
+-- action slots). Inside a pass every entry runs as a coroutine and pauses here once the frame's time is used,
+-- so no single entry takes more than about FRAME_MS per frame.
+local passCo,deadline,clockFn
+function pause()
+    if passCo and deadline and coroutine.running()==passCo and clockFn()>=deadline then
+        coroutine.yield()
+    end
+end
+local function answer(f,...)
+    pause()
+    S.inCall=true
+    local ok,n,values=pack(pcall(f,...))
+    S.inCall=false
+    if not ok then ended(1); return false end
+    if E.restricted then
+        for i=1,n do if E.restricted(values[i]) then ended(2); return false end end
+    end
+    local any=false
+    for i=1,n do if not emptyLike(values[i]) then any=true; break end end
+    ended(any and 4 or 3)
+    local out={}
+    for i=1,n do out[i]=flat(values[i]) end
+    local key=fingerprint(table.concat(out,"\31"))
+    if current and S.ASSETS[current] then
+        for i=1,n do if #out[i]>200 then out[i]="{bytes="..#out[i]..",fingerprint="..fingerprint(out[i]).."}" end end
+    end
+    return true,any,key,S.spread(out),n
+end
+S.BLOCK_ROWS=1000    -- rows per state.block
+S.BLOCK_SECONDS=300  -- a state.block is closed after this time
+S.BLOCK_BYTES=60000  -- … or with this much distinct text
+local block
+function S.flush(reason)
+    local b=block
+    block=nil
+    if not b or not J.active then return end
+    return J:Emit("state.block@1",{epoch=b.epoch,count=b.count,names=b.names,dict=b.dict,data=table.concat(b.rows,";"),reason=reason or "flush"},b.epoch)
+end
+local FLAGS={first="f",change="",event="e"}
+local function indexOf(b,list,map,text)
+    local i=map[text]
+    if not i then i=#list+1; list[i]=text; map[text]=i; b.bytes=b.bytes+#text end
+    return i
+end
+-- A component shows this query: it is written at once from now on.
+S.live={}
+function S.show(base)
+    if S.live[base] then return end
+    S.live[base]=true
+    S.flush("shown")
+end
+-- false: the answer has to be written as a row of its own (state.raw)
+local function collect(name,out,n,reason)
+    local flag=FLAGS[reason]
+    local base,arg=name:match("^([^%[{(]+)([%[{(][%w,%-]*[%]})])$")
+    if not base then base,arg=name,"" end
+    if not flag or n~=#out or S.live[base] or (arg=="" and name:find("[%[{(]")) then return false end
+    local text=#out>0 and table.concat(out,"\31") or ""
+    if #text>S.MAX_PART then return false end
+    local now=int(read(time)) or 0
+    local b=block
+    if b and (b.count>=S.BLOCK_ROWS or b.bytes>=S.BLOCK_BYTES or now-b.epoch>=S.BLOCK_SECONDS or now<b.last) then
+        S.flush((b.count>=S.BLOCK_ROWS or b.bytes>=S.BLOCK_BYTES) and "size" or "time"); b=nil
+    end
+    if not b then
+        b={epoch=now,last=now,count=0,bytes=0,names={},dict={},nameIndex={},dictIndex={},rows={}}
+        block=b
+    end
+    local q=indexOf(b,b.names,b.nameIndex,base)
+    local a=#out>0 and indexOf(b,b.dict,b.dictIndex,text) or 0
+    b.count=b.count+1
+    b.rows[b.count]=(now-b.last).."."..q.."."..a..flag..arg
+    b.last=now
+    S.observe("state.raw@1",{name=name,values=out})
+    return true
+end
+local function write(name,key,out,n,reason,any)
+    if last[name]==key then return end
+    -- a numbered or ID query that was never answered stays unrecorded (empty action slots, bag slots, …)
+    if last[name]==nil and not any and (name:find("[",1,true) or name:find("{",1,true)) then return end
+    local first=last[name]==nil
+    last[name]=key
+    if not (J.active and J.inWorld) or J.loggingOut then return end
+    reason=first and reason~="census" and "first" or (reason or "change")
+    if (not ns.Recording or ns.Recording.enabled("state.block@1")) and collect(name,out,n,reason) then return end
+    J:Emit("state.raw@1",{name=name,values=#out>0 and out or nil,n=n,reason=reason},
+        int(read(time)))
+end
+-- Asks f with the given arguments; records a changed answer under name. Returns true for a non-empty answer.
+local halted={}        -- entries the client refused this session
+-- A protected value (secret) is never handed to a query: the client refuses such calls from add-ons.
+local function secret(v)
+    return (type(issecretvalue)=="function" and issecretvalue(v))
+        or (type(canaccessvalue)=="function" and not canaccessvalue(v)) or false
+end
+S.secret=secret
+local function askArgs(f,name,reason,...)
+    if current and halted[current] then return false end
+    for i=1,select("#",...) do if secret((select(i,...))) then return false end end
+    local ok,any,key,out,n=answer(f,...)
+    if not ok then return false end
+    write(name,key,out,n,reason,any)
+    return any
+end
+local function askOne(f,name,unit,reason)
+    if unit then return askArgs(f,name,reason,unit) end
+    return askArgs(f,name,reason)
+end
+-- 1, 2, … until EMPTY_STOP answers in a row are empty or repeat the one before; extra arguments follow the index.
+local function askIndex(f,name,reason,...)
+    local empty,previous=0,nil
+    for i=1,S.MAX_INDEX do
+        local ok,any,key,out,n=answer(f,i,...)
+        if ok and any and key~=previous then
+            empty=0
+            write(name.."["..i.."]",key,out,n,reason,any)
+        else
+            empty=empty+1
+            if ok then write(name.."["..i.."]",key,out,n,reason,false) end
+        end
+        previous=ok and key or nil
+        if empty>=S.EMPTY_STOP then return end
+    end
+end
+local indexed={}     -- old API that answered only with an index: asked as an index query
+-- R4-106: queries that crashed the game (found by the Companion in the game's crash report, add-on
+-- OmniView_Safety). Never asked, in every session.
+local crashed
+function S.crashed()
+    if crashed then return crashed end
+    crashed={}
+    -- R4-107: queries the client refused (ADDON_ACTION_FORBIDDEN) stay off for this character and build
+    local own=type(OmniViewDBChar)=="table" and OmniViewDBChar.stateRefused
+    local build=tostring((select(2,read(GetBuildInfo))))
+    if type(own)=="table" and own.build==build and type(own.names)=="table" then
+        for _,name in ipairs(own.names) do if type(name)=="string" then crashed[name]=true end end
+    end
+    if type(_G.OmniViewSafety)~="table" then
+        local load=(C_AddOns and C_AddOns.LoadAddOn) or rawget(_G,"LoadAddOn")
+        -- the list lies in the data add-on; older Companion versions wrote an add-on of its own
+        if type(load)=="function" then
+            pcall(load,"OmniView_History")
+            if type(_G.OmniViewSafety)~="table" then pcall(load,"OmniView_Safety") end
+        end
+    end
+    local d=_G.OmniViewSafety
+    if type(d)=="table" and type(d.blocked)=="table" then
+        for _,name in ipairs(d.blocked) do if type(name)=="string" then crashed[name]=true end end
+    end
+    return crashed
+end
+-- The last queries asked, for the diagnosis when the client refuses one of OmniView's calls.
+local recent,recentAt={},0
+local onceDone,everyAt={},{}
+S.clock=function() return (rawget(_G,"GetTime") or os.time)() end
+-- After S.FUSE refusals only queries go on that were already asked in this session without one (R4-145: an update
+-- may lock some functions; the others keep recording, and the next session gets past the refused ones).
+local proven={}
+local function stopped(name) return S.fused and not proven[name] end
+local function prove(entry)
+    local name=entry and entry[1]
+    if name and outcome[name] and not halted[name] then proven[name]=true end
+end
+function S.ask(entry,reason)
+    local name,mode=entry[1],entry[2]
+    if stopped(name) or broken[name] or halted[name] or S.crashed()[name] then return end
+    -- R4-79 (owner rule 14.12.2026): reset times and timers once per session, event entries only on their event
+    if entry.once then
+        if onceDone[name] then return end
+        onceDone[name]=true
+    end
+    if entry.on and reason~="event" then return end
+    if entry.every then
+        local t=S.clock()
+        if everyAt[name] and t-everyAt[name]<entry.every then return end
+        everyAt[name]=t
+    end
+    current=name
+    recentAt=recentAt%8+1
+    recent[recentAt]=name
+    local f=resolve(name)
+    if not f then return end
+    if mode==2 then
+        if indexed[name] then return askIndex(f,name,reason) end
+        local ok=pcall(f)
+        if not ok then
+            if pcall(f,1) then indexed[name]=true; return askIndex(f,name,reason) end
+            broken[name]=true; return
+        end
+        return askOne(f,name,nil,reason)
+    end
+    if mode==3 then return askIndex(f,name,reason) end
+    if mode==4 then
+        for slot=1,S.ACTION_SLOTS do askArgs(f,name.."["..slot.."]",reason,slot) end
+        return
+    end
+    if mode==5 then
+        local slots=C_Container and C_Container.GetContainerNumSlots or rawget(_G,"GetContainerNumSlots")
+        local bags=tonumber(rawget(_G,"NUM_BAG_SLOTS")) or 4
+        for bag=0,math.min(bags,8) do
+            local n=tonumber(read(slots,bag)) or 0
+            for slot=1,math.min(n,64) do askArgs(f,name.."["..bag..","..slot.."]",reason,bag,slot) end
+        end
+        return
+    end
+    if mode==7 then return end
+    if mode==8 then return S.askItems(f,name,reason,entry[3]) end
+    if mode==10 then
+        local map=C_Map and C_Map.GetBestMapForUnit and read(C_Map.GetBestMapForUnit,"player")
+        if map then return askIndex(f,name,reason,map) end
+        return
+    end
+    if mode==11 then
+        for slot=1,19 do askArgs(f,name.."["..slot.."]",reason,slot) end
+        return
+    end
+    if mode==12 then
+        local level=read(UnitLevel,"player")
+        if level then askArgs(f,name,reason,level) end
+        return
+    end
+    if mode==9 then
+        local enum=Enum and entry[3] and rawget(Enum,entry[3])
+        if type(enum)~="table" then return end
+        local values={}
+        for _,v in pairs(enum) do if type(v)=="number" then values[#values+1]=v end end
+        table.sort(values)
+        for i=1,math.min(#values,64) do askArgs(f,name.."["..values[i].."]",reason,values[i]) end
+        return
+    end
+    if mode==13 then return S.askMulti(f,name,reason,entry.args) end
+    if mode==6 then
+        local bank=Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
+        return askIndex(f,name,reason,bank)
+    end
+    if mode~=1 then return askOne(f,name,nil,reason) end
+    local as=entry[3]
+    for _,unit in ipairs(S.UNITS) do
+        local key=unit=="player" and name or name.."("..unit..")"
+        if as=="guid" then
+            local guid=read(UnitGUID,unit)
+            if guid then askArgs(f,key,reason,guid) end
+        elseif as=="location" then
+            local L=rawget(_G,"PlayerLocation")
+            local loc=type(L)=="table" and type(L.CreateFromUnit)=="function" and read(L.CreateFromUnit,L,unit)
+            if loc and read(UnitExists,unit) then askArgs(f,key,reason,loc) end
+        else
+            askOne(f,key,unit,reason)
+        end
+    end
+end
+-- Mode 13 (14.12.2026): several arguments, every combination of their sources: the units player/target/pet,
+-- an index 1, 2, … (until two answers in a row are empty), false/true, the bags 0..4, every seen ID of a kind
+-- and every value of an enumeration. At most MULTI_MAX combinations per entry and pass.
+S.MULTI_MAX=3000
+local SLOT_NAMES={"HeadSlot","NeckSlot","ShoulderSlot","BackSlot","ChestSlot","ShirtSlot","TabardSlot","WristSlot",
+    "HandsSlot","WaistSlot","LegsSlot","FeetSlot","Finger0Slot","Finger1Slot","Trinket0Slot","Trinket1Slot",
+    "MainHandSlot","SecondaryHandSlot","RangedSlot","AmmoSlot","Bag0Slot","Bag1Slot","Bag2Slot","Bag3Slot"}
+local ADDON_FIELDS={"Title","Version","Author","Notes","X-Website","X-Category","Category","X-License","X-Curse-Project-ID"}
+-- settings that name the account, the server connection or the launcher stay out (private)
+S.PRIVATE_CVAR="[Aa]ccount|[Pp]assword|[Ll]ogin|[Pp]ortal|[Rr]ealm|[Bb][Nn]et|[Bb]attle[Nn]et|[Ee]mail|[Tt]oken|"..
+    "[Ll]astCharacter|[Ll]auncher|[Tt]elemetry|[Cc]lient[Ii][Dd]|[Uu]uid|[Ss]erver|[Aa]gent"
+local function privateCvar(name)
+    for p in S.PRIVATE_CVAR:gmatch("[^|]+") do if name:find(p) then return true end end
+    return false
+end
+local function cvars()
+    local out={}
+    -- the client documents it without namespace (ConsoleGetAllCommands); 0.2.44 asked C_Console and got nothing
+    local C=rawget(_G,"C_Console")
+    local get=rawget(_G,"ConsoleGetAllCommands") or (C and C.GetAllCommands)
+    local ok,all=false,nil
+    if get then ok,all=pcall(get) end
+    if not ok then all=nil end
+    local cvarType=Enum and Enum.ConsoleCommandType and Enum.ConsoleCommandType.Cvar or 0
+    for _,c in ipairs(type(all)=="table" and all or {}) do
+        if type(c)=="table" and c.commandType==cvarType and type(c.command)=="string" and not privateCvar(c.command) then
+            out[#out+1]=c.command
+        end
+    end
+    table.sort(out)
+    return out
+end
+S.cvars=cvars
+local function addons()
+    local out={}
+    local A=rawget(_G,"C_AddOns")
+    local n=A and A.GetNumAddOns and tonumber(read(A.GetNumAddOns)) or 0
+    for i=1,math.min(n,500) do
+        local name=read(A.GetAddOnInfo,i)
+        if type(name)=="string" then out[#out+1]=name end
+    end
+    return out
+end
+local function values(spec)
+    if spec=="unit" then return S.UNITS end
+    if spec=="month" then return {0} end
+    if spec=="day" then local d={} for i=1,31 do d[i]=i end return d end
+    if spec=="level" then return {read(UnitLevel,"player")} end
+    if spec=="honorLevel" then return {read(rawget(_G,"UnitHonorLevel"),"player")} end
+    if spec=="teamSize" then return {2,3,5} end
+    if spec=="questType" then return {"required","reward","choice"} end
+    if spec=="slotName" then return SLOT_NAMES end
+    -- fixed places: an index ("index") would stop at the first empty ones
+    local places=spec=="slot" and 23 or spec=="bagSlot" and 40 or spec=="guildSlot" and 98
+        or spec=="guildTab" and math.min(tonumber(read(rawget(_G,"GetNumGuildBankTabs"))) or 0,8)
+        or spec=="merchantItem" and math.min(tonumber(read(rawget(_G,"GetMerchantNumItems"))) or 0,200)
+    if places then local d={} for i=1,places do d[i]=i end return d end
+    if spec=="expansion" then
+        local n=tonumber(read(rawget(_G,"GetNumExpansions"))) or 11
+        local out={} for i=0,math.min(n,20)-1 do out[#out+1]=i end return out
+    end
+    if spec=="top" then return {10} end
+    if spec=="chatType" then
+        local out={}
+        for k in pairs(type(rawget(_G,"ChatTypeInfo"))=="table" and ChatTypeInfo or {}) do out[#out+1]=k end
+        table.sort(out)
+        return out
+    end
+    if spec=="cvar" then return cvars() end
+    if spec=="addon" then return addons() end
+    if spec=="addonField" then return ADDON_FIELDS end
+    if spec=="bool" then return {false,true} end
+    if spec=="bag" then return {0,1,2,3,4} end
+    local kind=spec:match("^id:(.+)$")
+    if kind then
+        local out={}
+        for id in pairs(seenId[kind] or {}) do out[#out+1]=id end
+        table.sort(out)
+        return out
+    end
+    local enum=spec:match("^enum:(.+)$")
+    enum=enum and Enum and rawget(Enum,enum)
+    local out={}
+    if type(enum)=="table" then
+        for _,v in pairs(enum) do if type(v)=="number" then out[#out+1]=v end end
+        table.sort(out)
+    end
+    return out
+end
+function S.askMulti(f,name,reason,specs)
+    if type(specs)~="table" or #specs==0 then return end
+    local budget,args,n=S.MULTI_MAX,{},#specs
+    local lists={}
+    for i,spec in ipairs(specs) do if spec~="index" then lists[i]=values(spec) end end
+    local function rec(i)
+        if budget<=0 then return false end
+        if i>n then
+            budget=budget-1
+            local parts={}
+            for j=1,n do parts[j]=tostring(args[j]) end
+            local key=name.."["..table.concat(parts,",").."]"
+            if n==2 then return askArgs(f,key,reason,args[1],args[2]) end
+            return askArgs(f,key,reason,args[1],args[2],args[3])
+        end
+        local any=false
+        if specs[i]=="index" then
+            local empty=0
+            for k=1,S.MAX_INDEX do
+                args[i]=k
+                if rec(i+1) then any=true; empty=0 else empty=empty+1; if empty>=2 then break end end
+                if budget<=0 then break end
+            end
+        else
+            for _,v in ipairs(lists[i]) do
+                args[i]=v
+                if rec(i+1) then any=true end
+                if budget<=0 then break end
+            end
+        end
+        return any
+    end
+    rec(1)
+end
+-- Mode 8 (14.12.2026): every carried item "name[bag,slot]" and every equipped one "name[slot]", as item
+-- location (or its GUID with "guid"). Empty places are not asked.
+function S.askItems(f,name,reason,as)
+    local L=rawget(_G,"ItemLocation")
+    if type(L)~="table" then return end
+    local exists=C_Item and C_Item.DoesItemExist
+    local function one(key,loc)
+        if not loc or (exists and not read(exists,loc)) then return end
+        if as=="guid" then
+            loc=C_Item and C_Item.GetItemGUID and read(C_Item.GetItemGUID,loc)
+            if not loc then return end
+        end
+        askArgs(f,key,reason,loc)
+    end
+    if type(L.CreateFromEquipmentSlot)=="function" then
+        for slot=1,19 do one(name.."["..slot.."]",read(L.CreateFromEquipmentSlot,L,slot)) end
+    end
+    if type(L.CreateFromBagAndSlot)=="function" then
+        local slots=C_Container and C_Container.GetContainerNumSlots or rawget(_G,"GetContainerNumSlots")
+        local bags=tonumber(rawget(_G,"NUM_BAG_SLOTS")) or 4
+        for bag=0,math.min(bags,8) do
+            local n=tonumber(read(slots,bag)) or 0
+            for slot=1,math.min(n,64) do one(name.."["..bag..","..slot.."]",read(L.CreateFromBagAndSlot,L,bag,slot)) end
+        end
+    end
+end
+
+-- R4-79 (owner 14.12.2026): queries about one thing by its ID (mode 7) are asked once per session for every
+-- ID the recording meets: a field spell/item/quest/… of any journal row, or a value of an event or a state
+-- answer whose documented name says it is such an ID.
+local cursor,started,passStart=nil,false,nil
+S.BUSY_US,S.MAX_YIELD=1500,30
+S.ID_MAX=5000        -- IDs per session (a runaway guard, not a sampling limit)
+S.ID_KIND_MAX=1500   -- … of one kind, so a long list (all appearance sets) leaves room for the others
+local kindCount={}
+S.ID_FIELDS={spell="spell",spellID="spell",spellId="spell",item="item",itemID="item",itemId="item",
+    quest="quest",questID="quest",questId="quest",achievement="achievement",achievementID="achievement",
+    currency="currency",currencyID="currency",currencyType="currency",map="map",uiMapID="map",mapID="map",
+    faction="faction",factionID="faction",mount="mount",mountID="mount"}
+local idQueries      -- kind -> list of {name,f}
+local function idEntries(kind)
+    if not idQueries then
+        idQueries={}
+        for _,e in ipairs(ns.ClientGetters or {}) do
+            if e[2]==7 and e[3] then
+                local list=idQueries[e[3]]
+                if not list then list={}; idQueries[e[3]]=list end
+                list[#list+1]=e[1]
+            elseif e[2]==13 and type(e.args)=="table" then
+                -- the IDs of these kinds are kept for the combinations of mode 13
+                for _,a in ipairs(e.args) do
+                    local k=type(a)=="string" and a:match("^id:(.+)$")
+                    if k and not idQueries[k] then idQueries[k]={} end
+                end
+            end
+        end
+    end
+    return idQueries[kind]
+end
+local function idOf(v)
+    if type(v)=="string" then v=tonumber(v) or tonumber(v:match("item:(%d+)") or v:match("spell:(%d+)") or v:match("quest:(%d+)")) end
+    if type(v)=="number" and v>0 and v<2^31 and v==math.floor(v) then return v end
+end
+function S.see(kind,value)
+    local id=idOf(value)
+    if not id or not idEntries(kind) or idCount>=S.ID_MAX then return end
+    local seen=seenId[kind]
+    if not seen then seen={}; seenId[kind]=seen end
+    if seen[id] or (kindCount[kind] or 0)>=S.ID_KIND_MAX then return end
+    seen[id]=true
+    kindCount[kind]=(kindCount[kind] or 0)+1
+    idCount=idCount+1
+    idQueue[#idQueue+1]={kind,id}
+end
+-- Kind of ID a field name stands for: the known ones, or "<thing>ID" as the kind "thing" (recipeID, widgetID, …).
+local kindCache={}
+local function kindOf(name)
+    if type(name)~="string" then return end
+    local k=kindCache[name]
+    if k==nil then
+        k=S.ID_FIELDS[name] or name:match("^(%l%a-)I[Dd]$") or false
+        kindCache[name]=k
+    end
+    return k or nil
+end
+S.kindOf=kindOf
+-- A table value arrives as text "{widgetID=5,…}": its "<thing>ID=<number>" parts are IDs as well.
+local function seeText(v)
+    if type(v)~="string" or v:sub(1,1)~="{" then return end
+    for field,id in v:gmatch("(%a+)=(%d+)") do
+        local kind=kindOf(field)
+        if kind then S.see(kind,id) end
+    end
+end
+local function seeList(spec,values)
+    if type(spec)~="table" or type(values)~="table" then return end
+    for i=2,#spec do
+        local name=spec[i]:match("^(.-):")
+        local kind=kindOf(name)
+        local v=values[i-1]
+        if kind and v~=nil then S.see(kind,v) else seeText(v) end
+    end
+end
+-- Called for every journal row (Runtime:Emit).
+function S.observe(kind,f)
+    if not started or type(f)~="table" then return end
+    local CF=ns.ClientFields
+    if kind=="event.raw@1" then
+        seeList(CF and CF.events[f.event],f.args)
+    elseif kind=="state.raw@1" then
+        local name=type(f.name)=="string" and f.name:gsub("[%[{(].*$","")
+        seeList(CF and name and CF.calls[name],f.values)
+    else
+        for k,v in pairs(f) do
+            local idKind=kindOf(k)
+            if idKind then S.see(idKind,v) end
+        end
+    end
+end
+-- An error in one entry never stops the pass (14.12.2026: the same entry failed again in every frame, 18,092
+-- errors in a minute). The entry is skipped for the rest of the session.
+function S.safeAsk(entry,reason)
+    local ok,err=pcall(S.ask,entry,reason)
+    if ok then return end
+    broken[entry[1]]=true
+    S.failures=(S.failures or 0)+1
+    if ns.Diag and S.failures<=5 then ns.Diag.warn("query","%s skipped for this session: %s",tostring(entry[1]),tostring(err)) end
+end
+-- Runs the paused entry on; false while it is still paused. An error skips the entry like safeAsk.
+-- R4-123 (real crash 14.12.2026): a client crash inside the coroutine shows only this outer stack in the
+-- game's crash report. The local `name` puts the query there, so the Companion's guard (tools/crash_guard.py,
+-- name="...") can block it; without it the 0.2.46 crash named nothing.
+function S.resume(entry,...)
+    local name=entry and entry[1]
+    current=name
+    local ok,err=coroutine.resume(passCo,...)
+    if coroutine.status(passCo)~="dead" then return false end
+    passCo=nil
+    if not ok then
+        broken[entry[1]]=true
+        S.failures=(S.failures or 0)+1
+        if ns.Diag and S.failures<=5 then ns.Diag.warn("query","%s skipped for this session: %s",tostring(entry[1]),tostring(err)) end
+    end
+    return true
+end
+local function askIds(clock,begin)
+    while #idQueue>0 do
+        local job=table.remove(idQueue,1)
+        for _,name in ipairs(idEntries(job[1]) or {}) do
+            if not stopped(name) and not broken[name] and not halted[name] and not S.crashed()[name] then
+                local f=resolve(name)
+                current=name
+                if f and not pcall(askArgs,f,name.."{"..job[2].."}",nil,job[2]) then broken[name]=true end
+            end
+        end
+        if begin and clock()-begin>=S.FRAME_MS then return end
+    end
+end
+S.askIds=function() askIds() end
+
+-- One pass over the list, a few queries per frame. step() is called by the frame and by tests.
+function S.step(count,now)
+    local list=ns.ClientGetters
+    if not started or type(list)~="table" or #list==0 then return end
+    if S.censusDue and S.census then S.censusDue=false; pcall(S.census) end
+    if #idQueue>0 then
+        local clock=type(debugprofilestop)=="function" and debugprofilestop
+        askIds(clock,clock and clock())
+        if #idQueue>0 then return end
+    end
+    now=now or (read(GetTime) or 0)
+    if not cursor then
+        if passStart and now-passStart<S.PASS_SECONDS then return end
+        cursor,passStart=1,now
+    end
+    local clock=not count and type(debugprofilestop)=="function" and debugprofilestop
+    local begin=clock and clock()
+    clockFn,deadline=clock,begin and begin+S.FRAME_MS
+    if passCo then
+        -- the entry paused in an earlier frame goes on
+        if not S.resume(list[cursor]) then return end
+        prove(list[cursor])
+        cursor=cursor+1
+    end
+    for _=1,count or S.PER_FRAME do
+        local entry=list[cursor]
+        if not entry then cursor=nil; return true end
+        if clock then
+            passCo=coroutine.create(S.ask)
+            if not S.resume(entry,entry) then return end
+        else
+            S.safeAsk(entry)
+        end
+        prove(entry)
+        cursor=cursor+1
+        if begin and clock()-begin>=S.FRAME_MS then break end
+    end
+    if cursor>#list then cursor=nil; return true end
+end
+function S.pass()
+    if not started then return end
+    cursor,passStart=1,nil
+    local list=ns.ClientGetters or {}
+    for i=1,#list do S.safeAsk(list[i]) end
+    cursor=nil
+end
+function S.start()
+    started=true
+    cursor,passStart,passCo=nil,nil,nil
+    onceDone,everyAt={},{}
+end
+function S.stop() S.flush("stop"); started=false end
+S.reset=function()
+    broken,indexed,seenId,idQueue,idCount,idQueries,crashed={},{},{},{},0,nil,nil
+    kindCount={}
+    outcome,current={},nil
+    S.flush("reset")
+    last=memory()
+    for k in pairs(last) do last[k]=nil end
+end
+S.broken=function(name) return broken[name]==true end
+
+-- Entries asked when their event comes (on=EVENT), e.g. the details of a loss of control.
+function S.onEvent(event)
+    if not started then return end
+    for _,entry in ipairs(ns.ClientGetters or {}) do
+        if entry.on==event then S.safeAsk(entry,"event") end
+    end
+end
+if type(CreateFrame)=="function" then
+    local frame=CreateFrame("Frame")
+    if frame and frame.RegisterEvent then
+        E.on("OMNIVIEW_SESSION_STARTED",function()
+            local wanted={}
+            for _,entry in ipairs(ns.ClientGetters or {}) do if entry.on then wanted[entry.on]=true end end
+            for event in pairs(wanted) do pcall(frame.RegisterEvent,frame,event) end
+        end)
+        frame:SetScript("OnEvent",function(_,event) if J.active and J.inWorld and not J.loggingOut then E.measure("state-trigger",S.onEvent,event) end end)
+    end
+    if frame and frame.SetScript then
+        -- QA-054: in a frame that is already busy (a crowd of nameplates, a burst of events) the background
+        -- pass waits. Nothing is left out, it only runs a little later; after MAX_YIELD frames it runs anyway.
+        local yielded=0
+        frame:SetScript("OnUpdate",function()
+            if not (J.active and J.inWorld) or J.loggingOut then return end
+            local waiting=ns.CombatJournal and ns.CombatJournal.sightingQueue and ns.CombatJournal.sightingQueue()>0
+            if yielded<S.MAX_YIELD and (waiting or E.frameLoad()>=S.BUSY_US) then yielded=yielded+1; return end
+            yielded=0
+            E.measure("state-queries",S.step)
+        end)
+    end
+end
+-- R4-79 proof: which documented reads the client has at all. Once per build and character (unchanged answers
+-- are not written again): the asked list (ClientGetters) and the reads without argument source (ClientCensus).
+function S.census()
+    local missing,present={},0
+    local function check(name) if resolve(name) then present=present+1 else missing[#missing+1]=name end end
+    for _,e in ipairs(ns.ClientGetters or {}) do check(e[1]) end
+    local open={}
+    for _,name in ipairs(ns.ClientCensus or {}) do if resolve(name) then open[#open+1]=name end end
+    local values={tostring(present),tostring(#missing)}
+    local function chunks(list)
+        local part=""
+        for _,name in ipairs(list) do
+            if #part+#name+1>S.MAX_TEXT-10 then values[#values+1]=part; part="" end
+            part=part=="" and name or part..","..name
+        end
+        if part~="" then values[#values+1]=part end
+    end
+    values[#values+1]="present-open:"..#open
+    chunks(open)
+    values[#values+1]="missing:"
+    chunks(missing)
+    local text=table.concat(values,"|")
+    write("OmniView.census",fingerprint(text),values,#values,"census",true)
+end
+-- The queries without a value this session, by reason, as one state.raw row "OmniView.outcomes" at logout (only
+-- when it differs from the last one). "idle" = nothing to ask about yet (no such ID, window or item seen).
+S.OUTCOMES={"error","protected","empty"}
+function S.outcomes()
+    local lists={error={},protected={},empty={},idle={},halted={}}
+    for _,e in ipairs(ns.ClientGetters or {}) do
+        local name=e[1]
+        local code=outcome[name]
+        if code~=4 and resolve(name) then
+            local list=(halted[name] or S.crashed()[name]) and "halted" or S.OUTCOMES[code or 0] or (broken[name] and "error") or "idle"
+            lists[list][#lists[list]+1]=name
+        end
+    end
+    return lists
+end
+function S.recordOutcomes()
+    if not started or not (J.active and next(outcome)) then return end
+    local lists,values=S.outcomes(),{}
+    for _,reason in ipairs({"error","protected","empty","idle","halted"}) do
+        local part=reason..":"
+        for _,name in ipairs(lists[reason]) do
+            if #part+#name+1>S.MAX_TEXT-10 then values[#values+1]=part; part=reason..":" end
+            part=part..(part:sub(-1)==":" and "" or ",")..name
+        end
+        values[#values+1]=part
+    end
+    local key=fingerprint(table.concat(values,"|"))
+    if last["OmniView.outcomes"]==key then return end
+    if J:Emit("state.raw@1",{name="OmniView.outcomes",values=values,n=#values,reason="census"},int(read(time))) then
+        last["OmniView.outcomes"]=key
+    end
+end
+E.on("OMNIVIEW_SESSION_STARTED",function()
+    outcome={}
+    broken,indexed,seenId,idQueue,idCount,idQueries,crashed={},{},{},{},0,nil,nil
+    kindCount={}
+    halted,current,S.fused,S.refusals={},nil,nil,0
+    for name in pairs(proven) do proven[name]=nil end
+    last=memory()
+    S.censusDue=true
+    if not ns.Recording or ns.Recording.enabled("state.raw@1") then S.start() else S.stop() end
+end)
+E.on("PLAYER_LOGOUT",function() S.flush("logout"); pcall(S.recordOutcomes); S.stop(); pcall(S.packMemory) end)
+for _,e in ipairs({"PLAYER_LEAVING_WORLD","LOADING_SCREEN_ENABLED"}) do E.on(e,function() S.flush("leaving-world") end) end
+-- 14.12.2026: ADDON_ACTION_FORBIDDEN only names the refused C function ("resume()" inside a coroutine). The
+-- warning keeps what ran just before: the last queries here and the last event registration.
+-- R4-107 (14.12.2026, real session: a refused query was asked again and again, error sounds without end and
+-- the game unusable): the entry being asked and every entry named like the refused function are halted at
+-- once and remembered for this character and build; after S.FUSE refusals no state query runs this session.
+S.FUSE=3
+S.refusals=0
+function S.refused(fn)
+    S.refusals=S.refusals+1
+    local names={}
+    -- the entry being asked only when the refusal came from inside its call (not e.g. an event registration)
+    if current and S.inCall then names[#names+1]=current end
+    local bare=type(fn)=="string" and fn:match("^([%w_%.:]+)%(") or (type(fn)=="string" and fn:match("^[%w_%.]+$") and fn)
+    if bare then
+        bare=bare:gsub(":",".")
+        for _,e in ipairs(ns.ClientGetters or {}) do
+            local n=e[1]
+            if n==bare or n:sub(-#bare-1)=="."..bare then names[#names+1]=n end
+        end
+    end
+    if type(OmniViewDBChar)=="table" then
+        local build=tostring((select(2,read(GetBuildInfo))))
+        local own=OmniViewDBChar.stateRefused
+        if type(own)~="table" or own.build~=build or type(own.names)~="table" then
+            own={build=build,names={}}; OmniViewDBChar.stateRefused=own
+        end
+        local seen={}; for _,n in ipairs(own.names) do seen[n]=true end
+        for _,n in ipairs(names) do if not seen[n] then seen[n]=true; own.names[#own.names+1]=n end end
+    end
+    for _,n in ipairs(names) do halted[n]=true end
+    if S.refusals>=S.FUSE then S.fused=true end
+    return names
+end
+E.on("ADDON_ACTION_FORBIDDEN",function(addon,fn)
+    if addon~="OmniView" then return end
+    if not S.inCall and ns.EventStream then ns.EventStream.refuse() end
+    local halt=S.refused(fn)
+    if not ns.Diag then return end
+    local names={}
+    for i=0,7 do
+        local name=recent[(recentAt-i-1)%8+1]
+        if name then names[#names+1]=name end
+    end
+    ns.Diag.warn("forbidden","%s refused; last queries: %s; events: %s; halted: %s%s",tostring(fn),
+        table.concat(names,", "),tostring(ns.EventStream and ns.EventStream.lastStep),table.concat(halt,", "),
+        S.fused and "; only queries that worked before go on in this session" or "")
+end)

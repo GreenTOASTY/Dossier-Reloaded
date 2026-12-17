@@ -1,0 +1,305 @@
+local _,ns=...
+-- R4-35 (owner 13.12.2026): building blocks for interactive components. A control is a piece of a free
+-- surface with a name and a value. Filters, formulas, periods, the valuation of loot and the visibility of
+-- pieces and components can refer to that value, on the same component or anywhere in the workspace.
+--
+-- piece: {type="control", control="switch"|"cycle"|"number"|"text"|"now", var=NAME, x,y,w,h, label?, value?,
+--   options={{label,value?},...} (cycle, 2-12), min?,max?,step? (number), size?,color?,align?}
+-- references in a definition:
+--   filter value   [field, op, {"var":NAME}]            no value = the condition does not apply
+--   formula        {"var":NAME, "unit"?}                 number
+--                  {"switch":NAME, "cases":{VALUE:FORMULA,...}, "default":FORMULA}
+--   period         {"since":NAME} · {"minutes"|"hours"|"days":{"var":NAME}}
+--   loot valuation {"var":NAME} with option values vendor|auction|farm|none
+-- References are replaced before anything is calculated, so queries, caches and charts only see plain values.
+-- The player's values are saved with the workspace and never shared; a shared component brings start values.
+local K={KINDS={"switch","cycle","number","text","now"},MAX_OPTIONS=12,MAX_CASES=12}
+ns.WorkspaceControls=K
+local KIND={}
+for _,k in ipairs(K.KINDS) do KIND[k]=true end
+local SPANS={minutes=true,hours=true,days=true}
+
+local function isNumber(v) return type(v)=="number" and v==v and math.abs(v)<=1e12 end
+local function plain(v,max)
+    return type(v)=="string" and #v<=max and not v:find("|",1,true) and not v:find("%c") and v or nil
+end
+function K.validName(name) return type(name)=="string" and #name<=32 and name:match("^[%a_][%w_%-]*$")~=nil end
+function K.isVar(v)
+    if type(v)~="table" or not K.validName(v.var) then return false end
+    for k in pairs(v) do if k~="var" then return false end end
+    return true
+end
+function K.isValuation(v) return K.isVar(v) end
+
+-- Copies the checked keys of a control piece into c; err(why) for each fault.
+function K.check(p,c,err)
+    c.control=KIND[p.control] and p.control or nil
+    if not c.control then err("control"); return end
+    if not K.validName(p.var) then err("var") end
+    c.var=p.var
+    if p.label~=nil then c.label=plain(p.label,40); if not c.label then err("label") end end
+    if p.options~=nil and p.control~="cycle" then err("options") end
+    if (p.min~=nil or p.max~=nil or p.step~=nil) and p.control~="number" then err("min/max/step") end
+    if p.control=="switch" then
+        if p.value~=nil and type(p.value)~="boolean" then err("value") end
+        c.value=p.value==true
+    elseif p.control=="cycle" then
+        c.options={}
+        if type(p.options)~="table" or #p.options<2 or #p.options>K.MAX_OPTIONS then err("options") else
+            local seen={}
+            for i,o in ipairs(p.options) do
+                local label=type(o)=="table" and plain(o.label,40)
+                local v=type(o)=="table" and o.value
+                local known=v==nil or isNumber(v) or type(v)=="boolean" or plain(v,100)~=nil
+                if not label or label=="" or not known or seen[tostring(v)] then err("option "..i) else
+                    seen[tostring(v)]=true
+                    c.options[i]={label=label,value=v}
+                end
+            end
+            if p.value~=nil and not seen[tostring(p.value)] then err("value") end
+        end
+        c.value=p.value
+        if c.value==nil and c.options[1] then c.value=c.options[1].value end
+    elseif p.control=="number" then
+        for _,k in ipairs({"min","max","step","value"}) do
+            if p[k]~=nil and not isNumber(p[k]) then err(k) else c[k]=p[k] end
+        end
+        if c.min and c.max and c.min>=c.max or c.step and c.step<=0 then err("min/max/step") end
+        c.value=c.value or c.min or 0
+        if c.min and c.value<c.min or c.max and c.value>c.max then err("value") end
+    elseif p.control=="text" then
+        if p.value~=nil then c.value=plain(p.value,100); if not c.value then err("value") end end
+    elseif p.value~=nil then err("value") end
+end
+
+-- Values -------------------------------------------------------------------------------------------------
+-- The table the values belong to: the workspace, for a linked HUD element the workspace it came from.
+function K.owner(ws)
+    local S=ns.UI and ns.UI.Standalone
+    if type(ws)=="table" and ws.link and S and S.hudLink then
+        local _,linked=S.hudLink(ws)
+        return linked or ws
+    end
+    return ws
+end
+local function pieceIn(def,name)
+    for _,p in ipairs(type(def)=="table" and type(def.canvas)=="table" and def.canvas.items or {}) do
+        if p.type=="control" and p.var==name then return p end
+    end
+end
+-- The control with that name: on the component itself first, then anywhere in the workspace.
+function K.find(ws,name,def)
+    local p=pieceIn(def,name)
+    if p then return p end
+    for _,c in ipairs(K.list(ws)) do if c.var==name then return c end end
+end
+function K.list(ws)
+    local out,seen={},{}
+    local Spec=ns.WorkspaceSpec
+    local function add(items)
+        for _,it in ipairs(type(items)=="table" and items or {}) do
+            local def=type(it)=="table" and type(it.ref)=="string" and Spec and Spec.get(it.ref)
+            for _,p in ipairs(def and type(def.canvas)=="table" and def.canvas.items or {}) do
+                if p.type=="control" and not seen[p.var] then seen[p.var]=true; out[#out+1]=p end
+            end
+        end
+    end
+    if type(ws)=="table" then
+        add(ws.items)
+        for _,page in ipairs(type(ws.pages)=="table" and ws.pages or {}) do add(page.items) end
+    end
+    return out
+end
+local function fits(p,v)
+    if p.control=="switch" then return type(v)=="boolean" end
+    if p.control=="number" then return isNumber(v) and (not p.min or v>=p.min) and (not p.max or v<=p.max) end
+    if p.control=="text" then return plain(v,100)~=nil end
+    if p.control=="now" then return isNumber(v) end
+    for _,o in ipairs(p.options or {}) do if o.value==v then return true end end
+    return false
+end
+local NONE="\1none" -- a chosen option without a value ("all")
+function K.get(ws,name,def)
+    local owner=K.owner(ws)
+    local p=K.find(owner,name,def)
+    local own=type(owner)=="table" and type(owner.controls)=="table" and owner.controls[name]
+    if not p then return nil end
+    if own==nil or own==false and p.control~="switch" then own=nil end
+    if own==NONE and p.control=="cycle" then return nil end
+    if own~=nil and fits(p,own) then return own end
+    return p.value
+end
+function K.set(ws,p,value)
+    local owner=K.owner(ws)
+    if type(owner)~="table" then return nil end
+    if value==nil and p.control=="cycle" then value=NONE
+    elseif value~=nil and not fits(p,value) then return nil end
+    owner.controls=type(owner.controls)=="table" and owner.controls or {}
+    owner.controls[p.var]=value
+    return value
+end
+local function now() return (time or os.time)() end
+-- One click on a control. back: number minus. Returns true when something changed.
+function K.press(ws,p,def,back)
+    local v=K.get(ws,p.var,def)
+    if p.control=="switch" then K.set(ws,p,not v)
+    elseif p.control=="cycle" then
+        local at=0
+        for i,o in ipairs(p.options) do if o.value==v then at=i end end
+        K.set(ws,p,p.options[at%#p.options+1].value)
+    elseif p.control=="number" then
+        local n=(v or 0)+(back and -1 or 1)*(p.step or 1)
+        if p.min then n=math.max(p.min,n) end
+        if p.max then n=math.min(p.max,n) end
+        -- 0.1 steps must not drift
+        K.set(ws,p,math.floor(n*1e6+0.5)/1e6)
+    elseif p.control=="now" then K.set(ws,p,now())
+    else return false end
+    return true
+end
+function K.type(ws,p,value)
+    if p.control=="number" then
+        local n=tonumber((tostring(value):gsub(",",".")))
+        if not n then return false end
+        if p.min then n=math.max(p.min,n) end
+        if p.max then n=math.min(p.max,n) end
+        return K.set(ws,p,n)~=nil
+    end
+    return K.set(ws,p,(tostring(value):gsub("|","")))~=nil
+end
+function K.optionLabel(p,v)
+    for _,o in ipairs(p.options or {}) do if o.value==v then return o.label end end
+    return ""
+end
+
+-- References ---------------------------------------------------------------------------------------------
+local needs=setmetatable({},{__mode="k"})
+-- Names a definition refers to, or false. Definitions are replaced as a whole when they change.
+function K.needs(def)
+    if type(def)~="table" then return false end
+    local known=needs[def]
+    if known~=nil then return known end
+    local names,any={},false
+    local function walk(n,depth)
+        if depth>24 then return end
+        local name
+        if n.type~="control" then
+            name=type(n.var)=="string" and n.var or type(n.switch)=="string" and type(n.cases)=="table" and n.switch
+                or type(n.since)=="string" and n.since
+        end
+        if name and not names[name] then names[name]=true; any=true end
+        for _,v in pairs(n) do if type(v)=="table" then walk(v,depth+1) end end
+    end
+    walk(def,0)
+    local list=false
+    if any then
+        list={}
+        for name in pairs(names) do list[#list+1]=name end
+        table.sort(list)
+    end
+    needs[def]=list
+    return list
+end
+
+local function number(v)
+    if v==true then return 1 elseif v==false then return 0 end
+    return tonumber(v)
+end
+local function substitute(n,value,key)
+    if type(n)~="table" then return n end
+    if n.type=="control" then return n end
+    if key=="where" then
+        local out={}
+        for _,c in ipairs(n) do
+            if type(c)=="table" and K.isVar(c[3]) then
+                local v=value(c[3].var)
+                if v~=nil and v~="" then out[#out+1]={c[1],c[2],v} end
+            else out[#out+1]=c end
+        end
+        return out
+    end
+    if key=="valuation" and K.isVar(n) then
+        local known=ns.WorkspaceCanvas and ns.WorkspaceCanvas.valuationIds()[value(n.var)]
+        return known and ns.WorkspaceSpec.copy(known.rule) or nil
+    end
+    if type(n.since)=="string" then
+        local at=number(value(n.since))
+        return at and {from=math.floor(at)} or {last="all"}
+    end
+    if type(n.var)=="string" then return {const=number(value(n.var)) or 0,unit=n.unit} end
+    if type(n.switch)=="string" and type(n.cases)=="table" then
+        local v=value(n.switch)
+        return substitute(v~=nil and n.cases[tostring(v)] or n.default,value)
+    end
+    local out={}
+    for k,v in pairs(n) do
+        if SPANS[k] and K.isVar(v) then out[k]=math.max(1,math.floor(number(value(v.var)) or 1))
+        elseif type(v)=="table" then out[k]=substitute(v,value,k)
+        else out[k]=v end
+    end
+    return out
+end
+-- The definition with the current values put in. The same values give the same table, so displays that
+-- compare definitions do not rebuild.
+local ready=setmetatable({},{__mode="k"})
+function K.resolve(def,ws)
+    local names=K.needs(def)
+    if not names then return def end
+    local values,sig={},{}
+    for i,name in ipairs(names) do
+        local v=K.get(ws,name,def)
+        values[name]=v
+        sig[i]=type(v)..":"..tostring(v)
+    end
+    sig=table.concat(sig,"\1")
+    local cache=ready[def]
+    if not cache or cache.count>=24 then cache={count=0}; ready[def]=cache end
+    local out=cache[sig]
+    if not out then
+        out=substitute(def,function(name) return values[name] end)
+        cache[sig]=out
+        cache.count=cache.count+1
+    end
+    return out
+end
+-- What a definition refers to but no control provides (shown to the player instead of a silent zero).
+function K.missing(def,ws)
+    local owner=K.owner(ws)
+    for _,name in ipairs(K.needs(def) or {}) do if not K.find(owner,name,def) then return name end end
+end
+
+-- Names for menus: {piece, name}; only the kinds asked for.
+function K.choices(ws,kinds)
+    local out={}
+    for _,p in ipairs(K.list(K.owner(ws))) do
+        if not kinds or kinds[p.control] then
+            out[#out+1]={p,(p.label and p.label~="" and p.label.." · " or "")..p.var}
+        end
+    end
+    return out
+end
+-- Period choices of the creator as one string: "since:NAME", "minutes:NAME"
+function K.range(id)
+    local kind,name=tostring(id):match("^(%l+):(.+)$")
+    if not K.validName(name) then return nil end
+    if kind=="since" then return {since=name} end
+    if SPANS[kind] then return {[kind]={var=name}} end
+end
+
+function K.describe()
+    return [=[## Controls (component/2, view "canvas")
+Pieces the player clicks or fills in. Their values drive filters, formulas, periods, loot valuation and visibility of this component and of every other component in the same workspace that uses the same name. They only change what OmniView shows.
+- {type:"control", control:"switch", var:NAME, x,y,w,h, label, value:false} - tick box, value true/false
+- {type:"control", control:"cycle", var:NAME, x,y,w,h, label?, options:[{label:"All"},{label:"Vendor",value:"vendor"}], value?} - click steps through 2-12 options; an option without value means "no restriction"
+- {type:"control", control:"number", var:NAME, x,y,w,h, label?, value:10, min?, max?, step?} - minus, value, plus; click the value to type
+- {type:"control", control:"text", var:NAME, x,y,w,h, label?, value?} - free text (note, search word)
+- {type:"control", control:"now", var:NAME, x,y,w,h, label:"New round"} - click stores the current time
+NAME: letter or _, then letters, digits, _ or -, at most 32 characters. Use one control per name.
+Use the values:
+- filter: ["zone","eq",{"var":NAME}] (any operator except in; without a value the condition is left out)
+- formula: {"var":NAME} is a number (switch 1/0); {"switch":NAME,"cases":{"vendor":FORMULA,"auction":FORMULA},"default":FORMULA} picks a formula, all with the same unit; cases of a switch are "true" and "false"
+- period of a query, of per_hour or of the component: {"since":NAME} from the stored time (everything until the first click), {"minutes":{"var":NAME}} also hours or days
+- loot: "valuation":{"var":NAME} with option values vendor, auction, farm or none
+- visibility: "visible":{"variable":NAME} or {"variable":NAME,"equals":VALUE} on a component or on any canvas piece. A switch plus pieces with that condition is a collapsible section.
+A checklist may add "reset":"daily" or "session" to clear its ticks.]=]
+end

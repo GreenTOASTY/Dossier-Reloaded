@@ -1,0 +1,637 @@
+local _,ns=...
+-- R4-47 (owner 13.12.2026, sketch of a notepad): a free surface. One element made only of freely
+-- placed pieces: shapes (rectangle, rounded, circle, line, polyline), text, numbers from a formula, a
+-- line chart, a checklist whose symbols switch on click, and a table with check and switch columns
+-- (a switch picks the valuation of its row, e.g. vendor or auction value).
+--
+-- def.canvas = {
+--   background = {shape="rect"|"round"|"none", color="#rrggbb", border="#rrggbb", borderWidth=0..8, radius=0..48},
+--   items = { up to 48 pieces, positions in per mille of the element (x,y,w,h 0..1000) }
+-- }
+-- A shape with role="shape" is independent. A missing role or "background" keeps it in the artwork.
+-- pieces:
+--   {type="shape", shape="rect"|"round"|"circle", x,y,w,h, fill?, stroke?, width?, radius?}
+--   {type="shape", shape="line", x,y,x2,y2, stroke, width}
+--   {type="shape", shape="path", points={{x,y},...} (2-64), closed?, stroke, width}
+--   {type="text", x,y,w,h, text, size?, color?, align?}
+--   {type="value", x,y,w,h, formula, unit?, size?, color?, align?}
+--   {type="chart", x,y,w,h, query (grouped by day|hour|minute|weekday|session), color?, width?}
+--   {type="checklist", x,y,w,h, symbols="check"|"status", rows={{text, state?},...} (1-1000), size?, color?}
+--   {type="table", x,y,w,h, query (grouped, 50 rows unless limit says more, at most 1000), columns={{show="key"|"icon"|"value"|"check"|"toggle", title?, width? per mille},...},
+--    toggle={states={"vendor","auction",...}, labels={"","AH",...}}?, header?, size?, color?}
+--   {type="sheet", x,y,w,h, columns={{title?, width? per mille},...} (1-100), rows={{"cell",...},...} (1-1000), header?, size?, color?}
+--    a table filled in by hand, without any query
+-- What a player clicks (checklist symbols, table checks and switches) belongs to the placed element:
+-- item.canvasState[piece index] = {rows={[row]=state}} or {keys={[key]={check=bool, toggle=n}}}.
+-- R4-64 (owner 14.12.2026): "1 or 10 tasks, 1 or 100 columns, 1 or 1000 entries". What does not fit the box
+-- scrolls (WorkspaceChrome.scroll)
+local M={MAX_ITEMS=48,MAX_ROWS=1000,ROWS=50,MAX_POINTS=64,MAX_TEXT=200,MAX_COLUMNS=100,MAX_CELLS=10000}
+ns.WorkspaceCanvas=M
+
+M.SHAPES={rect=true,round=true,circle=true,line=true,path=true}
+M.BACKGROUNDS={rect=true,round=true,none=true}
+M.ALIGN={LEFT=true,CENTER=true,RIGHT=true}
+M.TIME_GROUPS={day=true,hour=true,minute=true,weekday=true,session=true}
+-- symbol sets of a checklist, in click order
+M.SYMBOLS={check={"empty","check"},status={"empty","check","cross","warn"}}
+M.COLUMNS={formula=true,key=true,value=true,check=true,toggle=true,icon=true}
+
+local function int(v) return type(v)=="number" and v==v and v==math.floor(v) and v or nil end
+local function within(v,lo,hi) v=int(v); return v and v>=lo and v<=hi and v or nil end
+local function hex(v) return ns.WorkspaceLayout and ns.WorkspaceLayout.hex(v) or nil end
+local function isList(t)
+    if type(t)~="table" then return false end
+    local n=0
+    for k in pairs(t) do
+        if type(k)~="number" then return false end
+        n=n+1
+    end
+    return n==#t
+end
+local function text(v,max)
+    if type(v)~="string" then return nil end
+    v=v:gsub("\r\n","\n")
+    if #v>(max or M.MAX_TEXT) or v:find("|",1,true) or v:gsub("\n",""):find("%c") then return nil end
+    return v
+end
+
+-- Lines and paths keep their point geometry when the rectangular placement is resized.
+function M.pieceRect(piece)
+    if piece.shape=="line" then
+        local x,y=math.min(piece.x,piece.x2),math.min(piece.y,piece.y2)
+        return {x=x,y=y,w=math.max(1,math.abs(piece.x2-piece.x)),h=math.max(1,math.abs(piece.y2-piece.y))}
+    elseif piece.shape=="path" then
+        local x,y,right,bottom=1000,1000,0,0
+        for _,pt in ipairs(piece.points) do
+            x,y=math.min(x,pt[1]),math.min(y,pt[2])
+            right,bottom=math.max(right,pt[1]),math.max(bottom,pt[2])
+        end
+        return {x=x,y=y,w=math.max(1,right-x),h=math.max(1,bottom-y)}
+    end
+    return {x=piece.x or 0,y=piece.y or 0,w=math.max(1,piece.w or 100),h=math.max(1,piece.h or 100)}
+end
+
+function M.symbolStates(set) return M.SYMBOLS[set] or M.SYMBOLS.check end
+function M.valuationIds()
+    local out={}
+    for _,v in ipairs(ns.WorkspaceSimple and ns.WorkspaceSimple.VALUATIONS or {}) do out[v.id]=v end
+    out.none={id="none",rule={default="none"}}
+    return out
+end
+
+-- Returns the clean canvas or nil plus a list of reasons ("items 3: query" …).
+function M.validate(canvas,defs)
+    local Q=ns.WorkspaceQuery
+    local errors={}
+    local function err(where,why) errors[#errors+1]=where..(why and (": "..why) or "") end
+    if type(canvas)~="table" then return nil,{"canvas"} end
+    for k in pairs(canvas) do if k~="background" and k~="items" then err("canvas",tostring(k)) end end
+    local out={items={}}
+    local bg=canvas.background
+    if bg~=nil then
+        if type(bg)~="table" then err("background") else
+            local b={shape=bg.shape or "round",color=bg.color,border=bg.border,borderWidth=bg.borderWidth,radius=bg.radius}
+            if not M.BACKGROUNDS[b.shape] then err("background","shape") end
+            if b.color~=nil and not hex(b.color) then err("background","color") end
+            if b.border~=nil and not hex(b.border) then err("background","border") end
+            if b.borderWidth~=nil and not within(b.borderWidth,0,8) then err("background","borderWidth") end
+            if b.radius~=nil and not within(b.radius,0,48) then err("background","radius") end
+            for k in pairs(bg) do
+                if k~="shape" and k~="color" and k~="border" and k~="borderWidth" and k~="radius" then err("background",tostring(k)) end
+            end
+            b.color,b.border=hex(b.color),hex(b.border)
+            out.background=b
+        end
+    end
+    local items=canvas.items
+    if not isList(items) or #items>M.MAX_ITEMS then
+        err("items","count")
+        return nil,errors
+    end
+    local ALLOWED={type=true,role=true,x=true,y=true,w=true,h=true,x2=true,y2=true,shape=true,fill=true,stroke=true,width=true,radius=true,
+        points=true,closed=true,text=true,editable=true,size=true,color=true,align=true,formula=true,unit=true,query=true,symbols=true,rows=true,
+        columns=true,toggle=true,header=true,series=true,bars=true,axis=true,pivot=true,
+        visible=true,reset=true,control=true,var=true,label=true,value=true,options=true,min=true,max=true,step=true}
+    local names={}
+    for i,p in ipairs(items) do
+        local where="items "..i
+        if type(p)~="table" then err(where) else
+            for k in pairs(p) do if not ALLOWED[k] then err(where,tostring(k)) end end
+            local c={type=p.type}
+            if p.type~="control" then
+                for _,k in ipairs({"control","var","label","value","options","min","max","step"}) do if p[k]~=nil then err(where,k) end end
+            end
+            if p.reset~=nil and p.type~="checklist" then err(where,"reset") end
+            if p.editable~=nil and (p.type~="text" or type(p.editable)~="boolean") then err(where,"editable") end
+            if p.visible~=nil then
+                local ok,why=ns.WorkspaceConditions.check(p.visible,defs)
+                if ok then c.visible=ns.WorkspaceSpec.copy(p.visible) else err(where,"visible "..tostring(why)) end
+            end
+            if p.role~=nil and (p.type~="shape" or p.role~="shape" and p.role~="background") then err(where,"role") end
+            if p.pivot~=nil and p.type~="table" then err(where,"pivot") end
+            if p.series~=nil and p.type~="chart" then err(where,"series") end
+            local box=p.type~="shape" or (p.shape~="line" and p.shape~="path")
+            if box then
+                c.x,c.y,c.w,c.h=within(p.x,0,1000),within(p.y,0,1000),within(p.w,1,1000),within(p.h,1,1000)
+                if not (c.x and c.y and c.w and c.h) then err(where,"position") end
+            end
+            if p.color~=nil then c.color=hex(p.color); if not c.color then err(where,"color") end end
+            if p.size~=nil then c.size=within(p.size,6,96); if not c.size then err(where,"size") end end
+            if p.align~=nil then c.align=M.ALIGN[p.align] and p.align or nil; if not c.align then err(where,"align") end end
+            if p.type=="shape" then
+                c.shape,c.role=p.shape,p.role
+                if not M.SHAPES[p.shape] then err(where,"shape") end
+                if p.fill~=nil then c.fill=hex(p.fill); if not c.fill then err(where,"fill") end end
+                if p.stroke~=nil then c.stroke=hex(p.stroke); if not c.stroke then err(where,"stroke") end end
+                if p.width~=nil then c.width=within(p.width,1,12); if not c.width then err(where,"width") end end
+                if p.radius~=nil then c.radius=within(p.radius,0,48); if not c.radius then err(where,"radius") end end
+                if p.shape=="line" then
+                    c.x,c.y,c.x2,c.y2=within(p.x,0,1000),within(p.y,0,1000),within(p.x2,0,1000),within(p.y2,0,1000)
+                    if not (c.x and c.y and c.x2 and c.y2) then err(where,"position") end
+                elseif p.shape=="path" then
+                    local ok=isList(p.points) and #p.points>=2 and #p.points<=M.MAX_POINTS
+                    c.points={}
+                    if ok then
+                        for n,pt in ipairs(p.points) do
+                            local x,y=isList(pt) and #pt==2 and within(pt[1],0,1000),isList(pt) and #pt==2 and within(pt[2],0,1000)
+                            if not (x and y) then ok=false; break end
+                            c.points[n]={x,y}
+                        end
+                    end
+                    if not ok then err(where,"points") end
+                    if p.closed~=nil and type(p.closed)~="boolean" then err(where,"closed") end
+                    c.closed=p.closed==true or nil
+                end
+                if not (c.fill or c.stroke) then err(where,"fill or stroke") end
+            elseif p.type=="text" then
+                c.text,c.editable=text(p.text),p.editable==true or nil
+                if not c.text or c.text=="" then err(where,"text") end
+            elseif p.type=="value" then
+                local u,why=Q.check(p.formula,defs)
+                if not u then err(where,"formula "..tostring(why)) end
+                if p.unit~=nil and not (ns.WorkspaceSpec.UNITS[p.unit]) then err(where,"unit") end
+                c.formula=ns.WorkspaceSpec.copy(p.formula); c.unit=p.unit or (u and ns.WorkspaceSpec.UNITS[u] and u) or "number"
+            elseif p.type=="chart" then
+                local u,why=Q.checkQuery(p.query)
+                if not u then err(where,"query "..tostring(why))
+                elseif not M.TIME_GROUPS[p.query.group] then err(where,"group") end
+                if p.width~=nil then c.width=within(p.width,1,6); if not c.width then err(where,"width") end end
+                c.query=ns.WorkspaceSpec.copy(p.query)
+                -- R4-83: the same values as columns instead of a line (one query only)
+                if p.bars~=nil then
+                    if type(p.bars)~="boolean" or (p.bars and p.series~=nil) then err(where,"bars") else c.bars=p.bars or nil end
+                end
+                if p.axis~=nil then if type(p.axis)~="boolean" then err(where,"axis") else c.axis=p.axis end end
+                if p.series~=nil then
+                    if not isList(p.series) or #p.series<1 or #p.series>5 then err(where,"series")
+                    elseif u then
+                        c.series={}
+                        for i,s in ipairs(p.series) do
+                            local title=type(s)=="table" and text(s.title,40)
+                            local plan=title and Q.groupPlan(s.formula,defs,p.query.group)
+                            if not plan or title=="" or not hex(s.color) or (s.cumulative~=nil and type(s.cumulative)~="boolean") then err(where,"series "..i)
+                            else
+                                for _,query in pairs(plan.queries) do
+                                    if query.group~=p.query.group then err(where,"series group") end
+                                end
+                                c.series[i]={title=title,color=hex(s.color),cumulative=s.cumulative or nil,formula=ns.WorkspaceSpec.copy(s.formula)}
+                            end
+                        end
+                    end
+                end
+            elseif p.type=="control" then
+                ns.WorkspaceControls.check(p,c,function(why) err(where,why) end)
+                if c.var and names[c.var] then err(where,"var twice") end
+                names[c.var or ""]=true
+            elseif p.type=="checklist" then
+                if p.reset~=nil and p.reset~="daily" and p.reset~="session" then err(where,"reset") end
+                c.reset=p.reset
+                c.symbols=p.symbols or "check"
+                if not M.SYMBOLS[c.symbols] then err(where,"symbols") end
+                local states={}
+                for _,s in ipairs(M.symbolStates(c.symbols)) do states[s]=true end
+                c.rows={}
+                if not isList(p.rows) or #p.rows==0 or #p.rows>M.MAX_ROWS then err(where,"rows") else
+                    for n,row in ipairs(p.rows) do
+                        local t=type(row)=="table" and text(row.text,80)
+                        local state=type(row)=="table" and (row.state or "empty")
+                        if not t or (state and not states[state]) then err(where,"row "..n) else c.rows[n]={text=t,state=state} end
+                    end
+                end
+            elseif p.type=="sheet" then
+                c.columns,c.rows={},{}
+                if not isList(p.columns) or #p.columns==0 or #p.columns>M.MAX_COLUMNS then err(where,"columns") else
+                    for n,col in ipairs(p.columns) do
+                        local title=type(col)=="table" and col.title~=nil and text(col.title,24) or nil
+                        local width=type(col)=="table" and col.width~=nil and within(col.width,1,1000) or nil
+                        if type(col)~="table" or (col.title~=nil and not title) or (col.width~=nil and not width) then err(where,"column "..n)
+                        else c.columns[n]={title=title,width=width} end
+                    end
+                end
+                if not isList(p.rows) or #p.rows==0 or #p.rows>M.MAX_ROWS or #p.rows*#c.columns>M.MAX_CELLS then err(where,"rows") else
+                    for n,row in ipairs(p.rows) do
+                        local cells={}
+                        for i=1,#c.columns do
+                            local v=type(row)=="table" and row[i]
+                            if type(v)=="number" then v=tostring(v) end
+                            v=v and text(v,80) or (v==nil or v==false or v=="") and "" or nil
+                            if type(row)~="table" or not v then err(where,"row "..n); break end
+                            cells[i]=v
+                        end
+                        c.rows[n]=cells
+                    end
+                end
+                if p.header~=nil and type(p.header)~="boolean" then err(where,"header") end
+                c.header=p.header~=false
+            elseif p.type=="table" then
+                local u,why=Q.checkQuery(p.query)
+                if not u then err(where,"query "..tostring(why))
+                elseif p.query.group==nil then err(where,"group") end
+                c.query=ns.WorkspaceSpec.copy(p.query)
+                if type(c.query)=="table" then c.query.limit=math.min(tonumber(c.query.limit) or M.ROWS,M.MAX_ROWS) end
+                if p.pivot~=nil then
+                    if not u or type(p.pivot)~="string" or p.pivot==p.query.group
+                        or not Q.checkGroup(p.pivot,Q.fields(p.query)) or p.query.source=="activity"
+                        or p.query.source=="span_time" or p.toggle then err(where,"pivot")
+                    else c.pivot=p.pivot end
+                end
+                c.columns={}
+                local toggles=0
+                if not isList(p.columns) or #p.columns==0 or #p.columns>M.MAX_COLUMNS then err(where,"columns") else
+                    for n,col in ipairs(p.columns) do
+                        local show=type(col)=="table" and col.show
+                        if not M.COLUMNS[show] then err(where,"column "..n) else
+                            local title=col.title~=nil and text(col.title,24) or nil
+                            if col.title~=nil and not title then err(where,"column "..n.." title") end
+                            local width=col.width~=nil and within(col.width,1,1000) or nil
+                            if col.width~=nil and not width then err(where,"column "..n.." width") end
+                            c.columns[n]={show=show,title=title,width=width}
+                            if show=="formula" then
+                                local plan,reason=Q.groupPlan(col.formula,defs,type(p.query)=="table" and p.query.group)
+                                if not plan then err(where,"column "..n.." "..tostring(reason))
+                                else c.columns[n].formula=ns.WorkspaceSpec.copy(col.formula) end
+                            elseif col.formula~=nil then err(where,"column "..n.." formula") end
+                            if show=="toggle" then toggles=toggles+1 end
+                        end
+                    end
+                    -- an AI may give percent (70/30) instead of per mille: a sum of at most 100 counts as percent
+                    local sum=0
+                    for _,col in ipairs(c.columns) do sum=sum+(col.width or 0) end
+                    if sum>0 and sum<=100 then for _,col in ipairs(c.columns) do if col.width then col.width=col.width*10 end end end
+                end
+                if toggles>1 then err(where,"one toggle column") end
+                if toggles==1 or p.toggle~=nil then
+                    local t=p.toggle
+                    local known=M.valuationIds()
+                    local ok=type(t)=="table" and isList(t.states) and #t.states>=2 and #t.states<=4
+                        and (t.labels==nil or (isList(t.labels) and #t.labels==#t.states))
+                    if ok then
+                        for n,s in ipairs(t.states) do if not known[s] then ok=false end end
+                        for _,l in ipairs(t.labels or {}) do if not (text(l,8)) then ok=false end end
+                    end
+                    if ok and type(p.query)=="table" and p.query.source~="loot" then ok=false end
+                    if not ok or toggles~=1 then err(where,"toggle") end
+                    c.toggle={states=ns.WorkspaceSpec.copy(t and t.states),labels=t and ns.WorkspaceSpec.copy(t.labels)}
+                end
+                if p.header~=nil and type(p.header)~="boolean" then err(where,"header") end
+                c.header=p.header~=false
+            else
+                err(where,"type")
+            end
+            out.items[i]=c
+        end
+    end
+    if #errors>0 then return nil,errors end
+    return out
+end
+
+-- Keep manually chosen column titles. A price switch needs loot values, icons need item keys.
+function M.setQuery(piece,query)
+    local q=ns.WorkspaceSpec.copy(query)
+    if piece.query.limit then q.limit=piece.query.limit end
+    piece.query=q
+    piece.pivot=nil
+    for _,col in ipairs(piece.columns or {}) do
+        if col.show=="toggle" and not (q.source=="loot" and q.measure and q.measure.field=="value") then
+            piece.toggle=nil
+            col.show,col.title="check",""
+        elseif col.show=="icon" and q.group~="item" then
+            col.show,col.title="key",""
+        end
+    end
+end
+
+-- Click state of one placed element ---------------------------------------------------------------------
+local function stateOf(item,index,create)
+    if type(item)~="table" then return nil end
+    if type(item.canvasState)~="table" then
+        if not create then return nil end
+        item.canvasState={}
+    end
+    local s=item.canvasState[index]
+    if type(s)~="table" then
+        if not create then return nil end
+        s={}
+        item.canvasState[index]=s
+    end
+    return s
+end
+-- R4-35: a daily plan starts empty again each day, or with each session
+local function period(piece)
+    if piece.reset=="daily" then return (date or os.date)("%Y-%m-%d") end
+    if piece.reset=="session" then return tostring(ns.WorkspaceProvider.sessionStart() or 0) end
+end
+function M.rowState(item,index,piece,row)
+    local s=stateOf(item,index)
+    local stamp=period(piece)
+    if s and stamp and s.period~=stamp then s=nil end
+    local own=s and type(s.rows)=="table" and s.rows[row]
+    local states=M.symbolStates(piece.symbols)
+    for _,v in ipairs(states) do if v==own then return own end end
+    return piece.rows[row] and piece.rows[row].state or states[1]
+end
+-- Task `row` leaves the list: the ticks of the tasks after it move up with them.
+function M.removeRow(item,index,piece,row)
+    local s=stateOf(item,index)
+    if not s or type(s.rows)~="table" then return end
+    for n=row,#piece.rows do s.rows[n]=s.rows[n+1] end
+end
+-- next symbol of a checklist row (empty → check → cross → warn → empty)
+function M.cycleRow(item,index,piece,row)
+    local states=M.symbolStates(piece.symbols)
+    local now=M.rowState(item,index,piece,row)
+    local at=1
+    for i,v in ipairs(states) do if v==now then at=i end end
+    local s=stateOf(item,index,true)
+    local stamp=period(piece)
+    if s.period~=stamp then s.rows,s.period=nil,stamp end
+    s.rows=type(s.rows)=="table" and s.rows or {}
+    s.rows[row]=states[at%#states+1]
+    return s.rows[row]
+end
+local function keyState(item,index,key,create)
+    local s=stateOf(item,index,create)
+    if not s then return nil end
+    if type(s.keys)~="table" then
+        if not create then return nil end
+        s.keys={}
+    end
+    local k=tostring(key)
+    if type(s.keys[k])~="table" then
+        if not create then return nil end
+        s.keys[k]={}
+    end
+    return s.keys[k]
+end
+function M.checked(item,index,key)
+    local k=keyState(item,index,key)
+    return k and k.check==true or false
+end
+function M.toggleCheck(item,index,key)
+    local k=keyState(item,index,key,true)
+    k.check=not k.check or nil
+    return k.check==true
+end
+function M.toggleIndex(item,index,piece,key)
+    local k=keyState(item,index,key)
+    local n=k and int(k.toggle)
+    local count=piece.toggle and #piece.toggle.states or 1
+    return n and n>=1 and n<=count and n or 1
+end
+function M.nextToggle(item,index,piece,key)
+    local count=piece.toggle and #piece.toggle.states or 1
+    local k=keyState(item,index,key,true)
+    k.toggle=M.toggleIndex(item,index,piece,key)%count+1
+    return k.toggle
+end
+
+-- One item-price switch controls the whole surface. Multiple independent switch
+-- tables retain their original per-table behavior, without an arbitrary winner.
+function M.priceScope(canvas,item,scope)
+    local price
+    for i,piece in ipairs(canvas.items) do
+        if piece.type=="table" and piece.toggle and piece.query.source=="loot" and piece.query.group=="item" then
+            if price then return scope end
+            local states=piece.toggle.states
+            local s=stateOf(item,i)
+            price={default=states[1],items={}}
+            for key,entry in pairs(s and s.keys or {}) do
+                local id=type(entry)=="table" and states[entry.toggle]
+                if id and id~=price.default then price.items[key]=id end
+            end
+        end
+    end
+    if not price then return scope end
+    local out={}
+    for k,v in pairs(scope or {}) do out[k]=v end
+    out.price=price
+    out.priceKey=ns.WorkspaceQuery.serialize(price)
+    out.priceRules=M.valuationIds()
+    return out
+end
+
+-- Rows of a table piece: {key, value, toggle=n, checked=bool}. With a switch column each row is valued with
+-- the valuation its switch shows (one query per valuation in use).
+function M.tableRows(piece,item,index,range,scope,defs)
+    local Q=ns.WorkspaceQuery
+    local base=Q.run(piece.query,range,scope,piece.pivot)
+    if piece.pivot and base.columns then
+        local columns={{show="key",title=base.moreColumns and "… " or ""}}
+        local units={}
+        for i,k in ipairs(base.columns) do
+            columns[i+1]={show="formula",key=k}
+            units[i+1]=base.unit
+        end
+        columns[#columns+1]={show="value",total=true}
+        return base.rows or {},base,units,columns
+    end
+    local rows={}
+    if base.error then return rows,base end
+    local byState={}
+    local vals=M.valuationIds()
+    for n,r in ipairs(base.rows or {}) do
+        local row={key=r.key,value=r.value}
+        if piece.toggle then
+            row.toggle=M.toggleIndex(item,index,piece,r.key)
+        end
+        if piece.toggle and not (scope and scope.price and piece.query.group=="item") then
+            local id=piece.toggle.states[row.toggle]
+            if not byState[id] then
+                local q=ns.WorkspaceSpec.copy(piece.query)
+                q.valuation=ns.WorkspaceSpec.copy(vals[id] and vals[id].rule)
+                q.limit=nil
+                local res=Q.run(q,range,scope)
+                local map={}
+                for _,x in ipairs(res.rows or {}) do map[tostring(x.key)]=x.value end
+                byState[id]=map
+            end
+            local v=byState[id][tostring(r.key)]
+            if v~=nil then row.value=v end
+        end
+        row.checked=M.checked(item,index,r.key)
+        rows[n]=row
+    end
+    local cache,units={},{}
+    for n,col in ipairs(piece.columns) do
+        if col.show=="formula" then
+            local plan=Q.groupPlan(col.formula,defs,piece.query.group)
+            if plan then
+                local values=Q.groupValues(plan,rows,range,scope,cache)
+                units[n]=plan.unit
+                for i,row in ipairs(rows) do
+                    row.cells=row.cells or {}
+                    row.cells[n]=values[i]
+                end
+            end
+        end
+    end
+    return rows,base,units
+end
+
+-- E27. Keep gaps, use the union of keys, and normalize separately with labelled extrema.
+function M.chartSeries(piece,defs,range,scope)
+    local Q=ns.WorkspaceQuery
+    local source=ns.WorkspaceProvider.sources[piece.query.source]
+    local title=source and source.label and source.label[ns.Locale and ns.Locale.lang and ns.Locale.lang()=="en" and 2 or 1]
+    local series={{title=title or piece.query.source,
+        color=piece.color,formula={query=piece.query}}}
+    for _,s in ipairs(piece.series) do series[#series+1]=s end
+    local keys,cache,rows,lines={},{},{},{}
+    for i,s in ipairs(series) do
+        local plan=Q.groupPlan(s.formula,defs,piece.query.group)
+        if not plan then return {rows={},lines={}} end
+        local maps=Q.groupValues(plan,nil,range,scope,cache)
+        for _,map in pairs(maps) do
+            for key in pairs(map.values) do
+                if not keys[key] then rows[#rows+1]={key=key}; keys[key]=true end
+            end
+        end
+        lines[i]={title=s.title,color=s.color,unit=plan.unit,plan=plan,cumulative=s.cumulative}
+    end
+    table.sort(rows,function(a,b)
+        if type(a.key)=="number" and type(b.key)=="number" then return a.key<b.key end
+        return tostring(a.key)<tostring(b.key)
+    end)
+    local limit=math.min(piece.query.limit or M.MAX_POINTS,M.MAX_POINTS)
+    if #rows>limit then
+        local tail={}
+        for i=#rows-limit+1,#rows do tail[#tail+1]=rows[i] end
+        rows=tail
+    end
+    for _,s in ipairs(lines) do
+        s.values=Q.groupValues(s.plan,rows,range,scope,cache)
+        if s.cumulative then
+            local sum
+            for i=1,#rows do
+                if s.values[i]~=nil then sum=(sum or 0)+s.values[i] end
+                s.values[i]=sum
+            end
+        end
+        for _,value in pairs(s.values) do
+            s.lo=math.min(s.lo or value,value)
+            s.hi=math.max(s.hi or value,value)
+        end
+        s.plan=nil
+    end
+    return {rows=rows,lines=lines}
+end
+
+-- The free surface explained for an AI (part of WorkspaceSpec.describe).
+function M.describe(lang)
+    local en=lang~="de"
+    local lines={
+        en and "## Free surface (view \"canvas\")" or "## Freie Fläche (view \"canvas\")",
+        en and "One element made of freely placed pieces, e.g. a notepad with a checklist, a table with switches, numbers and a line chart. No query or formula at the top level; instead \"canvas\": {\"background\": {...}, \"items\": [...]}. Positions x,y,w,h in per mille of the element (0-1000, top left is 0,0). Colours \"#rrggbb\". At most 48 items."
+            or "Ein Element aus frei platzierten Stücken, z. B. ein Notizblock mit Checkliste, Tabelle mit Schaltern, Zahlen und Liniendiagramm. Oben keine query und keine formula, sondern \"canvas\": {\"background\": {...}, \"items\": [...]}. Positionen x,y,w,h in Promille des Elements (0-1000, oben links 0,0). Farben \"#rrggbb\". Höchstens 48 Stücke.",
+        en and "Define the background explicitly. Put the base colour and border in canvas.background. Add background artwork such as paper or a clip as shape pieces with role \"background\". A shape with role \"shape\" is independently selectable, movable, resizable and reorderable. Shapes start behind content. Text, value, chart, checklist and table pieces each need their own box. Use a shape for artwork and a functional piece for each label, value, chart or control. A full-size functional piece keeps its own menu."
+            or "Definiere den Hintergrund ausdrücklich. Lege Grundfarbe und Rahmen in canvas.background fest. Ergänze Papier oder Klammer als shape mit role \"background\". Eine Form mit role \"shape\" kann einzeln ausgewählt, verschoben, skaliert und umgeordnet werden. Formen liegen zunächst hinter Subelementen. Jedes Textfeld, jeder Wert, jedes Diagramm, jede Checkliste und jede Tabelle hat einen eigenen Bereich. Verwende Formen für Grafik und für jede Beschriftung, Zahl oder Funktion ein eigenes Subelement. Auch ein flächendeckendes Subelement behält sein eigenes Menü.",
+        "- background: {shape: rect|round|none, color, border, borderWidth 0-8, radius 0-48}",
+        "- {type:\"shape\", role: background|shape, shape: rect|round|circle, x,y,w,h, fill?, stroke?, width 1-12?, radius 0-48?}",
+        "- {type:\"shape\", role: background|shape, shape:\"line\", x,y,x2,y2, stroke, width}",
+        "- {type:\"shape\", role: background|shape, shape:\"path\", points:[[x,y],...] (2-64), closed?, stroke, fill?, width}  "..(en and "(e.g. a paper clip, a ring)" or "(z. B. Büroklammer, Ring)"),
+        "- {type:\"text\", x,y,w,h, text, size 6-96?, color?, align LEFT|CENTER|RIGHT?}",
+        "- {type:\"value\", x,y,w,h, formula (as in a metric), unit?, size?, color?, align?}",
+        "- {type:\"chart\", x,y,w,h, query grouped by day|hour|minute|weekday|session, color?, width 1-6?, bars:true?, axis:false?}  "..(en and "(line chart; bars:true draws columns from zero, not together with series; title, value lines and first/last entry appear when there is room, axis:false hides them)" or "(Liniendiagramm; bars:true zeichnet Säulen ab null, nicht zusammen mit series; Titel, Wertelinien und erster/letzter Eintrag erscheinen, wenn Platz ist, axis:false blendet sie aus)"),
+        "- {type:\"checklist\", x,y,w,h, symbols: check|status, rows:[{text, state}] (1-1000), size?, color?}  "..(en and "states: check = empty|check; status = empty|check|cross|warn (green tick, red cross, yellow exclamation). A click switches to the next state." or "Zustände: check = empty|check; status = empty|check|cross|warn (grüner Haken, rotes Kreuz, gelbes Ausrufezeichen). Ein Klick schaltet weiter."),
+        'chart optional "series":[{"title":"Kills","color":"#55bbff","formula":{"query":{"source":"kills"}}}]. Up to 5 extra formulas on the same time grouping. Each line scales independently from its own minimum to maximum. Most recent 64 keys at most. Optional cumulative:true sums the displayed buckets starting at the left edge. For a character balance use wallet, latest balance, scoped to one character. Loot value is not current inventory.',
+        'table column {"show":"formula","title":"Kills","formula":{"query":{"source":"kills"}}}. The table query supplies the row keys and order. Each formula query inherits its group unless it sets its own matching key field. Use independent where, range and measure. Missing keys or zero divisors display a dash. Max 100 columns; what does not fit scrolls with the mouse wheel (sideways with Shift), so never shrink the text to fit long lists.',
+        "- {type:\"sheet\", x,y,w,h, columns:[{title?, width?}] (1-100), rows:[[\"cell\",...],...] (1-1000), header?, size?, color?}  "..(en and "(a table with fixed texts that the player fills in by hand; use table for recorded data)" or "(Tabelle mit festen Texten, die der Spieler von Hand ausfüllt; für aufgezeichnete Daten table verwenden)"),
+        "- {type:\"table\", x,y,w,h, query (grouped, 50 rows unless limit is set, max 1000), columns:[{show: key|icon|value|check|toggle|formula, formula?: FORMULA, title?, width? (per mille of the table width, all columns together 1000; columns without width share the rest)}], toggle:{states:[\"vendor\",\"auction\",\"farm\"], labels:[\"\",\"AH\"]}?, header?}  "..(en and "A toggle column (only for source loot) shows a switch per row; clicking it switches the valuation of that row, and its value column changes. A check column shows a tick box per row." or "Eine toggle-Spalte (nur Quelle loot) zeigt je Zeile einen Schalter; ein Klick wechselt die Bewertung dieser Zeile, ihre Wertespalte ändert sich. Eine check-Spalte zeigt je Zeile ein Häkchenfeld."),
+    }
+    -- second result: rare extras, left out of the short specification
+    local extra={
+        'Free surface: use one table with key, quantity formula, unit price formula, total value and toggle columns. Exactly one loot table grouped by item with toggle controls all loot value calculations on this canvas. States include vendor, auction, farm and none (ignore).',
+        'Free surface: optional table "pivot":"map" displays the query measure by row group and a second field as columns. Supply normal columns for switching back. No toggle. Up to 10 distinct column values in encounter order plus overall measure, ellipsis when truncated.',
+    }
+    return table.concat(lines,"\n"),table.concat(extra,"\n")
+end
+
+-- Example close to the owner's sketch (a notepad on a clipboard).
+-- R4-47 stage E: new building blocks added in the game start in the middle with simple contents;
+-- text, tasks and data are then changed with "Edit contents".
+function M.newPiece(kind,lang)
+    local en=lang=="en"
+    local box={x=300,y=380,w=400,h=240}
+    local p
+    if kind=="text" then p={type="text",text=en and "New text" or "Neuer Text",size=14,align="LEFT"}
+    elseif kind=="checklist" then p={type="checklist",symbols="status",rows={{text=en and "Task 1" or "Aufgabe 1"},{text=en and "Task 2" or "Aufgabe 2"}}}
+    elseif ns.WorkspaceControls and kind:match("^control_") then
+        local control=kind:match("^control_(.+)$")
+        p={type="control",control=control,var=control.."1",size=14}
+        if control=="switch" then p.label=en and "Show details" or "Details zeigen"; p.value=false
+        elseif control=="cycle" then p.label=en and "Price" or "Preis"; p.options={{label=en and "Vendor" or "Händler",value="vendor"},{label=en and "Auction" or "Auktion",value="auction"}}
+        elseif control=="number" then p.label=en and "Minutes" or "Minuten"; p.value,p.min,p.max,p.step=10,1,1440,5
+        elseif control=="text" then p.label=en and "Note" or "Notiz"
+        elseif control=="now" then p.label=en and "New round" or "Neue Runde"
+        else return nil end
+        p.x,p.y,p.w,p.h=300,450,400,90
+        return p
+    elseif kind=="value" then p={type="value",formula={query={source="kills"}},size=24,align="CENTER"}
+    elseif kind=="chart" then p={type="chart",query={source="kills",group="minute",sort="key",limit=30}}
+    elseif kind=="sheet" then p={type="sheet",header=true,columns={{title=en and "What" or "Was"},{title=en and "How many" or "Wie viel",width=300}},rows={{"",""},{"",""},{"",""}}}
+    elseif kind=="table" then p={type="table",header=true,query={source="loot",group="item",measure={agg="sum",field="value"},sort="value",limit=5},
+        columns={{show="key",title=en and "Item" or "Gegenstand"},{show="value",title=en and "Value" or "Wert",width=300}}}
+    else return nil end
+    for k,v in pairs(box) do p[k]=v end
+    return p
+end
+M.NEW_KINDS={"text","checklist","value","chart","table","sheet"}
+M.NEW_CONTROLS={"control_switch","control_cycle","control_number","control_text","control_now"}
+M.NEW_SHAPES={"rect","round","circle","triangle","hexagon","star","line"}
+-- A drawn or ready-made outline (0..1 of the surface, flat list) as a filled piece of its own.
+function M.outlineShape(points,x,y,w,h)
+    local list={}
+    for i=1,#points,2 do
+        list[#list+1]={math.max(0,math.min(1000,math.floor(x+points[i]*w+0.5))),math.max(0,math.min(1000,math.floor(y+points[i+1]*h+0.5)))}
+    end
+    return {type="shape",role="shape",shape="path",points=list,closed=true,fill="#338ced"}
+end
+function M.newShape(kind)
+    if kind=="line" then
+        return {type="shape",role="shape",shape=kind,x=300,y=500,x2=700,y2=500,stroke="#338ced",width=3}
+    end
+    if kind=="triangle" or kind=="hexagon" or kind=="star" then
+        return M.outlineShape(ns.WorkspaceParts.POLYGONS[kind],300,350,400,300)
+    end
+    if kind=="rect" or kind=="round" or kind=="circle" then
+        return {type="shape",role="shape",shape=kind,x=300,y=380,w=400,h=240,fill="#338ced"}
+    end
+end
+
+function M.example(lang)
+    local en=lang=="en"
+    return {
+    background={shape="round",color="#6b4f2a",radius=24},
+    items={
+        {type="shape",role="background",shape="rect",x=80,y=70,w=840,h=880,fill="#ffffff",stroke="#000000",width=2},
+        {type="shape",role="background",shape="path",points={{700,10},{700,150},{740,180},{780,150},{780,40},{750,20},{720,40},{720,130}},stroke="#222222",width=3},
+        {type="checklist",x=120,y=100,w=760,h=210,symbols="status",rows={{text=en and "Gather herbs" or "Kräuter sammeln",state="check"},{text=en and "Sell ore" or "Erz verkaufen",state="cross"},{text=en and "Turn in quest" or "Quest abgeben",state="warn"}},color="#111111"},
+        {type="table",x=120,y=340,w=760,h=300,query={source="loot",group="item",measure={agg="sum",field="value"},sort="value",limit=3},
+            columns={{show="key",title=en and "Item" or "Gegenstand"},{show="value",title=en and "Value" or "Wert"},{show="toggle",title=en and "Price" or "Preis"}},
+            toggle={states={"vendor","auction"},labels={"","AH"}},color="#111111"},
+        {type="value",x=120,y=700,w=240,h=150,formula={op="per_hour",args={{query={source="kills"}}}},size=28,color="#111111"},
+        {type="value",x=400,y=700,w=160,h=150,formula={query={source="kills"}},size=28,color="#111111"},
+        {type="chart",x=600,y=690,w=280,h=180,query={source="money",group="minute",measure={agg="sum",field="amount"},sort="key",limit=30},color="#333333"},
+    },
+    }
+end

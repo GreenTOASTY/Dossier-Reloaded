@@ -1,0 +1,110 @@
+## Interface: 16001
+## Title: OmniView
+## Notes: Local journal of your own gameplay with a free workspace and HUD. Beta.
+## Category: Data Export
+## Author: GreenTOASTY
+## Version: 0.2.62
+## IconTexture: Interface\AddOns\OmniView\Media\Logo
+## X-License: GPL-3.0
+## SavedVariables: OmniViewDB
+## SavedVariablesPerCharacter: OmniViewDBChar
+
+Constants.lua
+Diag.lua
+Journal/Catalog.lua
+Journal/Search.lua
+Journal/Store.lua
+Core.lua
+Journal/Runtime.lua
+Journal/Stats.lua
+Journal/Economy.lua
+Journal/Transactions.lua
+Journal/MailTrade.lua
+Journal/TransactionStock.lua
+Journal/Items.lua
+Journal/Inventory.lua
+Journal/ItemActions.lua
+Journal/Combat.lua
+Journal/Movement.lua
+Journal/Player.lua
+Journal/Progress.lua
+Journal/CombatLog.lua
+Journal/Notices.lua
+Journal/ArchiveReceipt.lua
+Journal/Offload.lua
+Journal/Sightings.lua
+Journal/Battleground.lua
+Journal/Character.lua
+Journal/Integrations.lua
+Journal/Discovery.lua
+Journal/Social.lua
+Journal/Chronicle.lua
+Journal/Archive.lua
+Journal/ClientEvents.lua
+Journal/Extended.lua
+Journal/EventStream.lua
+Journal/ClientGetters.lua
+Journal/ClientFields.lua
+Journal/ClientCensus.lua
+Journal/StateStream.lua
+Journal/Dialogue.lua
+Journal/Status.lua
+Journal/Recording.lua
+Journal/ClientNeeds.lua
+Journal/Health.lua
+Journal/AIBrief.lua
+Journal/Forecast.lua
+Journal/Guard.lua
+Journal/Packing.lua
+Workspace/Provider.lua
+Workspace/HistoryCodec.lua
+Workspace/History.lua
+Workspace/LogEvents.lua
+Workspace/Query.lua
+Workspace/Intervals.lua
+Workspace/Triggers.lua
+Workspace/Conditions.lua
+Workspace/Controls.lua
+Workspace/Route.lua
+Workspace/MapLayers.lua
+Workspace/PinLayer.lua
+Workspace/Json.lua
+Workspace/Spec.lua
+Workspace/FieldHelp.lua
+Workspace/LibraryTree.lua
+Workspace/Simple.lua
+Workspace/Canvas.lua
+Workspace/Freeform.lua
+Workspace/Layout.lua
+Workspace/Parts.lua
+Workspace/Look.lua
+Workspace/Share.lua
+Workspace/Showcase.lua
+UI/Theme.lua
+UI/WorkspaceTheme.lua
+UI/WorkspaceChrome.lua
+UI/ReloadButton.lua
+UI/Locale.lua
+UI/Tips.lua
+UI/Tree.lua
+UI/Standalone.lua
+UI/ExportView.lua
+UI/StorageView.lua
+UI/WorkspaceMapLayers.lua
+UI/WorkspaceMapView.lua
+UI/WorkspaceModelView.lua
+UI/WorkspaceCanvasView.lua
+UI/WorkspaceTurn.lua
+UI/WorkspacePages.lua
+UI/WorkspaceMapEditor.lua
+UI/WorkspaceMapLayerEditor.lua
+UI/WorkspaceShare.lua
+UI/WorkspaceWhen.lua
+UI/WorkspaceBoard.lua
+UI/Tour.lua
+UI/Lessons.lua
+UI/HelpView.lua
+UI/AIHelp.lua
+UI/Setup.lua
+UI/CopyWindow.lua
+UI/Launcher.lua
