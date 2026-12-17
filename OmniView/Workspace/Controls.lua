@@ -146,11 +146,11 @@ end
 function K.get(ws,name,def)
     local owner=K.owner(ws)
     local p=K.find(owner,name,def)
-    local own=type(owner)=="table" and type(owner.controls)=="table" and owner.controls[name]
     if not p then return nil end
     -- a stopwatch: the start of the run that is not stopped yet, so {"since":NAME} is this run
     if p.control=="stopwatch" then local run=K.watchRun(p); return run and run.start or nil end
-    if own==nil or own==false and p.control~="switch" then own=nil end
+    local own
+    if type(owner)=="table" and type(owner.controls)=="table" then own=owner.controls[name] end
     if own==NONE and p.control=="cycle" then return nil end
     if own~=nil and fits(p,own) then return own end
     return p.value

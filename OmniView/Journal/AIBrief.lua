@@ -4,223 +4,220 @@ local _,ns=...
 -- steps across frames, so the game never stalls. Optional pseudonymization (off by default) replaces
 -- names of players and guilds and player GUIDs by stable labels; own free texts are left out then.
 -- Data that the Companion has archived is not in the game any more; the header says so.
-local X={FORMAT="OMNIVIEW-AI/1",VERSION=1,BATCH=250,FRAME_MS=6}
+local X={FORMAT="OMNIVIEW-AI/1",VERSION=2,BATCH=250,FRAME_MS=6}
 ns.AIBrief=X
 local K=ns.Catalog
 
 -- Settings ------------------------------------------------------------------------------------------
-X.PROFILES={"compact","detailed","complete","custom"}
-X.PROFILE_LEVEL={compact=1,detailed=2,complete=3}
-X.RANGES={"session","today","7","30","90","all","custom"}
--- Size targets. Tokens are an estimate (about 2.4 characters per token, numbers are dense). The copy
--- limit is preliminary until the measurement V2 (OmniViewLab) confirms it.
--- Conservative UTF-8 byte budgets leave room for the player's question.
-X.TARGETS={
-    {id="chat",bytes=20000},
-    {id="short",bytes=8000},
-    {id="copy"},
+X.PROFILES={"compact","detailed","complete"}
+X.TOPICS={"gold","loot","progress","combat","world","social","messages","addons","technical"}
+-- Core sources answer the topic's main questions. Extras follow the selected detail level.
+local TOPICS={
+    gold={
+        core={"economy.baseline","economy.delta","economy.receipt","economy.auction","economy.invoice","economy.mail"},
+        extra={"economy.gap","economy.trade","economy.item","economy.stock","price.external","auction.seen"},
+    },
+    loot={
+        core={"item.lootsource","item.lootposition","item.batch","item.detail","combat.kill"},
+        extra={"item.variant","item.sample","item.lootkind","item.action","craft.seen","price.external","loot.message"},
+    },
+    progress={
+        core={"player.xp","quest.state","progress.change","achievement.earned"},
+        extra={"quest.objective","quest.removal","progress.list","achievement.summary","player.played","npc.gossip"},
+    },
+    combat={
+        core={"combat.kill","combat.state","player.life","encounter.state","pvp.match","player.cast"},
+        extra={"player.aura","cooldown.start","combat.killer","combat.meter","pvp.stats","pvp.queue","pvp.objective","item.ammo"},
+    },
+    world={
+        core={"world.zone","movement.edge"},
+        extra={"movement.block","world.explored","world.vignette","rare.seen","travel.taxinodes","world.poi"},
+    },
+    social={
+        core={"chat.message","group.member"},
+        extra={"combat.player","combat.presence","group.roster","guild.event","who.result","inspect.gear"},
+    },
+    messages={core={"game.notice"},extra={"loot.message"}},
+    addons={core={"addon.integration","integration.status"},extra={"price.external","combat.meter"},category="addons"},
+    technical={
+        core={"coverage.gap","journal.recording","session.started","session.ended"},
+        extra={},category="system",
+    },
 }
-X.CHARS_PER_TOKEN=2.4
--- Measurement V3 (11.12.2026): copying worked up to 5 MB, 10 MB froze the client; the edit box shows
--- only about the first 160 KB, Ctrl+C still copies everything.
-X.COPY_LIMIT=4000000
-X.RATIO=0.55 -- export bytes per stored byte (real copy 11.12.2026: 6.46 MB / 11.66 MB), refined after every export
+for _,topic in pairs(TOPICS) do
+    if topic.category then
+        for kind,entry in pairs(K.types) do
+            local category=entry.category
+            while category and category~=topic.category do category=K.categories[category].parent end
+            if category then topic.extra[#topic.extra+1]=kind end
+        end
+    end
+end
+local PROFILE={compact=true,detailed=true,complete=true}
+X.BYTE_LIMIT=20000
+-- Stored bytes per hour are a proxy for the cost of the source in the text export.
+-- The final period still uses the size of the encoded text.
+local RATE_LIMIT={compact=20000,detailed=150000,complete=math.huge}
+local CONTEXT={
+    ["session.started"]=true,["session.ended"]=true,["identity.actor"]=true,["journal.recording"]=true,
+}
+local selectionRevision=0
+local multipartSerial=0
+
+function X.allTopicsSelected(topics)
+    if type(topics)~="table" then return false end
+    for _,id in ipairs(X.TOPICS) do
+        if topics[id]~=true then return false end
+    end
+    return true
+end
 
 function X.settings()
     OmniViewDB=OmniViewDB or {}
     local s=OmniViewDB.aiBrief
-    if type(s)~="table" or s.version~=X.VERSION then
-        s={version=X.VERSION,profile="compact",custom={},range="7",pseudonymize=false,target="chat"}
+    if type(s)~="table" then
+        s={profile="compact",pseudonymize=false}
         OmniViewDB.aiBrief=s
     end
-    -- Upgrade earlier provider presets without resetting profiles, dates or privacy settings.
-    if s.target=="chatgpt_short" then s.target="short"
-    elseif s.target~="chat" and s.target~="short" and s.target~="copy" then s.target="chat" end
-    if type(s.custom)~="table" then s.custom={} end
+    if s.version~=X.VERSION then
+        s.version=X.VERSION
+        s.target,s.custom,s.range,s.from,s.to,s.fit,s.ratio,s.copyLimit=nil,nil,nil,nil,nil,nil,nil,nil
+    end
+    if not PROFILE[s.profile] then s.profile="compact" end
     return s
 end
 
--- R4-148 e (owner 17.12.2026: "alles, was das Spiel kopieren kann" ended with "0 Byte von 2,9 MB"): what the
--- game's text box takes varies with the memory of the session. When it refuses a text, OmniView keeps a lower
--- limit and makes the export again; it never goes below MIN_COPY.
-X.MIN_COPY=100000
-function X.learnCopyLimit(offered,held)
+function X.selection(profile,now)
     local s=X.settings()
-    local base=(type(held)=="number" and held>0) and held or math.floor((tonumber(offered) or X.COPY_LIMIT)*0.6)
-    local limit=math.max(X.MIN_COPY,math.floor(base*0.9))
-    if limit>=(tonumber(offered) or 0) then return nil end
-    s.copyLimit=math.min(limit,X.copyLimit())
-    if ns.Diag then ns.Diag.info("copy","limit learned offered=%s held=%s limit=%d",tostring(offered),tostring(held),s.copyLimit) end
-    return s.copyLimit
-end
-function X.copyLimit()
-    local s=X.settings()
-    return tonumber(s.copyLimit) or X.COPY_LIMIT
-end
-function X.ratio()
-    local s=X.settings()
-    local r=tonumber(s.ratio)
-    if r and r>0.05 and r<5 then return r end
-    return X.RATIO
-end
-
--- Is the type part of the export with the current profile?
-function X.included(kind)
-    local s=X.settings()
-    local t=K.types[kind]
-    if not t then return false end
-    if s.profile=="custom" then return s.custom[kind]==true end
-    return t.level<=(X.PROFILE_LEVEL[s.profile] or 1)
-end
-local function includeFn()
-    return function(key) return X.included(K.kind(key) or key) end
-end
-
--- Recover the period the player chose before optimizing for one specific selection.
-local function clearFit(s)
-    local fit=s.fit
-    if not fit then return end
-    local base=fit.base
-    if type(base)=="table" and type(base.range)=="string" then
-        s.range,s.from,s.to=base.range,base.from,base.to
+    profile=profile or s.profile
+    local limit=RATE_LIMIT[profile]
+    local topics=type(s.topics)=="table" and s.topics or nil
+    local sourceOverrides=topics and s.topicSources or not topics and s.sources
+    local overrides=type(sourceOverrides)=="table" and sourceOverrides[profile]
+    if type(overrides)~="table" then overrides={} end
+    local stats=ns.JournalStats
+    local seconds,byKind=0
+    if limit<math.huge and stats and stats.ready then
+        now=now or time()
+        local from,to=stats.day(now-6*86400),stats.day(now)
+        seconds=stats.played(from,to)
+        if seconds>=1800 then byKind=stats.byKind(from,to) end
     end
-    s.fit=nil
+    local selected,core,extra={},{},{}
+    local allTopics=X.allTopicsSelected(topics)
+    if topics then
+        for id,topic in pairs(TOPICS) do
+            if topics[id]==true then
+                for _,kind in ipairs(topic.core) do core[kind]=true end
+                for _,kind in ipairs(topic.extra) do extra[kind]=true end
+            end
+        end
+    end
+    for kind,t in pairs(K.types) do
+        local observed=byKind and byKind[kind]
+        local rate=observed and observed[2]*3600/seconds or K.rate(kind)
+        if not rate then rate=t.volume and RATE_LIMIT.compact or 0 end
+        local enabled=overrides[kind]
+        local suggested
+        if topics then suggested=core[kind] or ((allTopics or extra[kind]) and rate<limit)
+        else suggested=CONTEXT[kind] or rate<limit end
+        if enabled==true or (enabled~=false and suggested) then selected[kind]=true end
+    end
+    return selected
 end
 
--- Back to the period the player chose, after an export that shortened it by itself.
-function X.restorePeriod() clearFit(X.settings()) end
+function X.setSources(kinds,on)
+    local s=X.settings()
+    local key=type(s.topics)=="table" and "topicSources" or "sources"
+    if type(s[key])~="table" then s[key]={} end
+    local overrides=s[key][s.profile]
+    if type(overrides)~="table" then overrides={}; s[key][s.profile]=overrides end
+    for _,kind in ipairs(kinds) do
+        if K.types[kind] then overrides[kind]=on==true end
+    end
+    selectionRevision,X.lastFit=selectionRevision+1,nil
+end
 
--- Choosing a profile; changing single types turns the current selection into "custom".
+function X.customSources()
+    local s=X.settings()
+    if type(s.topics)=="table" then return true end
+    local overrides=type(s.sources)=="table" and s.sources[s.profile]
+    return type(overrides)=="table" and next(overrides)~=nil
+end
+
+function X.resetSources()
+    local s=X.settings()
+    if X.customSources() then
+        s.topics,s.topicSources=nil,nil
+        if type(s.sources)=="table" then s.sources[s.profile]=nil end
+        selectionRevision,X.lastFit=selectionRevision+1,nil
+    end
+end
+
+function X.setTopic(id,on)
+    if not TOPICS[id] then return end
+    local s=X.settings()
+    if type(s.topics)~="table" then s.topics={} end
+    s.topics[id]=on==true or nil
+    selectionRevision,X.lastFit=selectionRevision+1,nil
+end
+
+function X.setAllTopics(on)
+    local s=X.settings()
+    s.topics={}
+    if on then
+        for _,id in ipairs(X.TOPICS) do s.topics[id]=true end
+    end
+    selectionRevision,X.lastFit=selectionRevision+1,nil
+end
+
+function X.period()
+    local period=X.settings().period
+    if type(period)=="table" and type(period.from)=="number" and type(period.to)=="number" and
+        period.from>=0 and period.from<=period.to and period.to<4102444800 then
+        return period.from,period.to
+    end
+end
+
+function X.setPeriod(from,to)
+    if from~=nil and not (type(from)=="number" and type(to)=="number" and
+        from>=0 and from<=to and to<4102444800) then return false end
+    X.settings().period=from and {from=from,to=to} or nil
+    selectionRevision,X.lastFit=selectionRevision+1,nil
+    return true
+end
+
 function X.setProfile(id)
     local s=X.settings()
-    if (X.PROFILE_LEVEL[id] or id=="custom") and id~=s.profile then
-        clearFit(s)
+    if PROFILE[id] and id~=s.profile then
         s.profile=id
+        selectionRevision,X.lastFit=selectionRevision+1,nil
     end
 end
+
 function X.setPseudonymize(on)
     local s=X.settings()
     on=on==true
-    if (s.pseudonymize==true)~=on then clearFit(s); s.pseudonymize=on end
-end
-function X.set(kinds,on)
-    local s=X.settings()
-    if s.profile~="custom" then
-        local custom={}
-        for kind in pairs(K.types) do if X.included(kind) then custom[kind]=true end end
-        s.custom=custom
-        s.profile="custom"
-    end
-    for _,kind in ipairs(kinds) do
-        if K.types[kind] and X.included(kind)~=(on==true) then
-            clearFit(s)
-            s.custom[kind]=on and true or nil
-        end
-    end
-end
-function X.categoryState(category)
-    local on,total=0,0
-    for _,kind in ipairs(ns.Recording.typesOf(category)) do
-        total=total+1
-        if X.included(kind) then on=on+1 end
-    end
-    if total==0 or on==0 then return "off" end
-    return on==total and "on" or "some"
-end
-
--- Period as "YYYY-MM-DD" days, inclusive; nil = open.
-local function day(at) return ns.JournalStats.day(at) end
--- R1-06: the running session as export period, exact to the second: time and sequence number of
--- its session.started row. nil without a running session.
-function X.sessionStart()
-    local J=ns.ReloadedJournal
-    local seq=J and J.active
-    local row=type(seq)=="number" and J.store and J.store:Get(seq)
-    if row and type(row.observedAt)=="number" then return row.observedAt,seq end
-end
-function X.period(now)
-    local s=X.settings()
-    now=now or time()
-    if s.range=="custom" then return s.from,s.to end
-    if s.range=="session" then
-        local start=X.sessionStart()
-        return day(start or now),day(now)
-    end
-    if s.range=="all" then return nil,nil end
-    if s.range=="today" then return day(now),day(now) end
-    local n=tonumber(s.range) or 7
-    return day(now-(n-1)*86400),day(now)
-end
-function X.setRange(id,from,to)
-    local s=X.settings()
-    s.range=id
-    s.fit=nil
-    if id=="custom" then s.from,s.to=from,to end
-end
-
-local function selection()
-    local s=X.settings()
-    local types={}
-    for kind in pairs(K.types) do if X.included(kind) then types[#types+1]=kind end end
-    table.sort(types)
-    return table.concat(types,",").."|"..s.profile.."|"..tostring(s.pseudonymize).."|"..(ns.Locale and ns.Locale.lang() or "de")
-end
-
-local function targetBudget(id)
-    for _,target in ipairs(X.TARGETS) do
-        if target.id==id then
-            return target.bytes
-        end
+    if (s.pseudonymize==true)~=on then
+        s.pseudonymize=on
+        selectionRevision,X.lastFit=selectionRevision+1,nil
     end
 end
 
-function X.fit()
-    local s=X.settings()
-    local fit=s.fit
-    local budget=fit and targetBudget(s.target)
-    if fit and fit.signature and (fit.signature~=selection() or (budget and fit.limit and fit.limit>budget)) then
-        clearFit(s)
-    end
-    return s.fit
+function X.previewKey()
+    local store=ns.ReloadedJournal and ns.ReloadedJournal.store
+    local stats=ns.JournalStats
+    return table.concat({tostring(store),store and store.size or 0,store and store.base or 0,
+        selectionRevision,tostring(stats and stats.ready),ns.Locale and ns.Locale.lang() or "de"},":")
 end
 
--- Estimate of the export for the current settings: rows, bytes, tokens (all approximate).
-function X.estimate(now)
-    local fit=X.fit()
-    local from,to=X.period(now)
-    if fit then
-        return {rows=fit.rows,bytes=fit.bytes,tokens=math.floor(fit.bytes/X.CHARS_PER_TOKEN+0.5),from=from,to=to}
-    end
-    local rows,stored
-    if X.settings().range=="session" then
-        local _,session=X.sessionStart()
-        if session then rows,stored=ns.JournalStats.sessionTotal(session,includeFn()) end
-    end
-    if not rows then rows,stored=ns.JournalStats.total(includeFn(),from,to) end
-    local bytes=math.floor(stored*X.ratio()+0.5)+1500
-    return {rows=rows,stored=stored,bytes=bytes,tokens=math.floor(bytes/X.CHARS_PER_TOKEN+0.5),from=from,to=to}
-end
-function X.targetBytes(id)
-    local copyLimit=X.copyLimit()
-    return math.min(targetBudget(id) or copyLimit,copyLimit)
-end
--- QA-135: one event of 52 KB (a list of client answers) left no room for anything else. With a size target no
--- single event takes more than a tenth of it; nil = everything is taken.
-function X.lineLimit()
+function X.setMultipart(on)
     local s=X.settings()
-    if s.target=="copy" then return nil end
-    return math.floor(X.targetBytes(s.target)*0.1)
-end
--- Why export is not possible now (nil = possible).
-function X.blocked(now)
-    local J=ns.ReloadedJournal
-    if not (J and J.store) then return "journal" end
-    if X.running or X.fitting then return "running" end
-    local e=X.estimate(now)
-    local fit=X.fit()
-    if e.rows==0 and not (fit and fit.empty) then return "empty" end
-    if e.bytes>X.copyLimit() then return "too-large" end
-    return nil
+    on=on==true
+    if (s.multipart==true)~=on then
+        s.multipart=on
+        selectionRevision,X.lastFit=selectionRevision+1,nil
+    end
 end
 
 -- Pseudonymization -----------------------------------------------------------------------------------
@@ -528,7 +525,7 @@ local HELP={
         "@time setzt die absolute Zeit, @session und @actor wechseln Sitzung und Charakter.",
         "Werte: leer = nicht vorhanden, T/F = ja/nein, [a,b] = Liste, $n=Text definiert eine Abkürzung, $n verwendet sie, ¦ trennt Werte in Rohmeldungen.",
         "Kupferbeträge: 10000 Kupfer = 1 Gold. <item:123> = Item-ID, <spell:123> = Zauber-ID.",
-        "@coverage nennt ab dieser Zeit gewählte Datentypen, die der Spieler nicht aufzeichnet (off leer = alle aufgezeichnet): fehlende Ereignisse dieser Typen bedeuten nichts.",
+        "@coverage nennt deaktivierte Datentypen oder Chatkanäle ab diesem Zeitpunkt. optional=off heißt, dass nur Pflichtdaten aufgezeichnet wurden. Ziehe aus fehlenden Ereignissen keine Schlüsse.",
         "Ordne Name und Volk nur über dieselbe Spieler-ID (guid) zu. Bei verschiedenen Volknamen zur selben ID nenne die Abweichung. Wenn kein Volk erfasst ist, sage „unbekannt“. Namen, Klasse, Ausrüstung und benachbarte Zeilen sind kein Nachweis für das Volk.",
         "Die letzte Zeile ist @end. Fehlt sie, wurde der Text beim Einfügen abgeschnitten: sag das dem Nutzer, bevor du auswertest.",
         "Aussehen: inspect.look und group.look nennen Volk und Geschlecht je guid. combat.player kann das Volk ebenfalls enthalten. inspect.gear und chat.message verknüpfen die guid mit dem beobachteten Namen.",
@@ -539,7 +536,7 @@ local HELP={
         "@time sets the absolute time, @session and @actor switch session and character.",
         "Values: empty = not present, T/F = yes/no, [a,b] = list, $n=text defines an abbreviation, $n uses it, ¦ separates values in raw messages.",
         "Copper amounts: 10000 copper = 1 gold. <item:123> = item ID, <spell:123> = spell ID.",
-        "@coverage names, from that time on, selected data types the player does not record (off empty = all recorded): missing events of those types mean nothing.",
+        "@coverage lists disabled event types or chat channels from that time. optional=off means only essential events were recorded. Do not draw conclusions from missing events.",
         "Match names and races by the same player GUID. If race values disagree for that GUID, report the discrepancy. If no race was recorded, say unknown. Names, classes, gear and adjacent rows do not establish race.",
         "The last line is @end. If it is missing, the text was cut off when pasted: tell the user before you analyse.",
         "Appearance: inspect.look and group.look give race and sex per GUID. combat.player can also report race. inspect.gear and chat.message link that GUID to an observed name.",
@@ -552,6 +549,35 @@ function X.rawSize(v)
     local n=2
     for _,x in pairs(v) do n=n+1+X.rawSize(x) end
     return n
+end
+
+local function lineLimit(profile,limit)
+    return math.floor(limit*(profile=="complete" and 0.5 or 0.1))
+end
+
+local function rowSize(store,row,pseudo)
+    local drop=pseudo and X.DROP_FIELDS[row.type]
+    local bytes=0
+    for _,field in ipairs(store.schemas[row.type].fields) do
+        local name=field.name
+        if not (drop and drop[name]) and not (row.type=="journal.recording@1" and name=="off") then
+            bytes=bytes+X.rawSize(row.fields[name])
+        end
+    end
+    return bytes
+end
+
+local function inTimeOrder(a,b)
+    return a.at<b.at or (a.at==b.at and a.seq<b.seq)
+end
+
+local function coverageLine(row,selected)
+    local off={}
+    for _,id in ipairs(type(row.fields.off)=="table" and row.fields.off or {}) do
+        local kind=type(id)=="string" and id:match("^chat%.message:.+$") and "chat.message" or id
+        if selected[kind] then off[#off+1]=id end
+    end
+    return (row.fields.all==false and " optional=off" or "").." off="..table.concat(off,",")
 end
 X.LOOK_TYPES={["group.member"]=true,["group.look"]=true,["inspect.gear"]=true,["inspect.look"]=true}
 
@@ -644,30 +670,29 @@ local function segmentGate(store,async)
     end
 end
 
--- Runs the export. options: {now, onProgress(done,total), onDone(text, info), lang, sync}
+-- Uses the same encoder for measuring a candidate and writing the final export.
 -- Without sync the work is spread over frames with C_Timer.
 function X.run(options)
     options=options or {}
     local J=ns.ReloadedJournal
     local store=J and J.store
     if not store then return nil,"journal" end
-    if X.running or (X.fitting and not options.trial) then return nil,"running" end
+    if X.running or (X.fitting and not options.window) then return nil,"running" end
     local s=X.settings()
     local lang=options.lang or (ns.Locale and ns.Locale.lang()) or "de"
-    local fit=options.trial or X.fit()
-    local from,to=X.period(options.now)
-    local lo,hi=fit and fit.lo,fit and fit.hi
-    local fromSeq=fit and fit.fromSeq
-    if not fit and s.range=="session" then
-        local start,seq=X.sessionStart()
-        if start then lo,hi,fromSeq=start,options.now or time(),seq end
-    end
-    local limit=options.limit or X.copyLimit()
-    local maxLine=X.lineLimit()
-    local omitted={}
+    local fit=options.window
+    local from,to=X.period()
+    local now=options.now or time()
+    local lo,hi=fit and fit.lo or from,fit and fit.hi or math.min(to or now,now)
+    local fromSeq,toSeq=fit and fit.fromSeq,fit and fit.toSeq
+    local limit=options.limit or X.BYTE_LIMIT
+    local profile=s.profile
+    local maxLine=options.maxLine or lineLimit(profile,limit)
+    local selected=options.selected or X.selection(profile,options.now)
+    local omitted,counts={},{}
     local pseudo=s.pseudonymize==true
     local p=options.names or (pseudo and newPseudonyms(lang) or nil)
-    if options.names then
+    if options.names and not options.keepAliases then
         p.guids,p.targets,p.realms={},{},{}
         p.count.guid,p.count.target,p.count.realm=0,0,0
     end
@@ -676,20 +701,18 @@ function X.run(options)
     local aliases,aliasCount,typeLines={},0,{}
     local rows,lastAt,session,actor=0,nil,nil,nil
     local coverage,people={},{}
+    local priorCoverage
     local first,last
     local candidates=options.candidates
-    local seq,stop=0,candidates and #candidates or math.min(store.size,fit and fit.throughSeq or store.size)
+    local seq,stop=0,candidates and #candidates or store.size
     local phase=pseudo and not candidates and "names" or "rows"
     local bodyBytes=0
-    local labels=ns.Locale and ns.Locale.label or function(e) return e.de end
     X.running=true
 
     local function visible(n) return n>store.base or store.pinned[n] end
     local function inRange(at,index)
-        if not at or (fit and fit.empty) then return false end
-        if lo then return at<=hi and (at>lo or (at==lo and (not fromSeq or index>=fromSeq))) end
-        local d=day(at)
-        return (not from or d>=from) and (not to or d<=to)
+        if not at or at>hi or (at==hi and toSeq and index>toSeq) then return false end
+        return not lo or at>lo or (at==lo and (not fromSeq or index>=fromSeq))
     end
     local function alias(key)
         local a=aliases[key]
@@ -700,7 +723,7 @@ function X.run(options)
         local entry=K.entry(key)
         local cols={}
         for _,f in ipairs(store.schemas[key].fields) do
-            local meta=K.field(key,f.name)
+            local meta=profile~="compact" and K.field(key,f.name)
             if not (pseudo and X.DROP_FIELDS[key] and X.DROP_FIELDS[key][f.name]) then
                 cols[#cols+1]=f.name..(meta and "("..(lang=="de" and meta[1] or meta[2])..")" or "")
             end
@@ -713,13 +736,10 @@ function X.run(options)
     local function emitRow(row)
         local key=row.type
         local at=row.observedAt
-        if maxLine then
-            local n=0
-            for _,f in ipairs(store.schemas[key].fields) do
-                local v=row.fields[f.name]
-                if not (key=="journal.recording@1" and f.name=="off") then n=n+X.rawSize(v) end
-            end
-            if n>maxLine then local kind=K.kind(key); omitted[kind]=(omitted[kind] or 0)+1; return end
+        if rowSize(store,row,pseudo)>maxLine then
+            local kind=K.kind(key)
+            omitted[kind]=(omitted[kind] or 0)+1
+            return
         end
         if row.session~=session then
             session=row.session
@@ -740,7 +760,7 @@ function X.run(options)
             if not (drop and drop[f.name]) then
                 local v=row.fields[f.name]
                 -- @coverage already says this
-                if maxLine and key=="journal.recording@1" and f.name=="off" then v=nil end
+                if key=="journal.recording@1" and f.name=="off" then v=nil end
                 if p and f.name=="sender" and type(row.fields.channel)=="string" and row.fields.channel:find("^monster") then
                     -- speakers of creature lines are creatures, even if a player carries the same name
                 elseif p then
@@ -760,17 +780,14 @@ function X.run(options)
         noteIdentity(people,row)
         bodyBytes=bodyBytes+#line+1
         rows=rows+1
+        local kind=K.kind(key)
+        counts[kind]=(counts[kind] or 0)+1
         first=first or at
         last=at
     end
 
     local function finish()
-        X.running=false
-        local function tooLarge(bytes)
-            if options.onError then options.onError("too-large",bytes) end
-            return nil,"too-large"
-        end
-        if bodyBytes>limit+(options.slack or 0) then return tooLarge() end
+        if bodyBytes>limit+(options.slack or 0) then return nil,"too-large" end
         local head={X.FORMAT}
         -- the last two lines explain the look of group members and are only useful with such rows
         local help=HELP[lang] or HELP.en
@@ -779,27 +796,32 @@ function X.run(options)
         for i,line in ipairs(help) do if looks or i<=#help-2 then head[#head+1]="# "..line end end
         local version=ns.constants and ns.constants.VERSION or "?"
         head[#head+1]="@meta addon="..tostring(version).." created="..iso(options.now or time())
-            .." profile="..s.profile.." period="..(lo and iso(lo) or from or "start").."…"..(hi and iso(hi) or to or "today")
+            .." profile="..profile.." period="..iso(lo or first or hi).."…"..iso(hi)
             .." rows="..rows.." types="..aliasCount.." pseudonymized="..(pseudo and "yes" or "no")
         if fit and fit.cut then
-            head[#head+1]="@shortened "..(lang=="de" and "Der Spieler hat einen längeren Zeitraum gewählt. Enthalten ist nur der jüngste Teil davon (siehe period)."
-                or "The player chose a longer period. Only its most recent part is included (see period).")
+            head[#head+1]="@shortened "..(lang=="de" and "Der Export wurde auf einen passenden Teil des gewählten Zeitraums begrenzt (siehe period)."
+                or "The export was fitted to part of the selected period (see period).")
         end
         if store.base>0 then
             head[#head+1]="@archived "..store.base.." "..(lang=="de"
                 and "ältere Ereignisse sind vom Companion archiviert und nur über dessen Export enthalten"
                 or "older events are archived by the Companion and only included in its export")
         end
-        local left={}
-        for kind,n in pairs(omitted) do left[#left+1]=kind.."="..n end
+        local left,skipped={},0
+        for kind,n in pairs(omitted) do
+            left[#left+1]=kind.."="..n
+            skipped=skipped+n
+        end
         table.sort(left)
         if #left>0 then
-            head[#head+1]="@omitted "..table.concat(left,",").." "..(lang=="de" and "(einzelne Ereignisse, die für dieses Größenziel zu lang sind)"
-                or "(single events that are too long for this size target)")
+            head[#head+1]="@omitted "..table.concat(left,",").." "..(lang=="de" and "(Größenlimit pro Datensatz im Textexport)"
+                or "(text export size limit per record)")
         end
+        table.sort(coverage,inTimeOrder)
+        if priorCoverage then table.insert(coverage,1,priorCoverage) end
         local said
         for _,c in ipairs(coverage) do
-            if c[2]~=said then head[#head+1]="@coverage "..c[1]..c[2]; said=c[2] end
+            if c.line~=said then head[#head+1]="@coverage "..iso(c.at)..c.line; said=c.line end
         end
         local players=playerLines(people,p)
         if #players>0 then
@@ -808,30 +830,40 @@ function X.run(options)
             for _,line in ipairs(players) do head[#head+1]=line end
         end
         local top=table.concat(head,"\n").."\n"..table.concat(typeLines,"\n").."\n@data\n"
-        if options.trial then
+        if options.measureOnly then
             -- only the size counts here; joining up to 4 MB for every try cost a 45 ms frame
             local size=#top+math.max(0,lineBytes-1)+6
-            if size>limit then return tooLarge(size) end
+            if size>limit then return nil,"too-large",size end
             local info={rows=rows,bytes=size,types=aliasCount,from=first,to=last,pseudonymized=pseudo,dictionary=w.dictCount}
-            if options.onDone then options.onDone(nil,info) end
             return nil,info
         end
         local text=top..table.concat(body,"\n").."\n@end\n"
-        if #text>limit then return tooLarge(#text) end
-        -- refine the size model with what this export really produced
-        local stored=options.trial==nil and X.estimate(options.now).stored
-        if not fit and stored and stored>20000 then
-            local measured=(#text-1500)/stored
-            s.ratio=math.floor(((s.ratio or X.RATIO)*0.5+measured*0.5)*1000+0.5)/1000
+        if #text>limit then return nil,"too-large",#text end
+        local info={rows=rows,bytes=#text,types=aliasCount,from=first,to=last,pseudonymized=pseudo,
+            dictionary=w.dictCount,skipped=skipped,omitted=omitted,counts=counts}
+        if ns.Diag and not options.quiet then
+            ns.Diag.info("export","AI export rows=%d bytes=%d profile=%s pseudonymized=%s",rows,#text,profile,tostring(pseudo))
         end
-        local info={rows=rows,bytes=#text,types=aliasCount,from=first,to=last,pseudonymized=pseudo,dictionary=w.dictCount}
-        if ns.Diag then ns.Diag.info("export","AI export rows=%d bytes=%d profile=%s pseudonymized=%s",rows,#text,s.profile,tostring(pseudo)) end
-        if options.onDone then options.onDone(text,info) end
         return text,info
+    end
+
+    local function fail(reason,bytes)
+        X.running=false
+        if options.onError then options.onError(reason,bytes) end
+        return nil,reason
+    end
+    local function complete()
+        local ok,output,info,bytes=pcall(finish)
+        if not ok then return fail(output) end
+        if type(info)=="string" then return fail(info,bytes) end
+        X.running=false
+        if options.onDone then options.onDone(output,info) end
+        return output,info
     end
 
     local ready=segmentGate(store,not options.sync)
     local function step()
+        if options.cancelled and options.cancelled() then return true,"changed" end
         local more=frameBudget(not options.sync)
         while more() do
             seq=seq+1
@@ -850,20 +882,17 @@ function X.run(options)
                     if phase=="names" then
                         collect(p,row)
                     else
-                        if row.type=="journal.recording@1" then
-                            local off=row.fields.off
-                            -- only types this export would contain, and only when the choice changes: the full
-                            -- lists took half of a short export
-                            local own={}
-                            if type(off)=="table" then for _,id in ipairs(off) do if X.included(id) then own[#own+1]=id end end end
-                            if row.observedAt and (inRange(row.observedAt,index) or (not first and
-                                ((lo and row.observedAt<lo) or (not lo and (not from or day(row.observedAt)<=from))))) then
-                                local line={iso(row.observedAt)," off="..table.concat(own,",")}
-                                if not inRange(row.observedAt,index) then coverage[1]=line else coverage[#coverage+1]=line end
+                        local inside=inRange(row.observedAt,index)
+                        if row.type=="journal.recording@1" and row.observedAt then
+                            local at=row.observedAt
+                            if inside or (lo and at<=lo) then
+                                local setting={at=at,seq=index,line=coverageLine(row,selected)}
+                                if inside then coverage[#coverage+1]=setting
+                                elseif not priorCoverage or inTimeOrder(priorCoverage,setting) then priorCoverage=setting end
                             end
                         end
                         local kind=K.kind(row.type)
-                        if inRange(row.observedAt,index) and X.included(kind) then
+                        if inside and selected[kind] then
                             emitRow(row)
                             if bodyBytes>limit+(options.slack or 0) then return true end
                         end
@@ -871,198 +900,295 @@ function X.run(options)
                 end
             end
         end
-        if options.onProgress then options.onProgress(phase=="names" and seq/2 or (pseudo and stop/2+seq/2 or seq),stop) end
         return false
     end
 
     if options.sync or not (C_Timer and C_Timer.After) then
-        local ok,err=pcall(function() while not step() do end end)
-        if not ok then
-            X.running=false
-            if options.onError then options.onError(err) end
-            return nil,err
-        end
-        return finish()
+        local ok,err=pcall(function()
+            local done,reason=step()
+            while not done do done,reason=step() end
+            return reason
+        end)
+        if not ok or err then return fail(err) end
+        return complete()
     end
     local function tick()
-        local ok,done=pcall(step)
-        if not ok then
-            X.running=false
-            if options.onError then options.onError(done) end
-            return
-        end
-        if done then finish() else C_Timer.After(0,tick) end
+        local ok,done,reason=pcall(step)
+        if not ok then fail(done)
+        elseif reason then fail(reason)
+        elseif done then complete()
+        else C_Timer.After(0,tick) end
     end
     C_Timer.After(0,tick)
     return true
 end
 
--- Measure candidate suffixes with the actual encoder. When events share a second, the first
--- event's sequence distinguishes candidate windows. Output stays in original journal order.
--- M4e: the search always covers the period the player chose (kept as fit.base), not the period of an
--- earlier fit, so optimizing again after changing profile or target finds the largest fitting period
--- again instead of only shrinking it (ingame wish 11.12.2026: "immer ... größtmöglicher Export").
-local function basePeriod(base,now)
-    local s=X.settings()
-    local range,from,to=s.range,s.from,s.to
-    s.range,s.from,s.to=base.range,base.from,base.to
-    local a,b=X.period(now)
-    s.range,s.from,s.to=range,from,to
-    return a,b
-end
-function X.optimize(now,onDone)
+-- Check the whole selection first. Only the explicit optimize action searches subperiods.
+function X.prepare(now,onDone,limit,optimize,multipart)
     if X.running or X.fitting then return nil,"running" end
     local store=ns.ReloadedJournal and ns.ReloadedJournal.store
     if not store then return nil,"journal" end
     now=now or time()
-    local signature=selection()
     local s=X.settings()
-    local prior=X.fit()
-    local range,target=s.range,s.target
-    local base=prior and prior.base or {range=s.range,from=s.from,to=s.to}
-    local from,to=basePeriod(base,now)
-    local sinceAt,sinceSeq
-    if base.range=="session" then sinceAt,sinceSeq=X.sessionStart() end
+    X.lastFit=nil
+    local profile,pseudo=s.profile,s.pseudonymize
+    local selected=X.selection(profile,now)
+    local statsReady=ns.JournalStats and ns.JournalStats.ready
+    local revision=selectionRevision
+    local from,to=X.period()
+    local explicit=to~=nil
+    to=math.min(to or now,now)
     local lang=ns.Locale and ns.Locale.lang() or "de"
-    local limit=X.targetBytes(target)
-    local maxLine=X.lineLimit()
-    local names=s.pseudonymize and newPseudonyms(lang) or nil
-    local events,candidates={},{}
-    local seq,stop=0,store.size
+    limit=limit or X.BYTE_LIMIT
+    local maxLine=lineLimit(profile,limit)
+    local partNote=lang=="de"
+        and "# Mehrteiliger Export. Zähle jeden Teil nur einmal. Nutze pro Teil dieselbe Auswertung und führe die Zwischenergebnisse nach dem letzten Teil zusammen. Fehlt @end, bitte um erneutes Einfügen."
+        or "# Multipart export. Count each part once. Use the same analysis for each part and combine the intermediate results after the last part. If @end is missing, ask for that part again."
+    local partLimit=limit-#partNote-100
+    local names=pseudo and newPseudonyms(lang) or nil
+    local estimate=newWriter()
+    local timeline,settings={},{}
+    local seq,stop,base=0,store.size,store.base
     local async=onDone and C_Timer and C_Timer.After
+    local ready=segmentGate(store,async)
     local result,reason
     X.fitting=true
-    local function done(value,err)
+
+    local function done(window,err)
         X.fitting=false
-        result,reason=value,err
-        if onDone then onDone(value,err) end
+        X.lastFit=window
+        result,reason=window,err
+        if onDone then onDone(window,err) end
     end
     local function changed()
-        return s.target~=target or s.range~=range or s.fit~=prior or signature~=selection()
+        return not ns.ReloadedJournal or ns.ReloadedJournal.store~=store or store.base~=base or store.size<stop
+            or (ns.JournalStats and ns.JournalStats.ready)~=statsReady
+            or selectionRevision~=revision or s.profile~=profile or s.pseudonymize~=pseudo or (ns.Locale and ns.Locale.lang()~=lang)
     end
-    local low,high,best,measured
-    -- QA-025: halving alone needs about 17 complete exports. size[i] estimates events i..newest; every
-    -- measured export corrects it, so the next try lands near the border. The bracket low..high and the
-    -- exact check on both sides of the border are the same as before, and so is the result.
-    local size,reach,trials={},nil,0
-    local slope,side,same,lastAt,lastBytes=1,nil,0,nil,nil
-    local estimate=newWriter()
-    local function weigh(row)
-        if maxLine then
-            local raw=0
-            for _,f in ipairs(store.schemas[row.type].fields) do
-                if not (row.type=="journal.recording@1" and f.name=="off") then raw=raw+X.rawSize(row.fields[f.name]) end
+    local function weight(row)
+        if rowSize(store,row,pseudo)>maxLine then return 0 end
+        local drop=pseudo and X.DROP_FIELDS[row.type]
+        local bytes,tail=8,0
+        for _,field in ipairs(store.schemas[row.type].fields) do
+            local name=field.name
+            if not (drop and drop[name]) then
+                local value=row.fields[name]
+                if row.type=="journal.recording@1" and name=="off" then value=nil end
+                local size=#estimate.value(value)
+                if size==0 then tail=tail+1 else bytes,tail=bytes+tail+size+1,0 end
             end
-            if raw>maxLine then return 0 end
         end
-        local n,tail=7,0
-        for _,f in ipairs(store.schemas[row.type].fields) do
-            local text=#estimate.value(row.fields[f.name])
-            if text==0 then tail=tail+1 else n=n+tail+text+1; tail=0 end
-        end
-        return n
+        return bytes
     end
-    local function nearest(wanted)
-        local a,b=math.max(low,reach or low),high
-        if a>b then return math.floor((low+high)/2) end
+    local function firstAtOrAfter(list,at,seq)
+        local a,b=1,#list+1
         while a<b do
             local m=math.floor((a+b)/2)
-            if size[m]<=wanted then b=m else a=m+1 end
+            local item=list[m]
+            if item.at<at or (item.at==at and seq and item.seq<seq) then a=m+1 else b=m end
         end
         return a
     end
-    local function nextTry(i,bytes)
-        trials=trials+1
-        local middle=math.floor((low+high)/2)
-        if not bytes or not size[i] or trials>14 then return middle end
-        if lastAt and size[lastAt]~=size[i] and lastBytes~=bytes then
-            slope=math.max(0.2,math.min(5,(bytes-lastBytes)/(size[i]-size[lastAt])))
+    local function encode(window,callback)
+        if changed() then done(nil,"changed"); return end
+        local candidates={}
+        local first=firstAtOrAfter(timeline,window.lo,window.fromSeq)
+        local after=window.toSeq and firstAtOrAfter(timeline,window.hi,window.toSeq+1) or firstAtOrAfter(timeline,window.hi+1)
+        for i=first,after-1 do
+            candidates[#candidates+1]=timeline[i]
         end
-        lastAt,lastBytes=i,bytes
-        local now=bytes>limit and "over" or "fits"
-        same=now==side and same+1 or 0
-        side=now
-        local guess=nearest(size[i]+(limit-bytes)/slope)
-        -- twice on the same side: step past the border so the bracket closes from both ends
-        local push=same>0 and 2^same-1 or 0
-        return math.max(low,math.min(high,now=="over" and guess+push or guess-push))
+        local start=firstAtOrAfter(settings,window.lo,window.fromSeq)
+        local stop=window.toSeq and firstAtOrAfter(settings,window.hi,window.toSeq+1) or firstAtOrAfter(settings,window.hi+1)
+        -- Only recording changes can supply context from before the chosen period.
+        for i=math.max(1,start-1),stop-1 do
+            local item=settings[i]
+            if i<start or not selected["journal.recording"] then
+                candidates[#candidates+1]=item
+            end
+        end
+        table.sort(candidates,function(a,b) return a.seq<b.seq end)
+        X.run({now=now,lang=lang,sync=not async,window=window,limit=multipart and partLimit or limit,
+            maxLine=maxLine,names=names,keepAliases=multipart,quiet=multipart,candidates=candidates,selected=selected,cancelled=changed,
+            onDone=function(output,info)
+                if changed() then done(nil,"changed"); return end
+                if info.rows==0 and not multipart then callback(nil,info.skipped>0 and "too-large" or "empty"); return end
+                window.rows,window.bytes,window.skipped,window.counts=info.rows,info.bytes,info.skipped,info.counts
+                window.omitted=info.omitted
+                window.output=output
+                callback(window)
+            end,
+            onError=function(err) if changed() then done(nil,"changed") else callback(nil,err) end end})
     end
-    local function save(window,info)
-        if changed() then done(nil,"changed"); return end
-        X.setRange("custom",day(window.lo),day(window.hi))
-        window.rows,window.bytes=info.rows,info.bytes
-        window.signature,window.base,window.limit,window.throughSeq=signature,base,limit,stop
-        s.fit=window
-        done(s.from)
+    local function split(whole)
+        local parts,counts,omitted={},{},{}
+        local left,rows,skipped,bytes=1,0,0,0
+        local budget=math.max(1,partLimit-1600)
+        local weights={[0]=0}
+        for i,event in ipairs(timeline) do weights[i]=weights[i-1]+event.bytes end
+        local function finishParts()
+            if rows==0 then done(nil,skipped>0 and "too-large" or "empty"); return end
+            multipartSerial=multipartSerial+1
+            for i,part in ipairs(parts) do
+                if #parts>1 then
+                    local insert=string.format("@part %d/%d batch=%d-%d\n",i,#parts,now,multipartSerial)..partNote.."\n"
+                    local start=assert(part.output:find("\n",1,true))
+                    part.output=part.output:sub(1,start)..insert..part.output:sub(start+1)
+                end
+                part.bytes=#part.output
+                bytes=bytes+part.bytes
+            end
+            whole.parts,whole.rows,whole.skipped,whole.bytes,whole.counts=parts,rows,skipped,bytes,counts
+            whole.omitted=omitted
+            if ns.Diag then ns.Diag.info("export","AI export parts=%d rows=%d bytes=%d profile=%s",#parts,rows,bytes,profile) end
+            done(whole)
+        end
+        local nextPart
+        local function try(last)
+            local first,tail=timeline[left],timeline[last]
+            local window={lo=first.at,hi=tail.at,fromSeq=first.seq,toSeq=tail.seq}
+            encode(window,function(part,err)
+                if not part then
+                    if err=="too-large" and last>left then
+                        budget=math.max(1,math.min(budget,(weights[last]-weights[left-1])*0.8))
+                        try(math.floor((left+last)/2))
+                        return
+                    end
+                    done(nil,err)
+                    return
+                end
+                parts[#parts+1]=part
+                rows,skipped=rows+part.rows,skipped+part.skipped
+                for kind,n in pairs(part.counts) do counts[kind]=(counts[kind] or 0)+n end
+                for kind,n in pairs(part.omitted) do omitted[kind]=(omitted[kind] or 0)+n end
+                -- Calibrate the next guess from the bytes that actually reached the encoder.
+                local measured=weights[last]-weights[left-1]
+                if measured>0 and last<#timeline then
+                    local target=measured*(partLimit*0.94)/part.bytes
+                    budget=math.floor((budget+math.max(budget*0.6,math.min(budget*2,target)))/2)
+                end
+                left=last+1
+                if async then async(0,nextPart) end
+            end)
+        end
+        nextPart=function()
+            if left>#timeline then finishParts(); return end
+            local right=left
+            while right<#timeline and weights[right+1]-weights[left-1]<=budget do right=right+1 end
+            try(right)
+        end
+        if async then nextPart()
+        else while X.fitting do nextPart() end end
     end
-    local function attempt(i)
-        if changed() then done(nil,"changed"); return end
-        local first,last=events[i],events[#events]
-        local hi=last and last.at or now
-        local window={lo=first and first.at or hi,hi=hi,fromSeq=first and first.seq,empty=not first or nil,cut=i>1 or nil}
-        local function verdict(info,err,bytes)
-            if err and err~="too-large" then done(nil,err); return end
-            if window.empty then
-                if info then save(window,info) else done(nil,"too-large") end
+    local function better(a,b)
+        return not b or a.hi-a.lo>b.hi-b.lo or (a.hi-a.lo==b.hi-b.lo and a.hi>b.hi)
+    end
+    local function search()
+        local buckets={}
+        -- Aggregate each timestamp so a suggested time never hides records from the same second.
+        for _,event in ipairs(timeline) do
+            if event.bytes>0 then
+                local last=buckets[#buckets]
+                if not last or last.at~=event.at then
+                    last={at=event.at,bytes=0}
+                    buckets[#buckets+1]=last
+                end
+                last.bytes=last.bytes+event.bytes
+            end
+        end
+        local n=#buckets
+        if n==0 then done(nil,"too-large"); return end
+        local exhaustive=n<=24
+        local choices,seen={},{}
+        local function add(i,j)
+            local key=i..":"..j
+            if not seen[key] then
+                seen[key]=true
+                choices[#choices+1]={lo=buckets[i].at,hi=buckets[j].at,cut=true,i=i,j=j}
+            end
+        end
+        -- A linear sweep at several budget estimates nominates windows throughout the selected time.
+        -- Compression and headers depend on the window, so only the real encoder can approve one.
+        if exhaustive then
+            for i=1,n do for j=i,n do add(i,j) end end
+        else
+            for _,factor in ipairs({0.52,0.68,0.83,1,1.19,1.48}) do
+                local best,left,bytes={},1,0
+                local budget=math.max(limit*0.16,(limit-1300)*factor)
+                for right,bucket in ipairs(buckets) do
+                    bytes=bytes+bucket.bytes
+                    while left<right and bytes>budget do bytes=bytes-buckets[left].bytes; left=left+1 end
+                    local part=math.min(8,math.floor((right-1)*8/n)+1)
+                    local prior=best[part]
+                    if not prior or bucket.at-buckets[left].at>=buckets[prior[2]].at-buckets[prior[1]].at then
+                        best[part]={left,right}
+                    end
+                end
+                for _,pair in pairs(best) do add(pair[1],pair[2]) end
+            end
+            add(n,n)
+        end
+        table.sort(choices,better)
+        local best,index=nil,0
+        local function refine(side,low,high)
+            if low>high then
+                if side=="left" then refine("right",best.j+1,n) else done(best) end
                 return
             end
-            if info then best,measured=window,info; high=i-1 else low=i+1 end
-            if low<=high then
-                attempt(nextTry(i,info and info.bytes or bytes))
-            elseif best then
-                save(best,measured)
-            else
-                attempt(#events+1)
-            end
+            local index=math.floor((low+high)/2)
+            local i,j=best.i,best.j
+            if side=="left" then i=index else j=index end
+            encode({lo=buckets[i].at,hi=buckets[j].at,cut=true,i=i,j=j},function(fit,err)
+                if err and err~="too-large" and err~="empty" then done(nil,err); return end
+                if fit then best=fit end
+                if (fit~=nil)==(side=="left") then refine(side,low,index-1)
+                else refine(side,index+1,high) end
+            end)
         end
-        X.run({now=now,lang=lang,sync=not async,trial=window,limit=limit,names=names,candidates=candidates,
-            slack=limit*0.1+1000,onDone=function(_,info) verdict(info) end,
-            onError=function(err,bytes) verdict(nil,err,bytes) end})
+        local function trial()
+            index=index+1
+            local candidate=choices[index]
+            if not candidate then
+                if best then refine("left",1,best.i-1) else done(nil,"too-large") end
+                return
+            end
+            encode(candidate,function(fit,err)
+                if err and err~="too-large" and err~="empty" then done(nil,err); return end
+                if fit and exhaustive then done(fit); return end
+                if fit and better(fit,best) then best=fit end
+                trial()
+            end)
+        end
+        trial()
     end
-    local weighed,phase,unordered=0,"collect",false
-    local ready=segmentGate(store,async)
-    local function weighBatch()
-        local more=frameBudget(async)
-        local i=reach or #events+1
-        while more() do
-            if i<=1 or weighed>limit*1.3+20000 then
-                low,high=1,#events
-                attempt(reach and nearest(limit*0.97) or 1)
-                return true
-            end
-            if not ready(events[i-1].seq) then return false end
-            i=i-1
-            local row=store:Get(events[i].seq)
-            weighed=weighed+(row and weigh(row) or 0)
-            size[i],reach=weighed,i
-        end
-        return false
+    local function finish()
+        if #timeline==0 then done(nil,"empty"); return end
+        table.sort(timeline,inTimeOrder)
+        table.sort(settings,inTimeOrder)
+        local whole={lo=from or timeline[1].at,hi=explicit and to or timeline[#timeline].at}
+        if multipart then split(whole); return end
+        encode(whole,function(fit,err)
+            if fit or err~="too-large" or not optimize then done(fit,err); return end
+            search()
+        end)
     end
     local function collectBatch()
-        if phase=="weigh" then return weighBatch() end
+        if changed() then done(nil,"changed"); return true end
         local more=frameBudget(async)
         while seq<stop and more() do
             local i=seq+1
-            if i>store.base or store.pinned[i] then
+            if i>base or store.pinned[i] then
                 if not ready(i) then return false end
                 local row=store:Get(i)
                 if row then
                     if names then collect(names,row) end
                     local at=row.observedAt
-                    if at then
-                        local d=day(at)
-                        local inside=(not from or d>=from) and (not to or d<=to) and at<=now
-                            and (not sinceAt or at>sinceAt or (at==sinceAt and i>=sinceSeq))
-                        local coverage=row.type=="journal.recording@1"
-                        if inside or coverage then
-                            local kind=K.kind(row.type)
-                            local candidate={seq=i,at=at,kind=kind,coverage=coverage}
-                            candidates[#candidates+1]=candidate
-                            if inside and X.included(kind) then
-                                local prior=events[#events]
-                                if prior and prior.at>at then unordered=true end
-                                events[#events+1]=candidate
-                            end
+                    if at and at<=to then
+                        local isSetting=row.type=="journal.recording@1"
+                        local event={at=at,seq=i,coverage=isSetting}
+                        if isSetting then settings[#settings+1]=event end
+                        if (not from or at>=from) and selected[K.kind(row.type)] then
+                            if optimize or multipart then event.bytes=weight(row) end
+                            timeline[#timeline+1]=event
                         end
                     end
                 end
@@ -1070,9 +1196,8 @@ function X.optimize(now,onDone)
             seq=i
         end
         if seq<stop then return false end
-        if unordered then table.sort(events,function(a,b) return a.at<b.at or (a.at==b.at and a.seq<b.seq) end) end
-        phase="weigh"
-        return false
+        finish()
+        return true
     end
     local function tick()
         local ok,finished=pcall(collectBatch)
@@ -1084,25 +1209,24 @@ function X.optimize(now,onDone)
     return result,reason
 end
 
+function X.optimize(now,onDone,limit)
+    local callback=onDone and function(fit,err) onDone(fit,err,fit and fit.output) end
+    return X.prepare(now,callback,limit,true)
+end
+
 -- Extended export through the Companion: the order is kept in SavedVariables (written by the game
 -- at the next reload or logout) and read by the Companion. Nothing leaves the game otherwise.
 X.DOWNLOAD="https://github.com/GreenTOASTY/OmniView/releases"
 function X.queueJob(now)
+    now=now or time()
     local s=X.settings()
     OmniViewDB.exportJobs=type(OmniViewDB.exportJobs)=="table" and OmniViewDB.exportJobs or {}
     local include={}
-    for kind in pairs(K.types) do if X.included(kind) then include[#include+1]=kind end end
+    for kind in pairs(X.selection(s.profile,now)) do include[#include+1]=kind end
     table.sort(include)
-    local fit=X.fit()
-    local from,to=X.period(now)
-    local fromAt,toAt=fit and fit.lo,fit and fit.hi
-    -- R1-06: a session export covers the session from its start up to the moment of the order
-    if not fit and s.range=="session" then
-        local start=X.sessionStart()
-        if start then fromAt,toAt=start,math.max(start,now or time()) end
-    end
-    local job={id=tostring(now or time()),created=now or time(),format=X.FORMAT,profile=s.profile,
-        types=include,from=from,to=to,fromAt=fromAt,toAt=toAt,pseudonymize=s.pseudonymize==true,state="open"}
+    local from,to=X.period()
+    local job={id=tostring(now),created=now,format=X.FORMAT,profile=s.profile,
+        types=include,fromAt=from,toAt=to or now,pseudonymize=s.pseudonymize==true,state="open"}
     local jobs=OmniViewDB.exportJobs
     local ids={}
     for _,old in ipairs(jobs) do ids[old.id]=true end

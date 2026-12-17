@@ -174,6 +174,8 @@ end
 
 function Runtime:Open()
     if self.status ~= "waiting" then return end
+    -- SavedVariables are nil on first install. Leave an existing invalid value for Store.Open to report.
+    if OmniViewDB == nil then OmniViewDB = {} end
     local ok, version, build, _, interface = pcall(GetBuildInfo)
     if ok and not restricted(build) and type(build)=="string" and build:match("^%d+$") then
         self.detectedBuild = build

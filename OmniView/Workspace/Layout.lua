@@ -501,20 +501,26 @@ function L.validate(t)
     for k in pairs(t) do
         if k~="omniview" and k~="name" and k~="range" and k~="scope" and k~="pages" and k~="components" then err("unknown-key",tostring(k)) end
     end
-    local components={}
+    local components,known,knownDefs={},{},{}
     if t.components~=nil then
         if type(t.components)~="table" or #t.components>Spec.MAX_PACKAGE then err("components")
         else
             for i,def in ipairs(t.components) do
                 local clean,errs=Spec.validate(def)
-                if clean then components[#components+1]=clean
-                else err("component",tostring(i)..": "..tostring(errs and errs[1] and errs[1].code)) end
+                if clean and known[clean.id] then
+                    errors[#errors+1]={code="duplicate-id",detail=clean.id,index=i}
+                elseif clean then
+                    components[#components+1]=clean
+                    known[clean.id],knownDefs[clean.id]=true,clean
+                else
+                    for _,problem in ipairs(errs) do
+                        problem.index=i
+                        errors[#errors+1]=problem
+                    end
+                end
             end
         end
     end
-    local known={}
-    local knownDefs={}
-    for _,c in ipairs(components) do known[c.id]=true; knownDefs[c.id]=c end
     local range=L.workspaceRange(t.range)
     if type(t.range)=="table" and not range then err("range","workspace") end
     local ws={name=Spec.plain(t.name,24),range=range or "session",

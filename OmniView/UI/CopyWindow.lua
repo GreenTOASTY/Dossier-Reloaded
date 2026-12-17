@@ -9,9 +9,11 @@ ns.UI=ns.UI or {}
 ns.UI.CopyWindow=W
 local TEXT={
     de={COPY_PICK="Klicke in den Text, dann ist wieder alles markiert.",COPY_DONE="Strg+C erkannt: Der ganze Text (%s) ist kopiert. Füge ihn jetzt mit Strg+V ein.",
-        COPY_LOST="Das Spiel hat den Text nicht vollständig angenommen (%s von %s). Wähle einen kürzeren Zeitraum."},
+        COPY_LOST="Das Spiel hat den Text nicht vollständig angenommen (%s von %s).",
+        COPY_PREVIOUS="Vorheriger Teil",COPY_NEXT="Nächster Teil",COPY_FINISH="Schließen"},
     en={COPY_PICK="Click into the text to select all of it again.",COPY_DONE="Ctrl+C received: the whole text (%s) is copied. Paste it now with Ctrl+V.",
-        COPY_LOST="The game did not accept the whole text (%s of %s). Choose a shorter period."},
+        COPY_LOST="The game did not accept the whole text (%s of %s).",
+        COPY_PREVIOUS="Previous part",COPY_NEXT="Next part",COPY_FINISH="Close"},
 }
 for lang,t in pairs(TEXT) do for k,v in pairs(t) do ns.Locale.TEXT[lang][k]=v end end
 local function T(...) return ns.Locale.get(...) end
@@ -97,7 +99,7 @@ local function build()
     end
     edit:SetScript("OnTextChanged",function(self,user)
         -- the selected text is only there to be copied: typing or cutting must not change it
-        if W.reading and user then self:SetText(W.text); W:SelectAll() end
+        if (W.reading or W.navigation) and user then self:SetText(W.text); W:SelectAll() end
         if not W.reading then relayout() end
     end)
     edit:SetScript("OnEscapePressed",function(self) self:ClearFocus(); frame:Hide() end)
@@ -115,13 +117,29 @@ local function build()
     reader:SetScript("OnMouseWheel",function(_,delta) W:Scroll(delta>0 and -3 or 3) end)
     bar:SetScript("OnValueChanged",function(_,value) if not W.moving then W:ScrollTo(value/1000) end end)
     scroll:SetScript("OnSizeChanged",relayout)
+    local previous=Theme.CreateButton(frame,T("COPY_PREVIOUS"),146,24,"default",function()
+        local nav=W.navigation
+        if nav and nav.index>1 then nav.show(nav.index-1) end
+    end)
+    previous:SetPoint("BOTTOMLEFT",14,12)
+    previous:Hide()
+    local nextPart=Theme.CreateButton(frame,T("COPY_NEXT"),146,24,"primary",function()
+        local nav=W.navigation
+        if nav and not W.lost then
+            if nav.index<nav.total then nav.show(nav.index+1) else frame:Hide() end
+        end
+    end)
+    nextPart:SetPoint("BOTTOMRIGHT",-14,12)
+    nextPart:Hide()
     frame:SetScript("OnHide",function()
         edit:ClearFocus()
         -- megabytes are given back
-        if W.reading then W.reading=false; W.text=""; edit:SetText(""); words:SetText("") end
+        if W.reading or W.navigation then W.reading=false; W.text=""; edit:SetText(""); words:SetText("") end
+        W.navigation=nil
     end)
     W.frame,W.header,W.scroll,W.edit,W.relayout,W.note,W.area=frame,header,scroll,edit,relayout,note,area
     W.reader,W.words,W.bar,W.marked=reader,words,bar,marked
+    W.previous,W.nextPart=previous,nextPart
 end
 
 function W:SelectAll()
@@ -163,34 +181,16 @@ function W:ScrollTo(share)
     self:Draw()
 end
 
--- QA-135: several versions of the same text as a row of buttons. choices[i]={label=,tip=,note=,text=function}
-function W:ShowChoices(choices,title,start)
+function W:ShowText(text,title,note,nav)
     if not self.frame then build() end
-    local Theme=ns.Theme
-    self.pick=self.pick or {}
-    local function show(n)
-        local c=choices[n]
-        self.choices=#choices
-        local text=c.text()
-        self:ShowText(text,title,type(c.note)=="function" and c.note() or c.note,true)
-        for i,b in ipairs(self.pick) do if choices[i] then b:SetLabel((i==n and "• " or "")..choices[i].label) end end
+    self.navigation=nav
+    self.previous:SetShown(nav~=nil)
+    self.nextPart:SetShown(nav~=nil)
+    if nav then
+        self.previous:SetEnabled(nav.index>1)
+        self.nextPart:SetEnabled(true)
+        self.nextPart:SetLabel(T(nav.index<nav.total and "COPY_NEXT" or "COPY_FINISH"))
     end
-    for i,c in ipairs(choices) do
-        local b=self.pick[i]
-        if not b then
-            b=Theme.CreateButton(self.frame,c.label,238,22,"default",function(button) button.show() end)
-            b:SetPoint("TOPLEFT",14+(i-1)*244,-(Theme.HEADER_HEIGHT+10))
-            self.pick[i]=b
-        end
-        b.show=function() show(i) end
-        Theme.SetTip(b,c.tip)
-    end
-    show(choices[start or 1] and start or 1)
-end
-
-function W:ShowText(text,title,note,chosen)
-    if not self.frame then build() end
-    for i,b in ipairs(self.pick or {}) do b:SetShown(chosen and i<=self.choices or false) end
     self.header.title:SetText(title or "OmniView")
     local Theme=ns.Theme
     text=text or ""
@@ -200,14 +200,14 @@ function W:ShowText(text,title,note,chosen)
     self.note:SetText(note)
     self.note:SetShown(note~="")
     self.noteText=note
-    local top=Theme.HEADER_HEIGHT+10+(chosen and 30 or 0)
+    local top=Theme.HEADER_HEIGHT+10
     self.note:ClearAllPoints()
     self.note:SetPoint("TOPLEFT",16,-top); self.note:SetPoint("RIGHT",-16,0)
     if note~="" then
         top=top+math.ceil(self.note.GetStringHeight and self.note:GetStringHeight() or 28)+8
     end
     self.area:ClearAllPoints()
-    self.area:SetPoint("TOPLEFT",14,-top); self.area:SetPoint("BOTTOMRIGHT",-14,14)
+    self.area:SetPoint("TOPLEFT",14,-top); self.area:SetPoint("BOTTOMRIGHT",-14,nav and 46 or 14)
     self.reading,self.text,self.at,self.rows,self.lost,self.held=reading,text,1,nil,nil,nil
     self.reader:SetShown(reading); self.bar:SetShown(reading)
     local own=rawget(self.scroll,"ScrollBar") or _G.OmniViewCopyScrollScrollBar
@@ -215,14 +215,15 @@ function W:ShowText(text,title,note,chosen)
     self.edit:SetAlpha(reading and 0 or 1)
     self.frame:Show()
     self.edit:SetText(text)
-    if reading then
-        local held=#(self.edit:GetText() or "")
-        self.held=held
-        if held<#text then
-            self.lost=true
-            self.note:SetText(T("COPY_LOST",ns.Locale.bytes(held),ns.Locale.bytes(#text)))
-        end
-        if ns.Diag then ns.Diag.info("copy","text bytes=%d held=%d",#text,held) end
+    local held=#(self.edit:GetText() or "")
+    self.held=held
+    if held<#text then
+        self.lost=true
+        if nav then self.nextPart:SetEnabled(false) end
+        self.note:SetText(T("COPY_LOST",ns.Locale.bytes(held),ns.Locale.bytes(#text)))
+    end
+    if ns.Diag and (reading or self.lost) then
+        ns.Diag.info("copy","text bytes=%d held=%d",#text,held)
     end
     self.relayout()
     self:SelectAll()

@@ -238,7 +238,17 @@ function Q.fields(q)
             if type(pair)~="table" or type(pair[1])~="string" or type(pair[2])~="string" then return nil,"join fields" end
             for key in pairs(pair) do if key~=1 and key~=2 then return nil,"join fields" end end
             local _,leftKey=Q.linkField(pair[1])
-            if not Q.linkCompatible(leftKey or pair[1],fields[pair[1]],pair[2],right[pair[2]]) then return nil,"join fields" end
+            local leftMeta,rightMeta=fields[pair[1]],right[pair[2]]
+            if not Q.linkCompatible(leftKey or pair[1],leftMeta,pair[2],rightMeta) then
+                local function name(field)
+                    return field:sub(1,80):gsub("[%c|]","?")
+                end
+                local detail
+                if not leftMeta then detail="unknown left field "..name(pair[1]).." ("..name(id).." or earlier join)"
+                elseif not rightMeta then detail="unknown right field "..name(pair[2]).." ("..name(link.source)..")"
+                else detail="incompatible keys "..name(pair[1]).." and "..name(pair[2]) end
+                return nil,"join fields "..i..": "..detail
+            end
         end
         for key,meta in pairs(right) do
             -- Loot value depends on the valuation rules of the base query.

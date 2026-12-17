@@ -1,69 +1,115 @@
 local _,ns=...
--- P6.5 Page "AI export" of the new OmniView window: profile, period, export filter tree, size display,
--- export in steps, extended export through the Companion (order + download link, no URL opening).
+-- In-game AI export and orders for the Companion.
 local S=ns.UI.Standalone
 local L=ns.Locale
 local X=ns.AIBrief
 local function T(key,...) return L.get(key,...) end
-local function targetLabel(id) return T("TARGET_"..id) end
 
 local TEXT={
-    de={EX_PERIOD_HEAD="ZEITRAUM DES EXPORTS",EX_PERIOD_FIT="OPTIMIERT · GENAU DIESER ZEITRAUM WIRD EXPORTIERT",
-        EX_CAN="Was du damit auswerten kannst",EX_ASK_AI="Was sage ich jetzt der KI?",TIP_EX_ASK_AI="Öffnet fertige Fragen, die du mit deinem Export bei der KI einfügen kannst.",EX_CAN_NOTE="Einzelne Kampflog-Treffer stehen nie im KI-Export. Im Spiel gibt es sie als Element, außerhalb in der Datenbank des Companion.",
-        EX_WHY_compact="Für schnelle Fragen: Was habe ich verdient, gelevelt, geschafft? Braucht am wenigsten Platz und deckt deshalb den längsten Zeitraum ab.",
-        EX_WHY_detailed="Für genaue Fragen: Wo lohnt sich das Farmen, wie spiele ich, was war los? Braucht viel mehr Platz, also eher einzelne Tage.",
-        EX_WHY_complete="Wenn wirklich nichts fehlen darf, auch Marktpreise und andere Spieler. Nur für kurze Zeiträume.",
-        EX_WHY_custom="Deine eigene Auswahl. Links hakst du an, was mit soll.",
-        EX_Q1="Gold: Einnahmen, Ausgaben, pro Stunde",EX_Q2="Kills, Erfahrung und Quests",EX_Q3="Eigene Auktionen und Post",
-        EX_Q4="Tode, Bosskämpfe, Schlachtfelder",EX_Q5="Ausrüstung und Talente",EX_Q6="Beute mit Fundort",
-        EX_Q7="Laufwege und Farmrouten",EX_Q8="Zauber, Auren, Abklingzeiten",EX_Q9="Chat und Spielmeldungen",
-        EX_Q10="Gegner und Spieler, die du gesehen hast",EX_Q11="Marktpreise aus dem Auktionshaus",EX_Q12="Ausrüstung anderer und /wer",EX_Q13="Aktionsleisten und Tastenbelegung",
-        EX_PROFILE="Profil",EX_PERIOD="Zeitraum",PROFILE_compact="Kompakt",PROFILE_detailed="Detailliert",
-        PROFILE_complete="Vollständig",PROFILE_custom="Benutzerdefiniert",RANGE_session="Sitzung",RANGE_today="Heute",RANGE_7="7 Tage",
-        RANGE_30="30 Tage",RANGE_90="90 Tage",RANGE_all="Alles",RANGE_custom="Eigener",EX_OPTIMIZE="Zeitraum optimieren",EX_FITTING="Passenden Zeitraum berechnen … Du kannst das Fenster schließen oder die Seite wechseln.",EX_OPTIMIZE_TIP="Behält den jüngsten Teil des gewählten Zeitraums, der mit den gewählten Quellen ins Größenziel passt.",EX_FIT_CHANGED="Auswahl geändert. Bitte erneut optimieren.",SPAN_D="Tage",SPAN_H="Stunden",SPAN_M="Minuten",SPAN_S="Sekunden",EX_FIT_EMPTY="Der Exportkopf passt. Kein Ereignis passt in die Auswahl oder das gewählte Ziel.",EX_FIT_OK="Passt: die letzten %s (%s bis %s), %s Ereignisse, %d %% des Ziels.",
-        EX_PERIOD_TEXT="%s bis %s",EX_START="Beginn",EX_TODAY="heute",EX_NOW="jetzt",EX_PSEUDO="Namen pseudonymisieren",
-        EX_TARGET="Exportgröße: %s",EX_TARGET_TIP="„Chat“ ist die Voreinstellung. Wenn die Nachricht beim Senden hängen bleibt, wähle „Chat, kurz“ und erstelle den Export neu. „Zum Speichern“ ist für lange Texte, die du zum Beispiel in einen Texteditor kopierst. Große Dateien erstellt der erweiterte Export.",
-        TARGET_chat="Chat (empfohlen)",TARGET_short="Chat, kurz",TARGET_copy="Zum Speichern",
-        EX_SIZE="Geschätzt %s · ca. %s Token · %s Ereignisse · Grenze %s Byte",
-        EX_RUN="KI-Export erstellen",EX_RUNNING="Export läuft … %d %%",EX_EXTENDED="Erweiterter Export …",
-        BLOCK_journal="Das Journal ist noch nicht bereit.",BLOCK_running="Ein Export läuft bereits.",
-        BLOCK_empty="Im gewählten Zeitraum gibt es keine Daten dieser Auswahl.",
-        BLOCK_too_large="Zu viel für einmal Kopieren. Beim Erstellen wird der jüngste Teil genommen, der hineinpasst. Alles auf einmal geht nur mit dem erweiterten Export.",
-        EX_OVER="Mehr, als das Ziel erlaubt. Beim Erstellen wird der jüngste Teil genommen, der hineinpasst.",EX_READY="Bereit.",
-        EX_CUT="Nur die letzten %s passten ins Größenziel. ",EX_DONE="Fertig: %s Ereignisse, %s. Alles ist markiert. Strg+C kopiert den Text.",EX_FAILED="Export fehlgeschlagen: %s",
-        EX_SHRINK="Das Spiel hat nur %s von %s angenommen. OmniView verkürzt den Zeitraum und erstellt den Export neu.",EX_COPY="Alles ist markiert (%s Byte). Strg+C kopiert den Text in die Zwischenablage.",
-        EX_WINDOW="OmniView KI-Export",EX_NO_OPTIMUM="Selbst die jüngste Sekunde dieser Auswahl ist zu groß. Weniger Datentypen oder ein größeres Ziel wählen.",
+    de={
+        EX_DETAIL="Detailstufe",PROFILE_compact="Leicht",PROFILE_detailed="Mittel",PROFILE_complete="Alle Quellen",
+        EX_WHY_compact="Datentypen mit geringem Platzbedarf. Chat und Marktbeobachtungen können schon hier enthalten sein, wenn sie wenig Platz brauchen.",
+        EX_WHY_detailed="Zusätzlich Datentypen mit mittlerem Platzbedarf, etwa dichter Chat oder viele Zauberaufzeichnungen.",
+        EX_WHY_complete="Zusätzlich besonders große Datenquellen, etwa dichte Wegaufzeichnungen und gepackte Client-Daten.",
+        EX_PERIOD_HEAD="Zeitraum",EX_PERIOD_ALL="Gesamter Zeitraum",EX_PERIOD_RESET="Alles",
+        EX_ACTUAL="Geprüfter Exportzeitraum: %s",EX_PERIOD_CHANGE="Kalender öffnen und Anfang und Ende wählen.",
+        EX_SOURCE_COUNT="%d von %d Datenquellen ausgewählt",EX_SOURCE_SEARCH="Datenquellen suchen",
+        EX_SOURCE_RESET="Vorauswahl wiederherstellen",
+        EX_TOPICS="Themen",EX_TOPIC_DEFAULT="Themen · Profilvorauswahl aktiv",
+        EX_TOPIC_TIP="Wähle ein oder mehrere Themen. Die Detailstufe steuert Zusatzquellen; einzelne Häkchen unten kannst du weiter ändern.",
+        EX_TOPIC_ALL="Alle Themen",EX_TOPIC_ALL_TIP="Wählt alle Themen auf einmal. Mit „Alle Quellen“ umfasst das auch große Datensätze. Einzelne Quellen kannst du unten weiter an- und abwählen.",
+        EX_TOPIC_gold="Gold & Handel",EX_TOPIC_loot="Beute & Farmen",EX_TOPIC_progress="Fortschritt",
+        EX_TOPIC_combat="Kampf & PvP",EX_TOPIC_world="Wege & Welt",EX_TOPIC_social="Chat & Mitspieler",
+        EX_TOPIC_messages="Spielmeldungen",EX_TOPIC_addons="Andere Add-ons",EX_TOPIC_technical="Technik",
+        EX_TOPIC_TIP_messages="Systemmeldungen und NPC-Sprache zeigen zum Beispiel, was das Spiel gemeldet oder ein NPC gesagt hat.",
+        EX_TOPIC_TIP_addons="Zeigt, welche Add-ons Daten liefern. Je nach Detailstufe kommen zum Beispiel Marktpreise oder Kampfstatistiken hinzu.",
+        EX_TOPIC_TIP_technical="Hilft bei Fragen zu Aufzeichnungslücken, Client-Problemen und Leistung. Große Rohdaten hängen von der Detailstufe ab.",
+        EX_Q_LOOT="Was habe ich wo erbeutet?",EX_Q_WORLD="Wo war ich unterwegs?",
+        EX_OPTIMIZE="Zeitraum optimieren",EX_OPTIMIZING="Suche passenden Abschnitt …",
+        EX_TOO_LARGE="Zu groß für eine Nachricht. Optimiere den Zeitraum oder aktiviere mehrere Teile.",
+        EX_FITS="Passt in eine Chatnachricht",EX_OPTIMIZED="Optimierter Zeitraum übernommen",
+        EX_QUESTIONS="Was lässt sich damit beantworten?",
+        EX_Q_ADVENTURE="Wie lief mein Abenteuer ab? Erzähle es als Geschichte.",
+        EX_Q_MONEY="Wie viel Gold kam rein oder ging raus?",EX_Q_PROGRESS="Was habe ich geschafft (Kills, EP, Quests)?",
+        EX_Q_CHAT="Was wurde im Chat gesagt?",EX_Q_CAST="Welche Zauber habe ich gewirkt?",
+        EX_Q_PLAYERS="Wann bin ich welchen Spielern begegnet?",
+        EX_Q_MESSAGES="Was haben das Spiel und NPCs gemeldet?",
+        EX_Q_ADDONS="Welche Add-on-Anbindungen waren aktiv?",
+        EX_Q_TECHNICAL="Wo gab es Aufzeichnungslücken?",
+        EX_Q_ON="Quellen dabei",EX_Q_PART="Teilweise · fehlt: %s",EX_Q_OFF="Fehlt: %s",EX_Q_EMPTY="Im Zeitraum fehlen Daten: %s",
+        EX_PERIOD_TEXT="%s bis %s",EX_PSEUDO="Namen pseudonymisieren",
+        EX_RUN="KI-Export erstellen",EX_EXTENDED="Erweiterter Export …",EX_ASK_AI="Hilfe zum KI-Export",
+        EX_SPLIT_TIP="Größere Zeiträume kannst du in Teilen im selben Chat auswerten. Das geht auch ohne Abo und Companion, wenn deine KI Textchats im Gastmodus anbietet.",
+        EX_FITTING="Prüfe den gewählten Zeitraum …",EX_EMPTY="Für diese Quellen liegen im gewählten Zeitraum keine Ereignisse vor.",
+        EX_NO_OPTIMUM="Die aufgezeichneten Einträge sind für eine Chatnachricht zu groß. Wähle eine niedrigere Detailstufe oder nutze den erweiterten Export.",
+        EX_FAILED="Export fehlgeschlagen: %s",EX_CHANGED="Die Auswahl hat sich geändert. Wähle den Zeitraum erneut.",
+        EX_DONE="%s Ereignisse · %s",EX_SKIPPED_ONE="1 Eintrag wegen Größe ausgelassen",
+        EX_SKIPPED="%s Einträge wegen Größe ausgelassen",EX_COPY="Alles ist markiert. Strg+C kopiert den Text.",
+        EX_WINDOW="OmniView KI-Export",EX_COPY_REJECTED="Das Spiel hat den Text abgelehnt.",EX_JOURNAL="Das Journal ist noch nicht bereit.",
+        EX_MULTIPART="In mehrere Teile aufteilen",
+        EX_MULTIPART_TIP="Kopiere jeden Teil mit Strg+C. Füge ihn mit Strg+V als eigene Nachricht in denselben KI-Chat ein. Kehre zurück und klicke auf „Nächster Teil“. Stelle deine Gesamtfrage nach dem letzten Teil.",
+        EX_MULTIPART_READY="%d Teile zum Kopieren",
+        EX_PART_TITLE="KI-Export · Teil %d von %d",
+        EX_PART_COPY="Drücke Strg+C und sende diesen Teil mit Strg+V als eigene Nachricht im selben KI-Chat.",
+        EX_PART_NEXT="Kehre danach zu OmniView zurück und klicke auf „Nächster Teil“.",
+        EX_PART_LAST="Wenn du diesen letzten Teil gesendet hast, stelle im Chat deine Frage zum gesamten Export.",
+        EX_PART_TOO_LARGE="Ein Teil passt nicht in eine Nachricht. Wähle weniger Quellen oder nutze den erweiterten Export.",
+        EX_ARCHIVE="Für archivierte Daten, einzelne Kampflog-Treffer und große Dateien gibt es den erweiterten Export mit dem Companion.",
         DLG_TITLE="Erweiterter Export mit dem OmniView Companion",
         DLG_TEXT="Größere Exporte, archivierte Daten und Dateien erstellt der OmniView Companion (Windows) außerhalb des Spiels. Add-ons dürfen keine Webseiten öffnen: Der Link unten ist markiert, mit Strg+C kopieren und im Browser einfügen.\n\nDein Exportauftrag wird in den gespeicherten Add-on-Daten abgelegt. Das Spiel schreibt diese Daten erst beim Neuladen der Oberfläche oder beim Ausloggen; danach findet der Companion den Auftrag.",
         DLG_RETRY="Jetzt Oberfläche neu laden",DLG_CLOSE="Schließen",
         DLG_QUEUED="Auftrag angelegt. Bleibt dieses Fenster offen, nach dem Kampf neu laden oder /reload eingeben. Danach im Companion „Offene Exportaufträge ausführen“ wählen.",
         DLG_QUEUE_RELOAD="Exportauftrag anlegen und neu laden",
         DLG_RELOAD_HINT="Ein Klick legt den Auftrag an und lädt die Oberfläche neu (wie /reload). Danach den Companion starten."},
-    en={EX_PERIOD_HEAD="EXPORT PERIOD",EX_PERIOD_FIT="OPTIMIZED · EXACTLY THIS PERIOD IS EXPORTED",
-        EX_CAN="What you can evaluate with it",EX_ASK_AI="What do I tell the AI now?",TIP_EX_ASK_AI="Opens ready-made questions you can paste into the AI together with your export.",EX_CAN_NOTE="Single combat log hits are never part of the AI export. In the game they are available as an element, outside in the Companion's database.",
-        EX_WHY_compact="For quick questions: what did I earn, level, get done? Takes the least space and so covers the longest period.",
-        EX_WHY_detailed="For precise questions: where is farming worth it, how do I play, what happened? Takes far more space, so rather single days.",
-        EX_WHY_complete="When nothing may be missing, including market prices and other players. Only for short periods.",
-        EX_WHY_custom="Your own selection. Tick on the left what should be included.",
-        EX_Q1="Gold: income, expenses, per hour",EX_Q2="Kills, experience and quests",EX_Q3="Own auctions and mail",
-        EX_Q4="Deaths, boss fights, battlegrounds",EX_Q5="Gear and talents",EX_Q6="Loot with its location",
-        EX_Q7="Paths and farming routes",EX_Q8="Spells, auras, cooldowns",EX_Q9="Chat and game messages",
-        EX_Q10="Enemies and players you saw",EX_Q11="Market prices from the auction house",EX_Q12="Gear of others and /who",EX_Q13="Action bars and key bindings",
-        EX_PROFILE="Profile",EX_PERIOD="Period",PROFILE_compact="Compact",PROFILE_detailed="Detailed",
-        PROFILE_complete="Complete",PROFILE_custom="Custom",RANGE_session="Session",RANGE_today="Today",RANGE_7="7 days",
-        RANGE_30="30 days",RANGE_90="90 days",RANGE_all="All",RANGE_custom="Custom",EX_OPTIMIZE="Optimize period",EX_FITTING="Finding a period that fits … You can close the window or switch pages.",EX_OPTIMIZE_TIP="Keeps the most recent part of the selected period whose selected sources fit the size limit.",EX_FIT_CHANGED="Selection changed. Optimize again.",SPAN_D="days",SPAN_H="hours",SPAN_M="minutes",SPAN_S="seconds",EX_FIT_EMPTY="The export header fits. No event matches the selection or fits the target.",EX_FIT_OK="Fits: the last %s (%s to %s), %s events, %d %% of the target.",
-        EX_PERIOD_TEXT="%s to %s",EX_START="start",EX_TODAY="today",EX_NOW="now",EX_PSEUDO="Pseudonymize names",
-        EX_TARGET="Export size: %s",EX_TARGET_TIP="“Chat” is the default. If sending the message fails, choose “Chat, short” and create a fresh export. “For saving” makes a long export you can copy into a text editor. Use the extended export for large files.",
-        TARGET_chat="Chat (recommended)",TARGET_short="Chat, short",TARGET_copy="For saving",
-        EX_SIZE="Estimated %s · around %s tokens · %s events · limit %s bytes",
-        EX_RUN="Create AI export",EX_RUNNING="Exporting … %d %%",EX_EXTENDED="Extended export …",
-        BLOCK_journal="The journal is not ready yet.",BLOCK_running="An export is already running.",
-        BLOCK_empty="There is no data of this selection in the chosen period.",
-        BLOCK_too_large="Too much for one copy. Creating takes the most recent part that fits. Only the extended export takes everything at once.",
-        EX_OVER="More than the target allows. Creating takes the most recent part that fits.",EX_READY="Ready.",
-        EX_CUT="Only the last %s fitted the size target. ",EX_DONE="Done: %s events, %s. Everything is selected. Press Ctrl+C to copy.",EX_FAILED="Export failed: %s",
-        EX_SHRINK="The game took only %s of %s. OmniView shortens the period and creates the export again.",EX_COPY="Everything is selected (%s bytes). Ctrl+C copies the text to the clipboard.",
-        EX_WINDOW="OmniView AI export",EX_NO_OPTIMUM="Even the newest second exceeds the target. Select fewer data types or a larger target.",
+    en={
+        EX_DETAIL="Detail level",PROFILE_compact="Light",PROFILE_detailed="Medium",PROFILE_complete="All sources",
+        EX_WHY_compact="Sources with a small footprint. Chat and market observations can be included here when they use little space.",
+        EX_WHY_detailed="Adds sources with a medium footprint, such as busy chat or frequent spell casts.",
+        EX_WHY_complete="Adds the largest sources, such as dense movement tracks and packed client data.",
+        EX_PERIOD_HEAD="Period",EX_PERIOD_ALL="All dates",EX_PERIOD_RESET="Reset dates",
+        EX_ACTUAL="Checked export period: %s",EX_PERIOD_CHANGE="Open the calendar and choose a start and end.",
+        EX_SOURCE_COUNT="%d of %d sources selected",EX_SOURCE_SEARCH="Search sources",
+        EX_SOURCE_RESET="Restore preset",
+        EX_TOPICS="Topics",EX_TOPIC_DEFAULT="Topics · detail preset active",
+        EX_TOPIC_TIP="Choose one or more topics. The detail level controls extra sources; you can also edit individual checkboxes below.",
+        EX_TOPIC_ALL="All topics",EX_TOPIC_ALL_TIP="Selects every topic at once. Choose All sources to include large data sets too. You can still edit individual sources below.",
+        EX_TOPIC_gold="Gold & trade",EX_TOPIC_loot="Loot & farming",EX_TOPIC_progress="Progress",
+        EX_TOPIC_combat="Combat & PvP",EX_TOPIC_world="Travel & world",EX_TOPIC_social="Chat & players",
+        EX_TOPIC_messages="Game messages",EX_TOPIC_addons="Other add-ons",EX_TOPIC_technical="Technical",
+        EX_TOPIC_TIP_messages="System messages and NPC speech show what the game reported or what an NPC said.",
+        EX_TOPIC_TIP_addons="Shows which add-ons provide data. Depending on the detail level, this can include market prices or combat statistics.",
+        EX_TOPIC_TIP_technical="Helps investigate recording gaps, client issues and performance. Large raw data sets depend on the detail level.",
+        EX_Q_LOOT="What did I loot and where?",EX_Q_WORLD="Where did I travel?",
+        EX_OPTIMIZE="Optimize period",EX_OPTIMIZING="Finding a period that fits …",
+        EX_TOO_LARGE="Too large for one message. Optimize the period or turn on multipart export.",
+        EX_FITS="Fits in one chat message",EX_OPTIMIZED="Optimized period selected",
+        EX_QUESTIONS="What can you answer?",
+        EX_Q_ADVENTURE="What happened on my adventure? Tell it as a story.",
+        EX_Q_MONEY="How much gold came in or went out?",EX_Q_PROGRESS="What did I achieve (kills, XP, quests)?",
+        EX_Q_CHAT="What was said in chat?",EX_Q_CAST="Which spells did I cast?",
+        EX_Q_PLAYERS="When did I encounter other players?",
+        EX_Q_MESSAGES="What did the game and NPCs report?",
+        EX_Q_ADDONS="Which add-on connections were active?",
+        EX_Q_TECHNICAL="Where were there gaps in the recording?",
+        EX_Q_ON="Sources included",EX_Q_PART="Partial · missing: %s",EX_Q_OFF="Missing: %s",EX_Q_EMPTY="No data in period: %s",
+        EX_PERIOD_TEXT="%s to %s",EX_PSEUDO="Pseudonymize names",
+        EX_RUN="Create AI export",EX_EXTENDED="Extended export …",EX_ASK_AI="AI export help",
+        EX_SPLIT_TIP="Analyze longer periods in parts in the same chat. This also works without a subscription or the Companion if your AI offers guest text chats.",
+        EX_FITTING="Checking the chosen period …",EX_EMPTY="There are no events from these sources in the selected period.",
+        EX_NO_OPTIMUM="The recorded entries are too large for a chat message. Choose less detail or use the extended export.",
+        EX_FAILED="Export failed: %s",EX_CHANGED="The selection changed. Select the period again.",
+        EX_DONE="%s events · %s",EX_SKIPPED_ONE="1 oversized entry skipped",
+        EX_SKIPPED="%s oversized entries skipped",EX_COPY="Everything is selected. Press Ctrl+C to copy.",
+        EX_WINDOW="OmniView AI export",EX_COPY_REJECTED="The game rejected the text.",EX_JOURNAL="The journal is still loading.",
+        EX_MULTIPART="Split into multiple parts",
+        EX_MULTIPART_TIP="Copy each part with Ctrl+C. Paste and send it as a separate message in the same AI chat. Return and click Next part. Ask your overall question after sending the last part.",
+        EX_MULTIPART_READY="%d parts ready to copy",
+        EX_PART_TITLE="AI export · Part %d of %d",
+        EX_PART_COPY="Press Ctrl+C, then paste and send this part as a separate message in the same AI chat.",
+        EX_PART_NEXT="Return to OmniView and click Next part after sending it.",
+        EX_PART_LAST="After sending this last part, ask your question about the whole export.",
+        EX_PART_TOO_LARGE="A part cannot fit into one message. Choose fewer sources or use the extended export.",
+        EX_ARCHIVE="Use the extended Companion export for archived data, individual combat log hits and large files.",
         DLG_TITLE="Extended export with the OmniView Companion",
         DLG_TEXT="Larger exports, archived data and files are created by the OmniView Companion (Windows) outside the game. Add-ons may not open web pages: the link below is selected, copy it with Ctrl+C and paste it into your browser.\n\nYour export order is stored in the saved add-on data. The game writes that data only when the interface reloads or you log out; the Companion finds the order afterwards.",
         DLG_RETRY="Reload interface now",DLG_CLOSE="Close",
@@ -73,59 +119,25 @@ local TEXT={
 }
 for lang,t in pairs(TEXT) do for k,v in pairs(t) do L.TEXT[lang][k]=v end end
 
--- QA-056: what a selection can answer, derived from the very types the export takes over
-S.EXPORT_QUESTIONS={{"economy.delta","economy.receipt"},{"combat.kill","player.xp","quest.state"},
-    {"economy.auction","economy.invoice","economy.mail"},{"player.life","encounter.state","pvp.match"},
-    {"character.equipment","character.talents"},{"item.batch","item.lootsource","item.lootposition"},
-    {"movement.block","world.zone"},{"player.cast","player.aura","cooldown.start"},{"chat.message","game.notice"},
-    {"combat.unit","combat.player"},{"auction.seen"},{"inspect.gear","who.result"},{"character.actions","character.bindings"}}
-function S.ExportAnswers(i)
-    for _,kind in ipairs(S.EXPORT_QUESTIONS[i]) do if not X.included(kind) then return false end end
-    return true
-end
-
--- "5,2 Tage", "3,5 Stunden", "10 Minuten", "40 Sekunden" for a span of seconds
-function S.Span(seconds)
-    seconds=math.max(1,math.floor(seconds or 0))
-    local value,key
-    if seconds>=86400 then value,key=seconds/86400,"SPAN_D"
-    elseif seconds>=3600 then value,key=seconds/3600,"SPAN_H"
-    elseif seconds>=60 then value,key=seconds/60,"SPAN_M"
-    else value,key=seconds,"SPAN_S" end
-    local text=(key=="SPAN_S" or value>=10) and tostring(math.floor(value+0.5)) or string.format("%.1f",value)
-    if L.lang()=="de" then text=text:gsub("%.",",") end
-    return text.." "..T(key)
-end
-local function exportModel(view)
-    local K,R=ns.Catalog,ns.Recording
-    local model={}
-    function model.state(node)
-        if node.kind then return X.included(node.kind) and "on" or "off" end
-        return X.categoryState(node.category)
-    end
-    function model.toggle(node)
-        if node.kind then X.set({node.kind},not X.included(node.kind))
-        else X.set(R.typesOf(node.category),X.categoryState(node.category)~="on") end
-        view.update()
-    end
-    function model.tooltip(node,tip)
-        if node.kind and K.types[node.kind].persons then tip:AddLine(T("TIP_PERSONS"),0.9,0.8,0.5,true) end
-    end
-    return model
-end
-
 local function segment(parent,ids,prefix,onClick,width)
     local Theme=ns.Theme
     local buttons,prev={},nil
     for _,id in ipairs(ids) do
         local b=Theme.CreateButton(parent,T(prefix..id),width or 96,22,"default",function() onClick(id) end)
         if prev then b:SetPoint("LEFT",prev,"RIGHT",4,0) end
+        b.selected=b:CreateTexture(nil,"OVERLAY")
+        b.selected:SetColorTexture(Theme.Color("accent"))
+        b.selected:SetPoint("BOTTOMLEFT",2,1)
+        b.selected:SetPoint("BOTTOMRIGHT",-2,1)
+        b.selected:SetHeight(2)
         b.id=id
         buttons[#buttons+1]=b
         prev=b
     end
     function buttons.mark(current)
-        for _,b in ipairs(buttons) do b:SetLabel((b.id==current and "• " or "")..T(prefix..b.id)) end
+        for _,b in ipairs(buttons) do
+            b.selected:SetShown(b.id==current)
+        end
     end
     return buttons
 end
@@ -178,267 +190,336 @@ end
 
 local function build(view)
     local Theme=ns.Theme
-    local profileLabel=Theme.CreateText(view,"GameFontNormalSmall","muted")
-    profileLabel:SetPoint("TOPLEFT",0,-4); profileLabel:SetText(T("EX_PROFILE")); profileLabel:SetWidth(70)
-    view.profiles=segment(view,X.PROFILES,"PROFILE_",function(id)
-        if id=="custom" then X.set({},true) else X.setProfile(id) end
-        view.update()
+    local refresh,checkPeriod
+    local preview,issue,optimizing,optimized
+    local request,pending,requestedKey,checkedKey=0,false
+    local byteLimit=X.BYTE_LIMIT
+    local heading=Theme.CreateText(view,"GameFontNormalSmall","muted")
+    heading:SetPoint("TOPLEFT",0,-6)
+    heading:SetText(T("EX_DETAIL"))
+    local profiles=segment(view,X.PROFILES,"PROFILE_",function(id)
+        X.setProfile(id)
+        refresh()
+    end,146)
+    profiles[1]:SetPoint("TOPLEFT",heading,"BOTTOMLEFT",0,-8)
+
+    for _,button in ipairs(profiles) do button:SetTip(T("EX_WHY_"..button.id)) end
+    local dateFormat=L.lang()=="de" and "%d.%m.%Y %H:%M:%S" or "%Y-%m-%d %H:%M:%S"
+    local periodHead=Theme.CreateText(view,"GameFontNormalSmall","muted")
+    periodHead:SetPoint("TOPLEFT",0,-64)
+    periodHead:SetText(T("EX_PERIOD_HEAD"))
+    local choosePeriod=Theme.CreateButton(view,T("EX_PERIOD_ALL"),326,24,"default",function()
+        local from,to=X.period()
+        local now=time()
+        S.OpenDates(function(range)
+            if not X.setPeriod(range.from,range.to) then return false end
+            refresh()
+            return true
+        end,from or now-6*86400,to or now)
     end)
-    view.profiles[1]:SetPoint("LEFT",profileLabel,"RIGHT",4,0)
-    local periodLabel=Theme.CreateText(view,"GameFontNormalSmall","muted")
-    periodLabel:SetPoint("TOPLEFT",0,-34); periodLabel:SetText(T("EX_PERIOD")); periodLabel:SetWidth(70)
-    -- R1-06: running session (exact to the second) and own period (whole days) besides the presets
-    view.ranges=segment(view,X.RANGES,"RANGE_",function(id)
-        if id=="custom" and S.OpenDates then
-            local st=ns.JournalStats
-            local now=(time or os.time)()
-            S.OpenDates(function(r)
-                X.setRange("custom",st.day(r.from),st.day(r.to))
-                view.update()
-                return true
-            end,math.max(0,now-6*86400),now,"day")
-            return
-        end
-        X.setRange(id); view.update()
-    end,84)
-    view.ranges[1]:SetPoint("LEFT",periodLabel,"RIGHT",4,0)
-    -- QA-134: "create" shortens the period by itself when it is too much; after() then exports
-    local function fitPeriod(after)
-        view.message:SetText(T("EX_FITTING"))
-        local ok,err=X.optimize(nil,function(from,why)
-            view.update()
-            local fit=X.settings().fit
-            if not why and fit and fit.empty then
-                view.message:SetText(T("EX_FIT_EMPTY"))
-            elseif not why and fit then
-                local format=date or os.date
-                view.message:SetText(T("EX_FIT_OK",S.Span(fit.hi-fit.lo+1),format("%d.%m. %H:%M:%S",fit.lo),
-                    format("%d.%m. %H:%M:%S",fit.hi),L.number(fit.rows),math.floor(fit.bytes*100/math.max(fit.limit or 1,1))))
-            end
-            if why then
-                local key=why=="too-large" and "EX_NO_OPTIMUM" or why=="empty" and "BLOCK_empty"
-                    or why=="changed" and "EX_FIT_CHANGED" or "EX_FAILED"
-                view.message:SetText(T(key,tostring(why)))
-            elseif type(after)=="function" then after() end
+    choosePeriod:SetPoint("LEFT",periodHead,"RIGHT",12,0)
+    choosePeriod:SetTip(T("EX_PERIOD_CHANGE"))
+    local clearPeriod=Theme.CreateButton(view,T("EX_PERIOD_RESET"),84,24,"default",function()
+        X.setPeriod()
+        refresh()
+    end)
+    clearPeriod:SetPoint("LEFT",choosePeriod,"RIGHT",6,0)
+
+    local topicTitle=Theme.CreateText(view,"GameFontNormalSmall","muted")
+    topicTitle:SetPoint("TOPLEFT",0,-90)
+    local allTopics=Theme.CreateCheckbox(view,T("EX_TOPIC_ALL"),function(self)
+        X.setAllTopics(self:GetChecked()==true)
+        refresh()
+    end)
+    allTopics:SetPoint("LEFT",topicTitle,"RIGHT",16,0)
+    Theme.SetTip(allTopics,T("EX_TOPIC_ALL_TIP"))
+    local topicButtons={}
+    local topicTips={messages="EX_TOPIC_TIP_messages",addons="EX_TOPIC_TIP_addons",technical="EX_TOPIC_TIP_technical"}
+    local previous
+    for index,id in ipairs(X.TOPICS) do
+        local box=Theme.CreateCheckbox(view,T("EX_TOPIC_"..id),function(self)
+            X.setTopic(id,self:GetChecked()==true)
+            refresh()
         end)
-        if ok and X.fitting then view.update(true)
-        elseif not ok and err=="journal" then view.message:SetText(T("BLOCK_journal")) end
+        if index==1 or index==7 then box:SetPoint("TOPLEFT",0,index==1 and -110 or -132)
+        else box:SetPoint("LEFT",previous.label,"RIGHT",14,0) end
+        Theme.SetTip(box,T(topicTips[id] or "EX_TOPIC_TIP"))
+        topicButtons[id]=box
+        previous=box
     end
-    local optimize=Theme.CreateButton(view,T("EX_OPTIMIZE"),150,22,"default",function() fitPeriod() end)
-    -- QA-055: the period that is really exported, large and on its own line
-    local card=Theme.CreatePanel(view,"dark","border")
-    card:SetPoint("TOPLEFT",0,-60); card:SetPoint("RIGHT",0,0); card:SetHeight(46)
-    view.periodCard=card
-    view.periodHead=Theme.CreateText(card,"GameFontNormalSmall","muted")
-    view.periodHead:SetPoint("TOPLEFT",10,-7)
-    optimize:SetParent(card)
-    optimize:SetPoint("RIGHT",-10,0)
-    optimize:SetTip(T("EX_OPTIMIZE_TIP"))
-    view.optimize=optimize
-    local spinner=CreateFrame("Frame",nil,card)
-    spinner:SetSize(14,14)
-    spinner:SetPoint("RIGHT",optimize,"LEFT",-5,0)
-    local dots={}
-    for i=1,8 do
-        local angle=i*math.pi/4
-        local dot=spinner:CreateTexture(nil,"ARTWORK")
-        dot:SetSize(2,2)
-        dot:SetColorTexture(Theme.Color("accent"))
-        dot:SetPoint("CENTER",math.sin(angle)*5,math.cos(angle)*5)
-        dots[i]=dot
+
+    local selected,groups={},{}
+    local function types(category)
+        if not groups[category] then groups[category]=ns.Recording.typesOf(category) end
+        return groups[category]
     end
-    local tick,elapsed=0,0
-    spinner:SetScript("OnUpdate",function(_,dt)
-        elapsed=elapsed+dt
-        local step=math.floor(elapsed/0.09)
-        if step==0 then return end
-        elapsed=elapsed-step*0.09
-        tick=(tick+step)%#dots
-        for i,dot in ipairs(dots) do dot:SetAlpha(1-((tick-i)%#dots)/#dots) end
+    local function count(kinds)
+        local on=0
+        for _,kind in ipairs(kinds) do if selected[kind] then on=on+1 end end
+        return on,#kinds
+    end
+    local model={}
+    function model.state(node)
+        if node.kind then return selected[node.kind] and "on" or "off" end
+        local on,total=count(types(node.category))
+        return on==0 and "off" or on==total and "on" or "some"
+    end
+    function model.info(node)
+        if node.category then
+            local on,total=count(types(node.category))
+            return on.."/"..total
+        end
+    end
+    function model.toggle(node)
+        local kinds=node.kind and {node.kind} or types(node.category)
+        X.setSources(kinds,model.state(node)~="on")
+        refresh()
+    end
+    local examples=Theme.CreatePanel(view,"dark","border")
+    examples:SetPoint("TOPRIGHT",0,-193)
+    examples:SetPoint("BOTTOMRIGHT",0,108)
+    examples:SetWidth(262)
+    local title=Theme.CreateText(examples,"GameFontNormalSmall","text")
+    title:SetPoint("TOPLEFT",10,-9)
+    title:SetText(T("EX_QUESTIONS"))
+    local scroll=CreateFrame("ScrollFrame",nil,examples,"UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT",8,-28); scroll:SetPoint("BOTTOMRIGHT",-26,5)
+    local list=CreateFrame("Frame",nil,scroll)
+    list:SetSize(216,1)
+    scroll:SetScrollChild(list)
+    scroll:SetScript("OnSizeChanged",function(_,width) list:SetWidth(width) end)
+    local questions={
+        {key="ADVENTURE","world.zone","movement.block","quest.state","npc.gossip","chat.message",
+            "combat.player","player.aura","player.cast","combat.kill","item.action","game.notice"},
+        {key="MONEY","economy.delta"},
+        {key="LOOT","item.lootsource","item.lootposition"},
+        {key="PROGRESS","player.xp","quest.state"},
+        {key="CHAT","chat.message"},
+        {key="CAST","player.cast"},
+        {key="WORLD","world.zone","movement.block"},
+        {key="PLAYERS","combat.player","combat.presence"},
+        {key="MESSAGES","game.notice"},
+        {key="ADDONS","integration.status"},
+        {key="TECHNICAL","coverage.gap","journal.recording"},
+    }
+    for _,q in ipairs(questions) do
+        q.title=Theme.CreateText(list,"GameFontHighlightSmall","text")
+        q.state=Theme.CreateText(list,"GameFontNormalSmall","muted")
+        for _,label in ipairs({q.title,q.state}) do
+            label:SetJustifyH("LEFT")
+            label:SetWordWrap(true)
+            label:SetPoint("RIGHT",-2,0)
+        end
+        q.title:SetText(T("EX_Q_"..q.key))
+    end
+    local function refreshQuestions()
+        local y=0
+        for _,q in ipairs(questions) do
+            local absent,empty={},{}
+            for _,kind in ipairs(q) do
+                local label=L.label(ns.Catalog.types[kind])
+                if not selected[kind] then absent[#absent+1]=label
+                elseif preview and not preview.counts[kind] then empty[#empty+1]=label end
+            end
+            local hint=T("EX_Q_ON")
+            if #absent>0 then hint=T(#absent==#q and "EX_Q_OFF" or "EX_Q_PART",table.concat(absent,", ")) end
+            if #empty>0 then
+                local missing=T("EX_Q_EMPTY",table.concat(empty,", "))
+                hint=#absent>0 and hint.." · "..missing or missing
+            end
+            q.title:SetPoint("TOPLEFT",0,-y)
+            q.state:SetText(hint)
+            y=y+q.title:GetStringHeight()+2
+            q.state:SetPoint("TOPLEFT",0,-y)
+            y=y+q.state:GetStringHeight()+9
+        end
+        list:SetHeight(math.max(1,y))
+    end
+    local tree=ns.UI.Tree.Create(view,model)
+    tree.box:SetPoint("TOPLEFT",0,-193)
+    tree.box:SetPoint("BOTTOMRIGHT",examples,"BOTTOMLEFT",-12,0)
+    local sourceCount=Theme.CreateText(view,"GameFontNormalSmall","muted")
+    local search=S.SearchBox(view,210,function(value) tree:SetQuery(value) end,T("EX_SOURCE_SEARCH"))
+    search:SetPoint("TOPLEFT",0,-161)
+    sourceCount:SetPoint("LEFT",search,"RIGHT",10,0)
+    local resetSources=Theme.CreateButton(view,T("EX_SOURCE_RESET"),174,24,"default",function()
+        X.resetSources()
+        refresh()
     end)
-    spinner:Hide()
-    view.optimizeSpinner=spinner
-    view.periodText=Theme.CreateText(card,"GameFontHighlightLarge","text")
-    view.periodText:SetPoint("TOPLEFT",10,-21); view.periodText:SetPoint("RIGHT",spinner,"LEFT",-4,0)
-    view.periodText:SetJustifyH("LEFT"); view.periodText:SetWordWrap(false)
+    resetSources:SetPoint("TOPRIGHT",0,-161)
+
+    local period=Theme.CreateText(view,"GameFontHighlightSmall","text")
+    period:SetPoint("BOTTOMLEFT",0,86)
+    period:SetPoint("RIGHT",0,0)
+    period:SetJustifyH("LEFT")
+    local stats=Theme.CreateText(view,"GameFontHighlightSmall","muted")
+    stats:SetPoint("BOTTOMLEFT",0,68)
+    stats:SetPoint("RIGHT",0,0)
+    stats:SetJustifyH("LEFT")
+    local function exportStats(fit)
+        local summary=T("EX_DONE",L.number(fit.rows),L.bytes(fit.bytes))
+        if fit.skipped>0 then
+            summary=summary.." · "..T(fit.skipped==1 and "EX_SKIPPED_ONE" or "EX_SKIPPED",L.number(fit.skipped))
+            local kind=next(fit.omitted)
+            if kind and not next(fit.omitted,kind) then
+                local entry=ns.Catalog.types[kind]
+                summary=summary.." ("..(entry and L.label(entry) or kind)..")"
+            end
+        end
+        return summary
+    end
+
     local pseudo=Theme.CreateCheckbox(view,T("EX_PSEUDO"),function(self)
         X.setPseudonymize(self:GetChecked()==true)
-        view.update()
+        refresh()
     end)
-    pseudo:SetPoint("TOPLEFT",0,-113)
-    view.pseudo=pseudo
-    local target=ns.WorkspaceChrome.dropdown(view,300,function(self)
-        local s=X.settings()
-        local entries={}
-        for _,preset in ipairs(X.TARGETS) do
-            local id=preset.id
-            local selected=id==s.target
-            entries[#entries+1]={(selected and "✓ " or "")..targetLabel(id),function()
-                if id==s.target then return end
-                X.restorePeriod()
-                s.target=id
-                view.update()
-            end,key=id}
-        end
-        S.BoardPopup(self,entries)
+    pseudo:SetPoint("BOTTOMLEFT",0,45)
+    local multipart=Theme.CreateCheckbox(view,T("EX_MULTIPART"),function(self)
+        X.setMultipart(self:GetChecked()==true)
+        refresh()
     end)
-    target:SetPoint("TOPRIGHT",0,-112)
-    Theme.SetTip(target,T("EX_TARGET_TIP"))
-    view.target=target
-    local search=S.SearchBox(view,300,function(text) view.tree:SetQuery(text) end)
-    search:SetPoint("TOPLEFT",0,-141)
-    local tree=ns.UI.Tree.Create(view,exportModel(view))
-    tree.box:SetPoint("TOPLEFT",0,-169); tree.box:SetPoint("BOTTOMRIGHT",-296,96)
-    -- what the selection can and cannot answer
-    local can=Theme.CreatePanel(view,"dark","border")
-    can:SetPoint("TOPRIGHT",0,-141); can:SetPoint("BOTTOMRIGHT",0,96); can:SetWidth(286)
-    view.can=can
-    can.title=Theme.CreateText(can,"GameFontHighlight","text"); can.title:SetPoint("TOPLEFT",10,-9); can.title:SetText(T("EX_CAN"))
-    local scroll=CreateFrame("ScrollFrame",nil,can,"UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT",10,-28); scroll:SetPoint("BOTTOMRIGHT",-28,36)
-    -- QA-095: from the export straight to the questions
-    view.askAI=Theme.CreateButton(can,T("EX_ASK_AI"),266,22,"default",function()
-        S.Select("help"); ns.UI.Help.Select(S.views.help,"ai_ask")
-    end)
-    view.askAI:SetPoint("BOTTOMLEFT",10,8)
-    local body=CreateFrame("Frame",nil,scroll)
-    can.body=body
-    body:SetSize(248,340); scroll:SetScrollChild(body)
-    can.why=Theme.CreateText(body,"GameFontHighlightSmall","muted")
-    can.why:SetPoint("TOPLEFT",0,0); can.why:SetWidth(244); can.why:SetJustifyH("LEFT"); can.why:SetWordWrap(true)
-    can.rows={}
-    local above=can.why
-    for i=1,#S.EXPORT_QUESTIONS do
-        local row=Theme.CreateText(body,"GameFontHighlightSmall","text")
-        row:SetPoint("TOPLEFT",above,"BOTTOMLEFT",i==1 and 18 or 0,i==1 and -8 or -4)
-        row:SetWidth(226); row:SetJustifyH("LEFT"); row:SetText(T("EX_Q"..i))
-        row.mark=body:CreateTexture(nil,"ARTWORK")
-        row.mark:SetSize(13,13); row.mark:SetPoint("RIGHT",row,"LEFT",-4,0)
-        can.rows[i]=row
-        above=row
-    end
-    can.note=Theme.CreateText(body,"GameFontHighlightSmall","muted")
-    can.note:SetPoint("TOPLEFT",above,"BOTTOMLEFT",-18,-8); can.note:SetWidth(244); can.note:SetJustifyH("LEFT"); can.note:SetWordWrap(true)
-    can.note:SetText(T("EX_CAN_NOTE"))
-    view.tree=tree
-    view.size=Theme.CreateText(view,"GameFontHighlightSmall","text")
-    view.check=view:CreateTexture(nil,"ARTWORK")
-    view.check:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready"); view.check:SetSize(14,14); view.check:SetPoint("BOTTOMLEFT",0,75)
-    view.size:SetPoint("BOTTOMLEFT",18,76); view.size:SetPoint("RIGHT",0,0); view.size:SetJustifyH("LEFT")
-    local bar=Theme.CreatePanel(view,"dark","border")
-    bar:SetPoint("BOTTOMLEFT",0,62); bar:SetPoint("RIGHT",0,0); bar:SetHeight(8)
-    local fill=bar:CreateTexture(nil,"ARTWORK")
-    fill:SetTexture("Interface\\Buttons\\WHITE8x8"); fill:SetPoint("TOPLEFT",1,-1); fill:SetPoint("BOTTOMLEFT",1,1)
-    view.bar,view.fill=bar,fill
-    view.message=Theme.CreateText(view,"GameFontHighlightSmall","muted")
-    view.message:SetPoint("BOTTOMLEFT",0,42); view.message:SetPoint("RIGHT",0,0); view.message:SetJustifyH("LEFT")
-    local run
-    local function export(fitted,attempt)
-        local fit=X.fit()
-        local cut=fit and fit.cut and T("EX_CUT",S.Span(fit.hi-fit.lo+1)) or ""
-        local ok,err=X.run({limit=X.targetBytes(X.settings().target),
-            onProgress=function(done,total) run:SetLabel(T("EX_RUNNING",math.floor(done*100/math.max(total,1)))) end,
-            onDone=function(text,info)
-                run:SetLabel(T("EX_RUN"))
-                local frame=ns.UI.CopyWindow
-                if type(text)~="string" or text=="" or not frame then
-                    view.update()
-                    view.message:SetText(T("EX_FAILED",T("EX_WINDOW")))
-                    return
-                end
-                -- the next export starts from the chosen period again, not from this moment
-                if fitted then X.restorePeriod() end
-                view.message:SetText(cut..T("EX_DONE",L.number(info.rows),L.bytes(info.bytes)))
-                frame:ShowText(text,T("EX_WINDOW"),cut..T("EX_COPY",L.number(#text)))
-                -- R4-148 e: the game refused the text; make it again within what it takes
-                if frame.lost and (attempt or 0)<4 and X.learnCopyLimit(#text,frame.held) then
-                    frame:Hide()
-                    view.message:SetText(T("EX_SHRINK",L.bytes(frame.held or 0),L.bytes(#text)))
-                    fitPeriod(function() export(true,(attempt or 0)+1) end)
-                    return
-                end
-                if frame.frame and frame.frame.Raise then frame.frame:Raise() end
-                view.update(true)
-            end,
-            onError=function(e)
-                run:SetLabel(T("EX_RUN")); view.update()
-                -- the estimate was too low
-                if e=="too-large" and not fitted then fitPeriod(function() export(true) end); return end
-                view.message:SetText(e=="too-large" and T("BLOCK_too_large") or T("EX_FAILED",tostring(e)))
-            end,
-        })
-        if not ok and err~="too-large" then view.message:SetText(T("EX_FAILED",tostring(err))) end
-        view.update(true)
-    end
-    run=Theme.CreateButton(view,T("EX_RUN"),200,28,"primary",function()
-        -- The size target caps the complete export, including its header.
-        if X.blocked()=="too-large" or X.estimate().bytes>X.targetBytes(X.settings().target) then fitPeriod(function() export(true) end) else export() end
-    end)
-    run:SetPoint("BOTTOMLEFT",0,4)
-    view.run=run
-    local extended=Theme.CreateButton(view,T("EX_EXTENDED"),180,28,"default",function() S.ShowCompanionDialog() end)
-    extended:SetPoint("LEFT",run,"RIGHT",10,0)
-    view.extended=extended
+    multipart:SetPoint("LEFT",pseudo.label,"RIGHT",16,0)
+    Theme.SetTip(multipart,T("EX_MULTIPART_TIP"))
 
-    function view.update(keepMessage)
-        local Theme=ns.Theme
-        local fit=X.fit()
-        local s=X.settings()
-        view.profiles.mark(s.profile)
-        view.ranges.mark(s.range)
-        local from,to=X.period()
-        local e=X.estimate()
-        local limit=X.targetBytes(s.target)
-        local fits=e.bytes<=limit and e.rows>0
-        local span
-        if fit then
-            span=fit.hi-fit.lo+1
-            local format=date or os.date
-            from,to=format("%d.%m.%Y %H:%M:%S",fit.lo),format("%d.%m.%Y %H:%M:%S",fit.hi)
-        elseif s.range=="session" then
-            local start=X.sessionStart()
-            from,to=start and (date or os.date)("%d.%m.%Y %H:%M:%S",start) or nil,T("EX_NOW")
-            span=start and math.max(1,(time or os.time)()-start)
+    local message=Theme.CreateText(view,"GameFontHighlightSmall","muted")
+    message:SetPoint("LEFT",multipart.label,"RIGHT",16,0)
+    message:SetPoint("RIGHT",0,0)
+    message:SetJustifyH("LEFT")
+    message:SetWordWrap(true)
+
+    local run=Theme.CreateButton(view,T("EX_RUN"),170,28,"primary",function()
+        if not preview or X.running or X.fitting then return end
+        local frame=ns.UI.CopyWindow
+        local parts=preview.parts
+        if parts and #parts>1 then
+            local function showPart(index)
+                local part=parts[index]
+                local note=T("EX_PART_COPY").." "..T(index<#parts and "EX_PART_NEXT" or "EX_PART_LAST")
+                local format=date or os.date
+                local dates=T("EX_PERIOD_TEXT",format(dateFormat,part.lo),format(dateFormat,part.hi))
+                frame:ShowText(part.output,T("EX_PART_TITLE",index,#parts),dates.." · "..exportStats(part).."\n"..note,
+                    {index=index,total=#parts,show=showPart})
+                if frame.frame and frame.frame.Raise then frame.frame:Raise() end
+            end
+            showPart(1)
+            return
         end
-        view.periodText:SetText(T("EX_PERIOD_TEXT",from or T("EX_START"),to or T("EX_TODAY"))..(span and "  ·  "..S.Span(span) or ""))
-        local optimized=fit~=nil and not fit.empty and fits
-        view.periodHead:SetText(T(optimized and "EX_PERIOD_FIT" or "EX_PERIOD_HEAD"))
-        view.periodHead:SetTextColor(Theme.Color(optimized and "good" or "muted"))
-        Theme.SetBorderColor(view.periodCard,optimized and "good" or "border")
-        view.can.why:SetText(T("EX_WHY_"..s.profile))
-        for i,row in ipairs(view.can.rows) do
-            local yes=S.ExportAnswers(i)
-            row.mark:SetTexture(yes and "Interface\\RaidFrame\\ReadyCheck-Ready" or "Interface\\RaidFrame\\ReadyCheck-NotReady")
-            row.yes=yes
-            row:SetTextColor(Theme.Color(yes and "text" or "muted"))
+        local content=parts and parts[1] or preview
+        frame:ShowText(content.output,T("EX_WINDOW"),period:GetText().." · "..exportStats(preview).."\n"..T("EX_COPY"))
+        if not frame.lost then
+            if frame.frame and frame.frame.Raise then frame.frame:Raise() end
+            return
         end
-        local height=20+(view.can.why:GetStringHeight() or 36)+(view.can.note:GetStringHeight() or 48)
-        for _,row in ipairs(view.can.rows) do height=height+4+(row:GetStringHeight() or 12) end
-        view.can.body:SetHeight(height)
-        view.optimize:SetEnabled(not X.running and not X.fitting)
-        view.optimizeSpinner:SetShown(X.fitting==true)
-        view.pseudo:SetChecked(s.pseudonymize==true)
-        view.target:SetLabel(T("EX_TARGET",targetLabel(s.target)))
-        view.size:SetText(T("EX_SIZE",L.bytes(e.bytes),L.number(e.tokens),L.number(e.rows),L.number(limit)))
-        local share=math.min(e.bytes/math.max(limit,1),1)
-        local width=(view.bar:GetWidth() or 0)-2
-        view.fill:SetWidth(math.max(width*share,1))
-        view.fill:SetVertexColor(Theme.Color(e.bytes>limit and "warning" or fits and "good" or "accent"))
-        local blocked=X.blocked()
-        view.check:SetShown(fits and (not blocked or blocked=="running"))
-        if blocked=="too-large" then
-            view.run:Enable()
-            if not keepMessage then view.message:SetText(T("BLOCK_too_large")) end
-        elseif blocked then
-            view.run:Disable()
-            if X.fitting then view.message:SetText(T("EX_FITTING"))
-            elseif not keepMessage or blocked~="running" then view.message:SetText(T("BLOCK_"..blocked:gsub("%-","_"))) end
+        local held=tonumber(frame.held) or 0
+        frame:Hide()
+        if byteLimit==X.BYTE_LIMIT then
+            byteLimit=held>0 and math.floor(held*0.9) or math.floor(X.BYTE_LIMIT*0.6)
+            checkPeriod(false)
         else
-            view.run:Enable()
-            if not keepMessage then view.message:SetText(e.bytes>limit and T("EX_OVER") or T("EX_READY")) end
+            preview,issue=nil,"copy"
+            refresh(false)
         end
-        view.tree:Refresh()
+    end)
+    run:SetPoint("BOTTOMLEFT",0,5)
+    local optimize=Theme.CreateButton(view,T("EX_OPTIMIZE"),160,28,"default",function()
+        if issue=="too-large" and not X.settings().multipart then checkPeriod(true) end
+    end)
+    optimize:SetPoint("LEFT",run,"RIGHT",8,0)
+    local extended=Theme.CreateButton(view,T("EX_EXTENDED"),150,28,"default",function() S.ShowCompanionDialog() end)
+    extended:SetPoint("LEFT",optimize,"RIGHT",8,0)
+    extended:SetTip(T("EX_ARCHIVE"))
+    local help=Theme.CreateButton(view,T("EX_ASK_AI"),140,28,"default",function()
+        S.Select("help")
+        ns.UI.Help.Select(S.views.help,"ai_data")
+    end)
+    help:SetPoint("BOTTOMRIGHT",0,5)
+    help:SetTip(T("EX_SPLIT_TIP"))
+
+    local errors={empty="EX_EMPTY",journal="EX_JOURNAL",changed="EX_CHANGED",copy="EX_COPY_REJECTED",["too-large"]="EX_TOO_LARGE"}
+    refresh=function(recheck)
+        local settings=X.settings()
+        local busy=pending or X.fitting or X.running
+        selected=X.selection(settings.profile)
+        local on,total=count(types("all"))
+        if recheck~=false then
+            local key=X.previewKey()
+            if on==0 then
+                request=request+1
+                pending,preview,issue,checkedKey=false,nil,"empty",key
+            elseif key~=checkedKey and (not pending or key~=requestedKey) then
+                checkPeriod(false)
+                return
+            end
+        end
+        profiles.mark(settings.profile)
+        pseudo:SetChecked(settings.pseudonymize==true)
+        multipart:SetChecked(settings.multipart==true)
+        local from,to=X.period()
+        local format=date or os.date
+        choosePeriod:SetLabel(from and T("EX_PERIOD_TEXT",format(dateFormat,from),format(dateFormat,to)) or T("EX_PERIOD_ALL"))
+        clearPeriod:SetShown(from~=nil)
+        local active=type(settings.topics)=="table" and settings.topics or nil
+        topicTitle:SetText(T(active and "EX_TOPICS" or "EX_TOPIC_DEFAULT"))
+        allTopics:SetChecked(X.allTopicsSelected(active))
+        for id,button in pairs(topicButtons) do
+            button:SetChecked(active and active[id]==true or false)
+        end
+        sourceCount:SetText(T("EX_SOURCE_COUNT",on,total))
+        resetSources:SetEnabled(X.customSources())
+        tree:Refresh()
+        refreshQuestions()
+        if preview then
+            period:SetText(T("EX_ACTUAL",T("EX_PERIOD_TEXT",format(dateFormat,preview.lo),format(dateFormat,preview.hi))))
+            stats:SetText(exportStats(preview))
+        else
+            period:SetText("")
+            stats:SetText("")
+        end
+        if pending then message:SetText(T(optimizing and "EX_OPTIMIZING" or "EX_FITTING"))
+        elseif preview and preview.parts and #preview.parts>1 then message:SetText(T("EX_MULTIPART_READY",#preview.parts))
+        elseif preview then message:SetText(T(optimized and "EX_OPTIMIZED" or "EX_FITS"))
+        elseif issue=="too-large" and settings.multipart then message:SetText(T("EX_PART_TOO_LARGE"))
+        elseif issue=="too-large" and optimizing then message:SetText(T("EX_NO_OPTIMUM"))
+        elseif issue then message:SetText(T(errors[issue] or "EX_FAILED",tostring(issue)))
+        else message:SetText("") end
+        run:SetEnabled(not busy and preview~=nil)
+        optimize:SetEnabled(not busy and issue=="too-large" and not settings.multipart)
+        extended:SetEnabled(on>0)
     end
+    checkPeriod=function(fitPeriod)
+        request=request+1
+        local current=request
+        local after=C_Timer and C_Timer.After
+        pending,requestedKey,checkedKey=true,X.previewKey(),nil
+        preview,issue,optimizing,optimized=nil,nil,fitPeriod,false
+        local function start()
+            if request~=current then return end
+            if after and (X.fitting or X.running) then after(0.05,start); return end
+            local key=X.previewKey()
+            requestedKey=key
+            local ok,err=X.prepare(nil,function(fit,why)
+                if request~=current then return end
+                if why=="changed" and X.previewKey()~=key then
+                    checkPeriod(fitPeriod)
+                    return
+                end
+                if fit and fitPeriod and fit.cut then
+                    X.setPeriod(fit.lo,fit.hi)
+                    optimized=true
+                end
+                pending,preview,issue=false,fit,why
+                checkedKey=optimized and X.previewKey() or key
+                refresh(false)
+            end,byteLimit,fitPeriod,X.settings().multipart==true)
+            if not ok and err and request==current then
+                pending,issue,checkedKey=false,err,key
+                refresh(false)
+            end
+        end
+        refresh(false)
+        if after and not fitPeriod then after(0.12,start) else start() end
+    end
+    view.update=refresh
 end
 
 S.RegisterPage("export","NAV_EXPORT",build,function(view) view.update() end)

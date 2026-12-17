@@ -52,11 +52,7 @@ local TEXT={
         LIB_GROUP_TIP_own="Komponenten, die du erstellt, von deiner KI bekommen oder importiert hast.",
         LIB_ADD_TIP="In den aktuellen Workspace legen. Du kannst die Zeile auch mit der Maus hineinziehen.",LIB_REMOVE_TIP="Diese Komponente aus deiner Bibliothek löschen.",
         LIB_TIP_SOURCE="Woher: %s",LIB_TIP_VIEW="Darstellung: %s",LIB_TIP_USE="Mit „+“ hinzufügen oder in den Workspace ziehen.",LIB_FIELD_PAGE="Weitere Einzelwerte (%d von %d)",LIB_FIELD_FIRST="Zurück zum Anfang",LIB_UNIT_copper="Kupfer",LIB_UNIT_seconds="Sekunden",LIB_NOT_FOUND="Keine passenden Bausteine.",MENU_CLOCK="Dauer als H:MM:SS anzeigen",MENU_DURATION="Dauer als Stunden und Minuten anzeigen",LIB_FOLD_OUT="Seitenleiste mit Komponenten aufklappen",LIB_FOLD_IN="Seitenleiste zuklappen",LIB_SUB="Hinzufügen · teilen · importieren",LIB_ALL="Alle",LIB_STD="Standard",LIB_OWN="Eigene",LIB_BASIC="Grundbausteine",LIB_COMPOSED="Zusammengesetzt",LIB_OWN_GROUP="Eigene Komponenten",LIB_EMPTY="Noch keine. „+ Komponente erstellen“ oder „Importieren“.",LIB_SHARE_PACKAGE="Komponenten teilen",LIB_SHARE="Workspace teilen",FILTER="Filter",PILL_LIVE="Live · etwa jede Sekunde",FOOT_TIP="Tipp: Layout bearbeiten, dann Ecken ziehen",LIB_TITLE="Komponentenbibliothek",LIB_IMPORT="Importieren",LIB_SPEC="Spezifikation für KI",LIB_PACKAGE="Komponenten dieses Workspace als Paket exportieren",EXPORT_PACKAGE_TITLE="Komponentenpaket als Text (zum Teilen oder Importieren)",
-        LIB_SPEC_TITLE="OmniView Component Specification (für ChatGPT, Claude usw.)",
-        SPEC_chatgpt="ChatGPT (alles)",SPEC_perplexity="Perplexity",SPEC_gemini="Gemini und andere",
-        TIP_SPEC_chatgpt="Die vollständige Spezifikation. Falls deine KI beim Senden abbricht, probiere die kürzere Fassung „Gemini und andere“.",
-        TIP_SPEC_perplexity="Ohne die Feldlisten der Rohquellen, sonst vollständig. Perplexity nimmt ohne Konto höchstens 40.000 Zeichen samt deinem Wunsch (am 17.12.2026 getestet).",
-        TIP_SPEC_gemini="Die kleinste Fassung, unter 29.500 Zeichen, für KIs mit enger Grenze wie Gemini. Oben steht, was fehlt; die KI kann es auf GitHub nachlesen.",
+        LIB_SPEC_TITLE="OmniView-Spezifikation für KI",
         SPEC_NOTE="Alles ist markiert (%s Zeichen): Strg+C drücken, in die KI einfügen und darunter deinen Wunsch schreiben. Ein Stück, keine zweite Nachricht.",
         -- R4-31 (owner 13.12.2026): building components can be left to any AI, explained step by step
         AI_GUIDE_INTRO="Beschreib einer KI wie ChatGPT, Claude oder Gemini in normalen Worten, was du sehen möchtest. Sie schreibt daraus eine Komponente, die du hier einfügst.",
@@ -218,11 +214,7 @@ local TEXT={
         LIB_GROUP_TIP_own="Components you created, received from your AI or imported.",
         LIB_ADD_TIP="Put it into the current workspace. You can also drag the row there.",LIB_REMOVE_TIP="Delete this component from your library.",
         LIB_TIP_SOURCE="Source: %s",LIB_TIP_VIEW="Display: %s",LIB_TIP_USE="Add it with \"+\" or drag it into the workspace.",LIB_FIELD_PAGE="More recorded fields (%d of %d)",LIB_FIELD_FIRST="Back to the start",LIB_UNIT_copper="Copper",LIB_UNIT_seconds="Seconds",LIB_NOT_FOUND="No matching components.",MENU_CLOCK="Show duration as H:MM:SS",MENU_DURATION="Show duration in hours and minutes",LIB_FOLD_OUT="Open the component side panel",LIB_FOLD_IN="Close the side panel",LIB_SUB="Add · share · import",LIB_ALL="All",LIB_STD="Standard",LIB_OWN="Own",LIB_BASIC="Building blocks",LIB_COMPOSED="Composed",LIB_OWN_GROUP="Own components",LIB_EMPTY="None yet. \"+ Create component\" or \"Import\".",LIB_SHARE_PACKAGE="Share components",LIB_SHARE="Share workspace",FILTER="Filter",PILL_LIVE="Live · about once a second",FOOT_TIP="Tip: edit the layout, then drag the corners",LIB_TITLE="Component library",LIB_IMPORT="Import",LIB_SPEC="Specification for AI",LIB_PACKAGE="Export this workspace's components as a package",EXPORT_PACKAGE_TITLE="Component package as text (to share or import)",
-        LIB_SPEC_TITLE="OmniView Component Specification (for ChatGPT, Claude etc.)",
-        SPEC_chatgpt="ChatGPT (everything)",SPEC_perplexity="Perplexity",SPEC_gemini="Gemini and others",
-        TIP_SPEC_chatgpt="The complete specification. If your AI fails to send it, try the smaller “Gemini and others” version.",
-        TIP_SPEC_perplexity="Without the field lists of the raw sources, otherwise complete. Perplexity takes at most 40,000 characters without an account, your wish included (tested on 17.12.2026).",
-        TIP_SPEC_gemini="The smallest version, below 29,500 characters, for AIs with a tight limit such as Gemini. The top says what is missing; the AI can read it on GitHub.",
+        LIB_SPEC_TITLE="OmniView specification for AI",
         SPEC_NOTE="Everything is selected (%s characters): press Ctrl+C, paste it into the AI and write your wish below it. One piece, no second message.",
         AI_GUIDE_INTRO="Tell an AI such as ChatGPT, Claude or Gemini in plain words what you want to see. It writes a component that you paste in here.",
         AI_GUIDE_S1="Click \"Copy specification\" bottom left and pick your AI at the top. The text is already selected: press Ctrl+C, close the window.",
@@ -6475,17 +6467,17 @@ function S.ToggleLibrary(force)
 end
 
 -- Import dialog: paste, check, preview, save to library and place -------------------------------------
+local IMPORT_DETAIL={
+    ["network-display"]="NET_STYLE",["boxplot-measure"]="BOX_BAD",["scatter-axes"]="SCATTER_BAD",
+    ["histogram-bins"]="HIST_BAD",["heatmap-position"]="HEAT_POSITION",["heatmap-measure"]="HEAT_MEASURE",
+}
 local function errorText(e)
-    if e and e.detail=="network-display" then return T("NET_STYLE") end
-    if e and type(e.detail)=="string" and e.detail:match("^flow%-") then return T("FLOW_BAD") end
-    if e and e.detail=="boxplot-measure" then return T("BOX_BAD") end
-    if e and e.detail=="scatter-axes" then return T("SCATTER_BAD") end
-    if e and e.detail=="histogram-bins" then return T("HIST_BAD") end
-    if e and e.detail=="heatmap-position" then return T("HEAT_POSITION") end
-    if e and e.detail=="heatmap-measure" then return T("HEAT_MEASURE") end
+    local special=type(e.detail)=="string" and (IMPORT_DETAIL[e.detail] or
+        (e.detail:match("^flow%-") and "FLOW_BAD"))
     local key="E_"..tostring(e.code):gsub("%-","_"):upper()
     local text=L.TEXT[lang()] and L.TEXT[lang()][key] and T(key) or tostring(e.code)
-    if e.code=="json" then
+    if special then text=T(special)
+    elseif e.code=="json" then
         local jkey="J_"..tostring(e.detail):gsub("%-","_"):upper()
         local detail=L.TEXT[lang()] and L.TEXT[lang()][jkey] and T(jkey) or tostring(e.detail)
         text=e.line and T("E_JSON_AT",e.line,e.col or 0,detail) or detail
@@ -6685,24 +6677,9 @@ end
 -- R4-149: the specification for an AI, one piece per AI profile; the last choice is kept
 function S.ShowSpec()
     local Spec=ns.WorkspaceSpec
-    local ui
-    if type(OmniViewDB)=="table" then
-        OmniViewDB.ui=type(OmniViewDB.ui)=="table" and OmniViewDB.ui or {}
-        ui=OmniViewDB.ui
-    end
-    local choices,start={},1
-    for i,p in ipairs(Spec.PROFILES) do
-        local text
-        choices[i]={label=T("SPEC_"..p.id),tip=T("TIP_SPEC_"..p.id),
-            text=function()
-                text=Spec.describe(lang(),p.id)
-                if ui then ui.specProfile=p.id end
-                return text
-            end}
-        choices[i].note=function() return T("SPEC_NOTE",ns.Locale.number(select(2,text:gsub("[^\128-\191]","")))) end
-        if ui and ui.specProfile==p.id then start=i end
-    end
-    ns.UI.CopyWindow:ShowChoices(choices,T("LIB_SPEC_TITLE"),start)
+    local text=Spec.describe(lang())
+    local count=select(2,text:gsub("[^\128-\191]",""))
+    ns.UI.CopyWindow:ShowText(text,T("LIB_SPEC_TITLE"),T("SPEC_NOTE",ns.Locale.number(count)))
 end
 function S.OpenImport(fromBuilder)
     local Theme=ns.Theme

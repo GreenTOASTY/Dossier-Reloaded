@@ -31,7 +31,9 @@ ns.WorkspaceCanvas=M
 M.SHAPES={rect=true,round=true,circle=true,line=true,path=true}
 M.BACKGROUNDS={rect=true,round=true,none=true}
 M.ALIGN={LEFT=true,CENTER=true,RIGHT=true}
-M.TIME_GROUPS={day=true,hour=true,minute=true,weekday=true,session=true}
+M.TIME_GROUP_NAMES="day/hour/minute/weekday/session"
+M.TIME_GROUPS={}
+for group in M.TIME_GROUP_NAMES:gmatch("%a+") do M.TIME_GROUPS[group]=true end
 -- symbol sets of a checklist, in click order
 M.SYMBOLS={check={"empty","check"},status={"empty","check","cross","warn"}}
 M.COLUMNS={formula=true,key=true,value=true,check=true,toggle=true,icon=true}
@@ -182,7 +184,7 @@ function M.validate(canvas,defs)
             elseif p.type=="chart" then
                 local u,why=Q.checkQuery(p.query)
                 if not u then err(where,"query "..tostring(why))
-                elseif not M.TIME_GROUPS[p.query.group] then err(where,"group") end
+                elseif not M.TIME_GROUPS[p.query.group] then err(where,"group: "..M.TIME_GROUP_NAMES.."; use a table for categories") end
                 if p.width~=nil then c.width=within(p.width,1,6); if not c.width then err(where,"width") end end
                 c.query=ns.WorkspaceSpec.copy(p.query)
                 -- R4-83: the same values as columns instead of a line (one query only)
@@ -196,11 +198,13 @@ function M.validate(canvas,defs)
                         c.series={}
                         for i,s in ipairs(p.series) do
                             local title=type(s)=="table" and text(s.title,40)
-                            local plan=title and Q.groupPlan(s.formula,defs,p.query.group)
-                            if not plan or title=="" or not hex(s.color) or (s.cumulative~=nil and type(s.cumulative)~="boolean") then err(where,"series "..i)
+                            local plan,reason
+                            if title then plan,reason=Q.groupPlan(s.formula,defs,p.query.group) end
+                            if not plan then err(where,"series "..i..(reason and ": "..reason or ""))
+                            elseif title=="" or not hex(s.color) or (s.cumulative~=nil and type(s.cumulative)~="boolean") then err(where,"series "..i)
                             else
                                 for _,query in pairs(plan.queries) do
-                                    if query.group~=p.query.group then err(where,"series group") end
+                                    if query.group~=p.query.group then err(where,"series "..i..": group must match chart") end
                                 end
                                 c.series[i]={title=title,color=hex(s.color),cumulative=s.cumulative or nil,formula=ns.WorkspaceSpec.copy(s.formula)}
                             end
@@ -559,9 +563,6 @@ function M.chartSeries(piece,defs,range,scope)
 end
 
 -- The free surface explained for an AI (part of WorkspaceSpec.describe).
--- R4-149: part of the one AI specification; English only (the spec's technical part is English)
--- R4-149: part of the one AI specification; English only (the spec's technical part is English)
--- R4-149: part of the one AI specification; English only (the spec's technical part is English)
 function M.describe()
     return [=[## Free surface ("view":"canvas", component/2)
 One element of freely placed pieces (notepad with checklist, table with switches, numbers, line chart): no top-level query or formula, instead "canvas":{"background":{...},"items":[...]} (max 48 items). x,y,w,h in per mille of the element (0-1000 from top left), colours "#rrggbb".
@@ -570,7 +571,7 @@ Define the background: base colour and border in canvas.background, artwork (pap
 - {type:"shape", role: background/shape, shape: rect/round/circle, x,y,w,h, fill, stroke, width 1-12, radius 0-48}; shape "line": x,y,x2,y2, stroke, width; shape "path": points [[x,y],...] 2-64, closed, stroke, fill, width (paper clip, ring)
 - {type:"text", x,y,w,h, text, size 6-96, color, align LEFT/CENTER/RIGHT}
 - {type:"value", x,y,w,h, formula, unit, size, color, align}
-- {type:"chart", x,y,w,h, query grouped by day/hour/minute/weekday/session, color, width 1-6, bars:true (columns from zero, not with series), axis:false (hides title, value lines, first/last entry, else shown when there is room)}. "series":[{"title":"Kills","color":"#55bbff","formula":{"query":{"source":"kills"}}}] = up to 5 more formulas on the same time groups, each line scaled from its own min to max; newest 64 keys; cumulative:true sums from the left. Character balance: wallet, latest balance, one character. Loot value is not current inventory.
+- {type:"chart", x,y,w,h, query grouped by ]=]..M.TIME_GROUP_NAMES..[=[, color, width 1-6, bars:true (columns from zero, not with series), axis:false (hides title, value lines, first/last entry, else shown when there is room)}. "series":[{"title":"Kills","color":"#55bbff","formula":{"query":{"source":"kills"}}}] = up to 5 more formulas on the same time groups, each line scaled from its own min to max; newest 64 keys; cumulative:true sums from the left. Character balance: wallet, latest balance, one character. Loot value is not current inventory.
 - {type:"checklist", x,y,w,h, symbols: check/status, rows:[{text,state}] 1-1000, size, color, reset: daily/session}; check = empty/check, status = empty/check/cross/warn (green tick, red cross, yellow !); a click steps on.
 - {type:"sheet", x,y,w,h, columns:[{title,width}] 1-100, rows:[["cell",...]] 1-1000, header, size, color} = fixed texts the player fills in (recorded data: table).
 - {type:"table", x,y,w,h, query (grouped, 50 rows unless limit, max 1000), columns:[{show: key/icon/value/check/toggle/formula, formula, title, width (per mille of the table, all 1000, the rest is shared)}], toggle:{states:["vendor","auction","farm"],labels:["","AH"]}, header}. check = tick box per row. toggle (loot only) = switch per row changing its valuation and value; exactly one loot table grouped by item with toggle controls all loot values of the canvas; states vendor, auction, farm, none (ignore). Item value table: key, quantity formula, unit price formula, total value, toggle. Formula column {"show":"formula","title":"Kills","formula":{"query":{"source":"kills"}}}: the table query gives row keys and order, each formula query inherits its group unless it sets its own matching key field, own where, range, measure; missing keys or zero divisors show a dash. Max 100 columns; more scrolls with the wheel (Shift = sideways), never shrink text for long lists. "pivot":"map" = measure by row group with a second field as columns (up to 10 values in order of appearance plus total, ellipsis if cut; no toggle; give normal columns to switch back).

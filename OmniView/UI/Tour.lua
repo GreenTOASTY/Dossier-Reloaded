@@ -249,13 +249,12 @@ function Tour.Spot(target,others,w,h,sw,sh)
 end
 function Tour.Place(target)
     local w=Tour.window
-    if Tour.moved then return end
     local others={}
     for _,name in ipairs({"itemMenu","boardMenu"}) do others[#others+1]=box(rawget(S,name)) end
     local goal=box(target)
-    -- it stays as long as it covers nothing; it does not jump about
+    -- Keep a manually chosen position while it leaves the current controls visible.
     local me=box(w)
-    if me and Tour.placedFor==target then
+    if me and (Tour.moved or Tour.placedFor==target) then
         local clear=not (goal and meets(me,goal))
         for _,o in ipairs(others) do if meets(me,o) then clear=false end end
         if clear then return end
@@ -267,7 +266,7 @@ function Tour.Place(target)
     local k=w.GetEffectiveScale and w:GetEffectiveScale() or 1
     if type(k)~="number" or k<=0 then k=1 end
     w:ClearAllPoints(); w:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",x/k,y/k)
-    Tour.placedFor=target
+    Tour.placedFor,Tour.moved=target,nil
 end
 
 function Tour.Mark()
