@@ -23,7 +23,7 @@ import shutil
 from combatlog_history import records, unit_states
 from economy_audit import stable_copies
 from economy_projection import events
-from journal_archive import publish_new, require, root_journal, safe_output
+from journal_archive import json_text, publish_new, require, root_journal, safe_output
 from movement_history import decode
 from savedvariables import read
 from session_windows import SessionWindows
@@ -336,8 +336,9 @@ def export(stream, catalog, rows, dest, combatlog_lines=None, pseudonymize=False
                     fields = e.f
                     if pseudonymize and e.kind in DROP_PSEUDONYMIZED:
                         fields = {k: v for k, v in fields.items() if k not in DROP_PSEUDONYMIZED[e.kind]}
-                    out.write(json.dumps(dict(seq=e.seq, type=e.kind, time=e.time, actor=e.actor, fields=clean.row(fields, e.kind) if pseudonymize else fields),
-                                         ensure_ascii=False, separators=(",", ":")) + "\n")
+                    out.write(json_text(dict(seq=e.seq, type=e.kind, time=e.time, actor=e.actor,
+                                             fields=clean.row(fields, e.kind) if pseudonymize else fields),
+                                        separators=(",", ":")) + "\n")
                     if e.kind in ("movement.block@1", "movement.block@2"):
                         for row in decode(e.f):
                             mv.write(json.dumps(dict(block=e.seq, map=e.f.get("map"), instance=e.f.get("instance"),

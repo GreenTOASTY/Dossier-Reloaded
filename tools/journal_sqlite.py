@@ -20,7 +20,7 @@ import tempfile
 
 from economy_audit import stable_copies
 from economy_projection import events, project
-from journal_archive import require, root_journal, safe_output
+from journal_archive import json_text, require, root_journal, safe_output
 from addon_data import collect
 from combatlog_history import records, unit_states
 from kill_history import kill_history
@@ -370,7 +370,7 @@ def build(ev, db, combatlog_lines=None, cooldowns=(), price_source="auto", group
     anchors = {}
     for e in kept.stream(ev):
         f = e.f
-        batch.append((e.seq, e.kind, e.time, e.session, e.actor, json.dumps(f, ensure_ascii=False)))
+        batch.append((e.seq, e.kind, e.time, e.session, e.actor, json_text(f)))
         if len(batch) >= 5000:
             db.executemany("INSERT INTO events VALUES(?,?,?,?,?,?)", batch)
             batch.clear()

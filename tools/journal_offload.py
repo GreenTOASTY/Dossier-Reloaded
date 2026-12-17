@@ -44,7 +44,7 @@ def encode(value, out):
     elif isinstance(value, (int, float)):
         out.append(b"d" + format(value, ".17g").encode() + b";")
     elif isinstance(value, str):
-        raw = value.encode("utf-8")
+        raw = value.encode("utf-8", "surrogateescape")
         out.append(b"s" + str(len(raw)).encode() + b":" + raw)
     else:
         out.append(b"l" + str(len(value)).encode() + b":")

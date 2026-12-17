@@ -7,7 +7,7 @@ import re
 import sys
 
 from journal_archive import array
-from savedvariables import Reader
+from savedvariables import Reader, display_text
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTEXT = ("journal_seq", "journal_time", "journal_session", "journal_actor")
@@ -123,7 +123,7 @@ class SourceViews:
             base = re.split(r"[\[({]", source, maxsplit=1)[0] if isinstance(source, str) else ""
             if base and split_up(whole):  # put together as a row of its own
                 whole = joined(whole)
-                self.rows.append((event.kind, base, event.seq, 0, event.time, source, json.dumps(whole, ensure_ascii=False)))
+                self.rows.append((event.kind, base, event.seq, 0, event.time, source, json.dumps([display_text(v) for v in whole], ensure_ascii=False)))
             elif base:
                 self.index.append((event.kind, base, event.seq))
             if base:
@@ -135,7 +135,7 @@ class SourceViews:
                 base = re.split(r"[\[({]", name, maxsplit=1)[0] if isinstance(name, str) else ""
                 if base:
                     self.counts[kind, base] = max(self.counts[kind, base], len(values))
-                    self.rows.append((kind, base, event.seq, n, at, name, json.dumps(values, ensure_ascii=False)))
+                    self.rows.append((kind, base, event.seq, n, at, name, json.dumps([display_text(v) for v in values], ensure_ascii=False)))
         if len(self.index) + len(self.rows) >= self.BATCH:
             self.flush()
 

@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from economy_audit import sources, stable_copies  # noqa: E402
 from economy_projection import events, opening_wallets  # noqa: E402
 from journal_archive import root_journal  # noqa: E402
-from savedvariables import read  # noqa: E402
+from savedvariables import display_text, read  # noqa: E402
 from session_export import DROP_PSEUDONYMIZED, Pseudonyms  # noqa: E402
 import backup_paths  # noqa: E402
 import catalog_doc  # noqa: E402
@@ -272,9 +272,10 @@ HELP = {
            "Werte: leer = nicht vorhanden, T/F = ja/nein, [a,b] = Liste, $n=Text definiert eine Abkürzung, $n verwendet sie, ¦ trennt Werte in Rohmeldungen.",
            "Kupferbeträge: 10000 Kupfer = 1 Gold. <item:123> = Item-ID, <spell:123> = Zauber-ID.",
            "@coverage nennt ab dieser Zeit gewählte Datentypen, die der Spieler nicht aufzeichnet (off leer = alle aufgezeichnet): fehlende Ereignisse dieser Typen bedeuten nichts.",
+           "Ordne Name und Volk nur über dieselbe Spieler-ID (guid) zu. Bei verschiedenen Volknamen zur selben ID nenne die Abweichung. Wenn kein Volk erfasst ist, sage „unbekannt“. Namen, Klasse, Ausrüstung und benachbarte Zeilen sind kein Nachweis für das Volk.",
            "Die letzte Zeile ist @end. Fehlt sie, wurde der Text beim Einfügen abgeschnitten: sag das dem Nutzer, bevor du auswertest.",
-           "Mitspieler-Aussehen (z. B. „wie sah der Paladin aus, mit dem ich Dungeons gemacht habe?“): group.member nennt Mitspieler mit guid, Klasse (class: 1 Krieger, 2 Paladin, 3 Jäger, 4 Schurke, 5 Priester, 7 Schamane, 8 Magier, 9 Hexenmeister, 11 Druide) und Zeit; world.zone/instance-Zeilen davor nennen Dungeon und Zeit; group.look nennt je guid Volk (race) und Geschlecht (sex 2 männlich, 3 weiblich); inspect.gear nennt je guid die getragenen Gegenstände: slots[i] gehört zu links[i] (<item:ID>).",
-           "Plätze: 1 Kopf, 3 Schulter, 4 Hemd, 5 Brust, 6 Taille, 7 Beine, 8 Füße, 9 Handgelenke, 10 Hände, 15 Rücken, 16 Waffenhand, 17 Nebenhand, 18 Distanz, 19 Wappenrock. Classic hat kein Transmog: das Aussehen ist die getragene Ausrüstung. Für einen 3D-Viewer (z. B. Wowhead Dressing Room, Classic) je Mitspieler und Zeitpunkt Volk, Geschlecht und die Item-IDs der Plätze übergeben und Wowhead-Itemlinks https://www.wowhead.com/classic/item=<ID> nennen; ältere und neuere inspect.gear-Zeilen derselben guid sind getrennte Outfits."],
+           "Aussehen: inspect.look und group.look nennen Volk und Geschlecht je guid. combat.player kann das Volk ebenfalls enthalten. inspect.gear und chat.message verknüpfen die guid mit dem beobachteten Namen.",
+           "Ausrüstung: inspect.gear ordnet slots[i] den getragenen Itemlinks links[i] zu. In inspect.look stehen gegebenenfalls eigene Quellen-IDs für die Erscheinung. Behandle sie getrennt von den Item-IDs der Ausrüstung."],
     "en": ["OmniView export for AI analysis. Layout: header lines start with @, then one line per event.",
            "@type <alias> <type> <name> : <field>(<unit>) … describes the columns of an alias.",
            "Event line: <alias> TAB <+seconds since the previous event> TAB <field 1> TAB <field 2> …",
@@ -282,15 +283,18 @@ HELP = {
            "Values: empty = not present, T/F = yes/no, [a,b] = list, $n=text defines an abbreviation, $n uses it, ¦ separates values in raw messages.",
            "Copper amounts: 10000 copper = 1 gold. <item:123> = item ID, <spell:123> = spell ID.",
            "@coverage names, from that time on, selected data types the player does not record (off empty = all recorded): missing events of those types mean nothing.",
+           "Match names and races by the same player GUID. If race values disagree for that GUID, report the discrepancy. If no race was recorded, say unknown. Names, classes, gear and adjacent rows do not establish race.",
            "The last line is @end. If it is missing, the text was cut off when pasted: tell the user before you analyse.",
-           "Look of group members (e.g. \"what did the paladin I ran dungeons with look like?\"): group.member names members with guid, class (class: 1 warrior, 2 paladin, 3 hunter, 4 rogue, 5 priest, 7 shaman, 8 mage, 9 warlock, 11 druid) and time; world.zone/instance lines before name dungeon and time; group.look gives race and sex (2 male, 3 female) per guid; inspect.gear gives the worn items per guid: slots[i] belongs to links[i] (<item:ID>).",
-           "Slots: 1 head, 3 shoulder, 4 shirt, 5 chest, 6 waist, 7 legs, 8 feet, 9 wrist, 10 hands, 15 back, 16 main hand, 17 off hand, 18 ranged, 19 tabard. Classic has no transmog: the look is the worn gear. For a 3D viewer (e.g. Wowhead Dressing Room, Classic) pass race, sex and the item IDs of the slots per member and time and give Wowhead item links https://www.wowhead.com/classic/item=<ID>; older and newer inspect.gear rows of the same guid are separate outfits."],
+           "Appearance: inspect.look and group.look give race and sex per GUID. combat.player can also report race. inspect.gear and chat.message link that GUID to an observed name.",
+           "Gear: inspect.gear pairs slots[i] with the worn item links in links[i]. inspect.look can record separate appearance source IDs. Keep them separate from worn item IDs."],
 }
-LOOK_TYPES = {"group.member", "group.look", "inspect.gear"}
+LOOK_TYPES = {"group.member", "group.look", "inspect.gear", "inspect.look"}
 LINK = re.compile(r"\|H([A-Za-z]+):(-?\d*)[^|]*\|h(.*?)\|h")
 
 
 def markup(s):
+    # The archive keeps the original bytes. Only this chat-friendly projection needs valid UTF-8.
+    s = display_text(s)
     s = re.sub(r"\|c[0-9a-fA-F]{8}|\|cn[A-Za-z0-9_]+:", "", s).replace("|r", "")
     s = LINK.sub(lambda m: m.group(3) + (f"<{m.group(1)}:{m.group(2)}>" if m.group(2) else ""), s)
     s = re.sub(r"\|T[^|]*\|t|\|A[^|]*\|a", "", s)

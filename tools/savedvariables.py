@@ -54,13 +54,13 @@ class Reader:
             start = self.pos
             # Regex skip instead of a per-character loop: the reader's former hot spot (BL-15).
             self.pos = plain.match(src, start).end()
-            result.extend(src[start:self.pos].encode("utf-8"))
+            result.extend(src[start:self.pos].encode("utf-8", "surrogateescape"))
             if self.pos >= len(src):
                 break
             c = src[self.pos]
             self.pos += 1
             if c == quote:
-                return result.decode("utf-8")
+                return result.decode("utf-8", "surrogateescape")
             if c != "\\" or self.pos >= len(src):
                 break
             c = src[self.pos]
@@ -140,7 +140,7 @@ class Reader:
                 start = self.start
                 item = self.value_at(depth + 1)
                 if account_root and key == "reloaded":
-                    self.journal_bytes = len(self.source[start:self.previous_end].encode("utf-8"))
+                    self.journal_bytes = len(self.source[start:self.previous_end].encode("utf-8", "surrogateescape"))
                 if item is not None:
                     result[key] = item
                 if self.symbol(",") or self.symbol(";"):
@@ -203,8 +203,14 @@ def save_files(folders):
     return sorted(found.values())
 
 
+def display_text(text):
+    """Render an arbitrary Lua string as valid text without changing its stored value."""
+    return re.sub(r"[\udc80-\udcff]", "�", text) if isinstance(text, str) else text
+
+
 def read(path, stats=None):
-    reader = Reader(bounded(path).decode("utf-8-sig"))
+    # Lua strings can contain arbitrary client bytes, including inside packed journal segments.
+    reader = Reader(bounded(path).decode("utf-8-sig", "surrogateescape"))
     roots = adopt_legacy(reader.roots())
     if stats is not None:
         stats["journal_bytes"] = reader.journal_bytes
@@ -217,8 +223,10 @@ def lua(value):
     if isinstance(value, list):
         return "{" + ",".join(lua(v) for v in value) + "}"
     if isinstance(value, str):
-        return '"' + re.sub(r'["\\\x00-\x1f\x7f]',
-            lambda m: "\\%03d" % ord(m.group()), value) + '"'
+        def escape_byte(match):
+            code = ord(match[0])
+            return "\\%03d" % (code - 0xDC00 if code >= 0xDC80 else code)
+        return '"' + re.sub(r'["\\\x00-\x1f\x7f\udc80-\udcff]', escape_byte, value) + '"'
     if value is None:
         return "nil"
     if type(value) is bool:

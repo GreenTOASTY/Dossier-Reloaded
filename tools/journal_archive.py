@@ -26,9 +26,14 @@ def require(condition, reason):
         raise Invalid(reason)
 
 
+def json_text(obj, **options):
+    """Retain bytes decoded with surrogateescape as JSON escapes rather than invalid UTF-8."""
+    encoded = json.dumps(obj, ensure_ascii=False, **options)
+    return re.sub(r"[\udc80-\udcff]", lambda m: f"\\u{ord(m[0]):04x}", encoded)
+
+
 def packed(obj):
-    return json.dumps(obj, ensure_ascii=False, allow_nan=False, sort_keys=True,
-                      separators=(",", ":")).encode("utf-8")
+    return json_text(obj, allow_nan=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
 def sha(raw):
@@ -52,7 +57,7 @@ def integer(n):
 
 
 def text(s, limit):
-    return isinstance(s,str) and len(s.encode("utf-8")) <= limit
+    return isinstance(s,str) and len(s.encode("utf-8", "surrogateescape")) <= limit
 
 
 def array(table, limit):
@@ -245,7 +250,7 @@ def unpack_segment(text_value, specs, full=True, short=()):
     """short: types that may also be only a header with two values (journal_history version 5).
     P6.8: a full older segment stored as one string in the canonical row encoding
     (journal_offload.encode): n nil, f false, t true, d<%.17g>; number, s<len>:<bytes>, l<n>: list, | row end."""
-    raw = text_value.encode("utf-8")
+    raw = text_value.encode("utf-8", "surrogateescape")
     require(raw.startswith(PACK_TAG), "Invalid packed segment")
 
     def value(pos, depth):
@@ -263,7 +268,7 @@ def unpack_segment(text_value, specs, full=True, short=()):
             n = int(raw[pos+1:colon])
             if c == b"s":
                 require(colon+1+n <= len(raw), "Invalid packed segment")
-                return raw[colon+1:colon+1+n].decode("utf-8"), colon+1+n
+                return raw[colon+1:colon+1+n].decode("utf-8", "surrogateescape"), colon+1+n
             require(depth == 0 and n <= 512, "Invalid packed segment")
             items, p = [], colon+1
             for _ in range(n):

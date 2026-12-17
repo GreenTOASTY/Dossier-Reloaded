@@ -605,7 +605,7 @@ def pack_bytes(raw):
 
 
 def unpack_compact(block):
-    return unpack_bytes(block).decode("utf-8")
+    return unpack_bytes(block).decode("utf-8", "surrogateescape")
 
 
 def unpack_bytes(block):
