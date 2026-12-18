@@ -143,6 +143,38 @@ def restore(vault, sid, dest):
         return publish_new(dest,write)
 
 
+def account_journals(vault):
+    """R4-166: (snapshot id, path) of every account save file in the vault, newest snapshot first."""
+    with closing(sqlite3.connect(Path(vault).resolve().as_uri()+'?mode=ro', uri=True)) as db:
+        rows = db.execute("SELECT snapshot,path FROM entries WHERE path LIKE 'WTF/Account/%/SavedVariables/OmniView.lua' "
+                          "ORDER BY snapshot DESC, path").fetchall()
+    return [(sid, path) for sid, path in rows if allowed(path) and len(PurePosixPath(path).parts) == 5]
+
+
+def restore_file(vault, sid, name, dest):
+    """One file of a snapshot, checked block by block and as a whole, written to dest (must not exist)."""
+    with closing(sqlite3.connect(Path(vault).resolve().as_uri()+'?mode=ro', uri=True)) as db:
+        row = db.execute('SELECT hash,size,blocks FROM entries JOIN files USING(hash) WHERE snapshot=? AND path=?',
+                         (sid, name)).fetchone()
+        if not row or not allowed(name):
+            raise ValueError('File not in this backup')
+        file_hash, expected_size, blocks = row
+        digest = hashlib.sha256()
+        with Path(dest).open('xb') as out:
+            for key in json.loads(blocks):
+                blob = db.execute('SELECT payload FROM chunks WHERE hash=?',(key,)).fetchone()
+                if not blob:
+                    raise ValueError('Archive block missing')
+                data = zlib.decompress(blob[0])
+                if hashlib.sha256(data).hexdigest() != key:
+                    raise ValueError('Archive block damaged')
+                out.write(data)
+                digest.update(data)
+        if digest.hexdigest() != file_hash or Path(dest).stat().st_size != expected_size:
+            raise ValueError('Restore incomplete')
+    return Path(dest)
+
+
 def forget(vault, at, logs=()):
     """QA-010: drop every state saved before `at` (seconds) except the newest one, and the named combat logs (content
     checksums) from the rest. Blocks nobody uses any more leave the file. Returns the bytes freed."""

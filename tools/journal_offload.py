@@ -438,7 +438,59 @@ def measure_storage(game, archive, vault, exports, stream, *, combat_cache=None,
     return measured
 
 
-def offload(account_file, addons, archive=ARCHIVE_ROOT, keep=KEEP, *, storage=None, paths=None):
+def seed_from_vault(stream, base, archive, vault):
+    """R4-166 (18.12.2026): the game removed its oldest events because the file was full ("journal.removed", reason
+    auto) before the Companion had ever archived them. The byte-exact save copies in the vault still hold them:
+    the newest copy of the same journal that starts at event 1 and covers the removed range becomes the first
+    archive increment. Returns dict(snapshot, events) or None when there was nothing to do or nothing fit."""
+    if not base or vault is None or not Path(vault).is_file() or increments(stream, archive):
+        return None
+    from history_vault import account_journals, restore_file
+    from journal_archive import from_saved
+    with tempfile.TemporaryDirectory(prefix=".omniview-seed-") as tmp:
+        for i, (sid, name) in enumerate(account_journals(vault)):
+            copy = restore_file(vault, sid, name, Path(tmp) / f"{i}.lua")
+            db = read(copy).get("OmniViewDB")
+            copy.unlink()
+            if not isinstance(db, dict) or "reloaded" not in db:
+                continue
+            parsed = parse_saved(db["reloaded"])
+            old_stream, _, old_base, _, old_rows = parsed
+            if old_stream != stream or old_base != 0 or len(old_rows) < base:
+                continue
+            _, catalog, rows = from_saved(db["reloaded"], archive, parsed=parsed)
+            archive_rows(stream, catalog, list(rows), archive)
+            return dict(snapshot=sid, events=len(rows))
+    return None
+
+
+def removed_through(catalog, rows):
+    """Highest event number the game itself removed for good ("journal.removed", file full or by hand), 0 if none."""
+    fields = (catalog.get("journal.removed@1") or {}).get("fields") or []
+    names = [str(f).split(":", 1)[0] for f in fields]
+    if "through" not in names:
+        return 0
+    at = 4 + names.index("through")
+    return max((r[at] for r in rows if r and r[0] == "journal.removed@1" and len(r) > at and isinstance(r[at], int)),
+               default=0)
+
+
+def seed_removed(stream, catalog, base, pinned, rows, archive):
+    """R4-166: no copy holds the events the game removed before the Companion first ran. The game recorded the
+    removal, so they are gone by the owner's setting, not by a fault: they enter the archive as empty
+    placeholders (numbers kept, pinned events with their kept content), and the Companion works on instead of
+    stopping at every run. Returns the number of placeholders or None when the removal is not recorded."""
+    if not base or increments(stream, archive) or removed_through(catalog, rows) < base:
+        return None
+    from journal_archive import REMOVED, REMOVED_SOURCE
+    catalog = dict(catalog)
+    catalog.setdefault(REMOVED, {"source": REMOVED_SOURCE, "fields": []})
+    prefix = [list(pinned[seq]) if seq in pinned else [REMOVED, False, 0, 0] for seq in range(1, base + 1)]
+    archive_rows(stream, catalog, prefix, archive)
+    return base
+
+
+def offload(account_file, addons, archive=ARCHIVE_ROOT, keep=KEEP, *, storage=None, paths=None, vault=None):
     """One account file copy -> archive increment, verified chain, receipt. Returns a summary."""
     roots = read(account_file)
     db = roots.get("OmniViewDB")
@@ -448,6 +500,10 @@ def offload(account_file, addons, archive=ARCHIVE_ROOT, keep=KEEP, *, storage=No
     parsed = parse_saved(db["reloaded"])
     stream, catalog, base, _, _ = parsed
     data_removal.recover(archive)
+    seeded = seed_from_vault(stream, base, archive, vault)
+    if seeded is None:
+        placeholders = seed_removed(stream, parsed[1], base, parsed[3], parsed[4], archive)
+        seeded = dict(snapshot=None, events=0, placeholders=placeholders) if placeholders else None
     snapshot = archive_snapshot(stream, archive)
     _, catalog, rows = from_saved(db["reloaded"], archive, parsed=parsed, verified_prefix=snapshot[1])
     aid, parts = archive_rows(stream, catalog, rows, archive, snapshot=snapshot)
@@ -463,6 +519,7 @@ def offload(account_file, addons, archive=ARCHIVE_ROOT, keep=KEEP, *, storage=No
     receipt["paths"] = paths
     write_receipt(addons, receipt)
     return dict(stream=stream[:12], events=len(rows), archived=len(rows), increments=parts, in_file_from=base + 1,
+                seeded=seeded,
                 release_through=receipt["through"], segments=len(receipt["checks"]), receipt=RECEIPT.as_posix(),
                 history=history and history["bytes"])
 
@@ -494,7 +551,7 @@ def main(game=GAME, archive=None, keep=KEEP, *, vault=None, exports=None, combat
         # QA-061: the storage page in the game names the folders, without the Windows user name
         shown = dict(archive=shown_path(Path(vault).resolve().parent),
                      exports=shown_path(Path(exports).resolve()) if exports is not None else None)
-        results = [offload(copy, game / "Interface/AddOns", archive, keep, storage=storage, paths=shown)
+        results = [offload(copy, game / "Interface/AddOns", archive, keep, storage=storage, paths=shown, vault=vault)
                    for copy in journals]
     for r in results:
         r["vault_snapshot"] = snapshot
