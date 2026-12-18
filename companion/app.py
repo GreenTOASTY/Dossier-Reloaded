@@ -120,6 +120,22 @@ TEXT = {
         exp_intro="Wähle Format und Zeitraum. Erst der Knopf darunter erstellt die Datei.",
         orders_running="WoW läuft: Was du gerade spielst, kommt erst beim Ausloggen oder nach /reload dazu.",
         res_reload_export="Nach /reload erledigt: %d Export(e) aus dem Spiel geschrieben.",
+        res_waiting="%d Exportauftrag/-aufträge aus einem neueren Add-on warten auf ein Companion-Update.",
+        upd_companion="Companion %s ist verfügbar.", upd_companion_b="Companion aktualisieren",
+        upd_companion_blocked="Companion %s ist verfügbar, liest dein Add-on aber nicht mehr. Aktualisiere zuerst das Add-on.",
+        upd_addon="OmniView %s ist verfügbar.", upd_addon_b="Add-on aktualisieren",
+        upd_addon_blocked="OmniView %s ist verfügbar, braucht aber einen neueren Companion. Aktualisiere zuerst den Companion.",
+        upd_compat_companion="Dein Add-on (%s) ist neuer, als dieser Companion lesen kann. Bitte den Companion aktualisieren.",
+        upd_compat_addon="Dein Add-on (%s) ist zu alt für diesen Companion. Bitte das Add-on aktualisieren.",
+        upd_dev="Nur das fertige Programm kann sich selbst aktualisieren.",
+        upd_restart="Neue Version geprüft. Der Companion schließt sich und startet gleich neu.",
+        upd_addon_done="OmniView %s installiert (Sicherung des alten Add-ons liegt bei den Sicherungen).",
+        upd_addon_running="OmniView %s installiert. Gib im Spiel /reload ein, damit es wirkt; neue Dateien wirken erst nach einem Neustart von WoW.",
+        upd_none="Alles aktuell: Companion und Add-on sind auf dem neuesten Stand.",
+        upd_failed="Nach Updates suchen ging nicht: %s",
+        upd_title="Nach Updates suchen", upd_text="Beim Start fragt der Companion bei GitHub nach neuen Versionen von Companion und Add-on. Es werden keine Daten von dir gesendet. Installiert wird nur auf deinen Klick.",
+        upd_now="Jetzt suchen", busy_update_companion="Lade und prüfe den neuen Companion …",
+        busy_update_addon="Lade, prüfe und installiere das Add-on …",
         pseudo_title="Namen ersetzen (pseudonymisieren)",
         pseudo_text="Spieler- und Charakternamen werden durch Platzhalter wie „Spieler-1“ ersetzt. Empfohlen, wenn "
                     "du die Datei weitergibst oder in einen Online-Dienst lädst.",
@@ -335,6 +351,11 @@ TEXT = {
         startup_title="Mit Windows starten",
         startup_text="Der Companion startet beim Anmelden minimiert, damit die Automatik nach jedem Spiel greift.",
         res_startup_on="Startet ab jetzt mit Windows.", res_startup_off="Startet nicht mehr mit Windows.",
+        startup_ask_title="Mit Windows starten?",
+        startup_ask=("Soll der Companion automatisch mit Windows starten? Er startet dann beim Anmelden klein in der "
+                     "Taskleiste und erledigt nach jedem Spiel alles von selbst, auch Exportaufträge nach /reload.\n\n"
+                     "Ändern kannst du das jederzeit: „Erweitert ›“ unten rechts, dann Seite „Übersicht“, Bereich "
+                     "„Nach dem Spielen automatisch erledigen“, Schalter „Mit Windows starten“."),
         exp_format="Was möchtest du erstellen?",
         exp_period="Zeitraum",
         exp_start="Export erstellen",
@@ -480,6 +501,22 @@ TEXT = {
         exp_intro="Choose a format and a period. Only the button below creates the file.",
         orders_running="WoW is running: what you are playing now is added at logout or after /reload.",
         res_reload_export="Done after /reload: %d export(s) from the game written.",
+        res_waiting="%d export order(s) from a newer add-on wait for a Companion update.",
+        upd_companion="Companion %s is available.", upd_companion_b="Update Companion",
+        upd_companion_blocked="Companion %s is available but no longer reads your add-on. Update the add-on first.",
+        upd_addon="OmniView %s is available.", upd_addon_b="Update add-on",
+        upd_addon_blocked="OmniView %s is available but needs a newer Companion. Update the Companion first.",
+        upd_compat_companion="Your add-on (%s) is newer than this Companion can read. Please update the Companion.",
+        upd_compat_addon="Your add-on (%s) is too old for this Companion. Please update the add-on.",
+        upd_dev="Only the packaged program can update itself.",
+        upd_restart="New version checked. The Companion closes and starts again in a moment.",
+        upd_addon_done="OmniView %s installed (the old add-on is kept with the backups).",
+        upd_addon_running="OmniView %s installed. Enter /reload in the game to use it; new files need a restart of WoW.",
+        upd_none="Up to date: Companion and add-on are the newest versions.",
+        upd_failed="Checking for updates failed: %s",
+        upd_title="Check for updates", upd_text="At start the Companion asks GitHub for new versions of the Companion and the add-on. Nothing of yours is sent. It installs only when you click.",
+        upd_now="Check now", busy_update_companion="Downloading and checking the new Companion …",
+        busy_update_addon="Downloading, checking and installing the add-on …",
         pseudo_title="Replace names (pseudonymize)",
         pseudo_text="Player and character names are replaced by placeholders like \"Person-1\". Recommended when you "
                     "pass the file on or upload it to an online service.",
@@ -690,6 +727,11 @@ TEXT = {
         startup_title="Start with Windows",
         startup_text="The Companion starts minimized at sign-in so the automatic option works after every game.",
         res_startup_on="Starts with Windows from now on.", res_startup_off="No longer starts with Windows.",
+        startup_ask_title="Start with Windows?",
+        startup_ask=("Should the Companion start with Windows? It then starts small in the taskbar when you sign in "
+                     "and does everything after each game on its own, export orders after /reload included.\n\n"
+                     "You can change this any time: \"Advanced ›\" at the bottom right, page \"Overview\", section "
+                     "\"Do everything automatically after playing\", switch \"Start with Windows\"."),
         exp_format="What would you like to create?",
         exp_period="Period",
         exp_start="Create export",
@@ -918,6 +960,7 @@ class App:
         self.after_game_timer = None
         self.live_timer, self.live_seen = None, None
         self.save_timer, self.save_seen, self.save_due, self.auto_orders = None, None, False, False
+        self.update_info, self.update_asked, self.update_manual = None, False, False
         self.live_runner = tasks.Runner(self.events, logs=applog.LOGS)
         self.logout_due = False
         self.seen_game_state = False
@@ -1066,6 +1109,9 @@ class App:
         self.lang_switch(head, short=True).pack(side="right", padx=self.px(10))
         self.Button(head, self.t("fb_button"), lambda: self.open_feedback(), "ghost", self.f_small).pack(side="right")
         tk.Frame(frame, bg=C["accent"], height=self.px(2)).pack(fill="x")
+        self.update_bar = tk.Frame(frame, bg=C["panel"])
+        self.update_bar.pack(fill="x", padx=self.px(16))
+        self.render_update()
 
         body = tk.Frame(frame, bg=C["card"], highlightthickness=1, highlightbackground=C["line"])
         body.pack(fill="x", padx=self.px(16), pady=(self.px(16), self.px(4)))
@@ -1387,6 +1433,8 @@ class App:
         header.pack(side="top", fill="x")
         header.pack_propagate(False)
         tk.Frame(self.root, bg=C["border"], height=1).pack(side="top", fill="x")
+        self.update_bar = tk.Frame(self.root, bg=C["panel"])
+        self.update_bar.pack(side="top", fill="x", padx=self.px(20))
         # QA-007: only the wordmark on the left, "Companion" in the middle, shared buttons and WoW state right
         brand = self.brand_label(header, 34)
         brand.pack(side="left", padx=self.px(20))
@@ -1602,6 +1650,9 @@ class App:
                          "default")
         self.switch(auto, self.t("startup_title"), self.t("startup_text"), startup_link().exists(),
                     self.set_startup)
+        self.switch(auto, self.t("upd_title"), self.t("upd_text"), self.state.get("update_check", True),
+                    self.set_update_check)
+        self.task_button(self.actions(auto), "upd_now", lambda: self.check_updates(manual=True), "default")
 
         _, inst = self.card(p, self.t("install_title"), self.t("install_text"))
         row = tk.Frame(inst, bg=C["card"])
@@ -2746,6 +2797,13 @@ class App:
             self.schedule_live(5000)
             self.schedule_saves()
             self.render_wow()
+        elif kind == "update":
+            self.updates_found(event[1])
+        elif kind == "update-error":
+            log.warning("update check failed: %s", event[1])
+            if self.update_manual:
+                self.note("warn", self.t("upd_failed") % event[1])
+            self.update_manual = False
         elif kind in ("saves", "saves-error"):
             self.saves_checked(event[1] if kind == "saves" else None)
         elif kind == "progress":
@@ -2788,6 +2846,7 @@ class App:
 
     def start(self, name, **kwargs):
         if not self.game and name not in ("send_report", "diagnostic_bundle", "move_folder", "feedback_report",
+                                      "update_companion",
                                       "adopt_folders", "recycle_folders", "clear_cache", "export_contents", "trim_export", "split_export",
                                       "purge_removed"):
             return
@@ -2884,6 +2943,8 @@ class App:
     def done_orders(self, r, manual=None):
         if manual is None:
             manual, self.auto_orders = not self.auto_orders, False
+        if r.get("waiting"):
+            self.note("warn", self.t("res_waiting") % r["waiting"])
         if not manual and not r["files"] and not r["reports"]:
             return  # after /reload without open orders: nothing to say
         if not manual and r["files"]:
@@ -3154,6 +3215,89 @@ class App:
         self.render_busy()
         self.tasks.background(self.events, "files", self.tasks.save_file_list, str(self.game))
         self.refresh_overview()
+        self.render_update()
+        if not self.update_asked and self.state.get("update_check", True):
+            self.check_updates()
+
+    # R4-162 (owner 18.12.2026): updates on click, compatible builds instead of equal builds -----------------
+    def check_updates(self, manual=False):
+        self.update_asked, self.update_manual = True, manual
+        self.tasks.background(self.events, "update", self.tasks.update_check, str(self.game) if self.game else None)
+
+    def set_update_check(self, value):
+        self.remember(update_check=value)
+        if value:
+            self.check_updates()
+
+    def updates_found(self, info):
+        self.update_info = info
+        if self.update_manual and not info.get("companion") and not info.get("addon"):
+            self.note("ok", self.t("upd_none"))
+        self.update_manual = False
+        self.render_update()
+
+    def update_lines(self):
+        """(text, colour, action) lines of the update bar: compatibility first, then the offers."""
+        import compat
+        lines = []
+        installed = compat.installed_addon(self.game) if self.game else None
+        if installed:
+            verdict = compat.verdict(installed[1])
+            if verdict != "ok":
+                key = "upd_compat_companion" if verdict == "companion_old" else "upd_compat_addon"
+                lines.append((self.t(key) % (installed[0] or "?"), C["warning"], None))
+        info = self.update_info or {}
+        offer = info.get("companion")
+        if offer:
+            if offer.get("reads_addon"):
+                lines.append((self.t("upd_companion") % offer["build"], C["accent"],
+                              (self.t("upd_companion_b"), lambda o=offer: self.update_companion(o))))
+            else:
+                lines.append((self.t("upd_companion_blocked") % offer["build"], C["warning"], None))
+        offer = info.get("addon")
+        if offer and self.game:
+            if offer.get("readable"):
+                lines.append((self.t("upd_addon") % offer["version"], C["accent"],
+                              (self.t("upd_addon_b"), lambda o=offer: self.start("update_addon", game=str(self.game),
+                                                                               offer=o))))
+            else:
+                lines.append((self.t("upd_addon_blocked") % offer["version"], C["warning"], None))
+        return lines
+
+    def render_update(self):
+        bar = getattr(self, "update_bar", None)
+        if bar is None or not bar.winfo_exists():
+            return
+        for child in bar.winfo_children():
+            child.destroy()
+        lines = self.update_lines()
+        for text, color, action in lines:
+            line = self.tk.Frame(bar, bg=C["dark"], highlightthickness=1, highlightbackground=C["line"])
+            line.pack(fill="x", pady=(self.px(8), 0))
+            self.tk.Frame(line, bg=color, width=self.px(3)).pack(side="left", fill="y")
+            if action:
+                self.Button(line, action[0], action[1], "primary", self.f_small).pack(
+                    side="right", padx=self.px(6), pady=self.px(6))
+            self.Para(line, text, fg=C["text"], font=self.f_small).pack(side="left", fill="x", expand=True,
+                                                                         padx=self.px(10), pady=self.px(8))
+
+    def update_companion(self, offer):
+        if not getattr(sys, "frozen", False):
+            self.note("warn", self.t("upd_dev"))
+            return
+        self.start("update_companion", offer=offer)
+
+    def done_update_companion(self, r):
+        import updater
+        self.note("ok", self.t("upd_restart"))
+        updater.start_finish(r["staged"], r["target"])
+        self.root.after(300, self.close)
+
+    def done_update_addon(self, r):
+        self.note("ok", self.t("upd_addon_running" if r.get("running") else "upd_addon_done") % r.get("version"))
+        if self.update_info:
+            self.update_info = dict(self.update_info, addon=None)
+        self.render_update()
 
     def wheel_passthrough(self, event):
         page = self.pages.get(self.page)
@@ -3180,6 +3324,17 @@ class App:
 
     def set_startup(self, on):
         self.tasks.background(self.events, "startup", set_startup, bool(on))
+
+    def ask_startup(self):
+        """Owner 18.12.2026: "der nutzer wird am anfang bei erster ausführung einmal gefragt und ihm wird gesagt
+        wo er die option später ändern kann". Asked once; an existing start link counts as answered."""
+        if self.state.get("startup_asked"):
+            return
+        self.remember(startup_asked=True)
+        if startup_link().exists():
+            return
+        if self.ask(self.t("startup_ask_title"), self.t("startup_ask")):
+            self.set_startup(True)
 
     def flag(self, parent, code, bg):
         """R4-93: the flag of the offered language, drawn (Windows shows no flag emojis, only letters)."""
@@ -3367,6 +3522,10 @@ def selftest(path):
                 build([], db, combat_loader=loader)
                 assert db.execute("SELECT dst_name FROM combatlog").fetchall() == [("Wolf",)]
         lines.append("sqlite ok; combat cache ok")
+        import compat
+        import updater
+        assert compat.verdict(compat.ADDON_LEVELS[1]) == "ok" and updater.companion_build(applog.VERSION)
+        lines.append(f"update ok; add-on interface {compat.ADDON_LEVELS[0]}-{compat.ADDON_LEVELS[1]}")
         lines.append("modules ok")
         events = queue.Queue()
         runner = tasks.Runner(events, logs=applog.LOGS)
@@ -3385,6 +3544,19 @@ def selftest(path):
 
 def main():
     multiprocessing.freeze_support()
+    if len(sys.argv) == 4 and sys.argv[1] == "--finish-update":
+        # R4-162: this is the checked new program in its temporary folder; it replaces the program folder
+        import tempfile
+        import updater
+        applog.setup("update", Path(tempfile.gettempdir()) / "OmniView-Update-Log")
+        try:
+            updater.finish_update(sys.argv[2], int(sys.argv[3]))
+            log.info("program folder updated")
+        except Exception as exc:  # noqa: BLE001 - the old program stays in place
+            log.exception("update failed")
+            from tkinter import messagebox
+            messagebox.showerror("OmniView Companion", f"Update failed, the previous version is kept.\n{exc}")
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "--selftest":
         import tempfile
         # never the owner's folders: a log folder made here would get in the way of adopt_folders
@@ -3425,6 +3597,12 @@ def main():
             set_startup(True)
         except OSError:
             log.warning("legacy start link could not be replaced")
+    if getattr(sys, "frozen", False):
+        try:
+            import updater
+            updater.clean_after_update()
+        except Exception:  # noqa: BLE001 - leftovers only cost space
+            log.warning("old update folders could not be removed")
     try:
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
@@ -3449,6 +3627,8 @@ def main():
         dark_title_bar(root)
         if "--minimized" in sys.argv:
             root.iconify()
+        else:
+            root.after(1200, app.ask_startup)
         root.mainloop()
     except Exception:
         log.critical("the window failed", exc_info=True)

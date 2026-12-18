@@ -640,8 +640,11 @@ def order_window(job):
     return (start, end)
 
 
-def run_jobs(game, out=None, state_path=None, archive=None, lang="de", *, snapshots=None, cache=None):
-    """Carries out every open order of every account. Returns the written files."""
+def run_jobs(game, out=None, state_path=None, archive=None, lang="de", *, snapshots=None, cache=None,
+             waiting=None, game_open=True):
+    """Carries out every open order of every account. Returns the written files. An order this Companion
+    cannot carry out (newer interface level or output, R4-162) stays open and is added to `waiting`."""
+    import compat
     state_path = state_path or STATE
     state = load_state(state_path)
     out = out or output_folder("exports", state)
@@ -652,6 +655,11 @@ def run_jobs(game, out=None, state_path=None, archive=None, lang="de", *, snapsh
                                                         wanted=lambda roots: open_jobs(roots, state)):
         account = sha256(str(stream).encode()).hexdigest()[:16]
         for job in open_jobs(roots, state, stream=stream):
+            if compat.order_verdict(job) != "ok":
+                log.info("export order %s waits for a Companion update", str(job.get("id"))[:32])
+                if waiting is not None:
+                    waiting.append(str(job.get("id")))
+                continue
             include = set(as_list(job["types"])) if "types" in job else None
             try:
                 window = order_window(job)
@@ -661,14 +669,27 @@ def run_jobs(game, out=None, state_path=None, archive=None, lang="de", *, snapsh
                 completed = state.setdefault("done_by_stream", {}).setdefault(stream, {})
                 completed[str(job.get("id"))] = dict(error="window", at=datetime.now().isoformat(timespec="seconds"))
                 continue
+            job_id = str(job.get("id"))
+            safe_id = job_id if re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", job_id) else sha256(job_id.encode()).hexdigest()[:16]
+            if job.get("output") == "sqlite":
+                # R4-163: the SQLite database of the order's period, as the Companion's own button makes it
+                files = database_export(game, out, archive, snapshots=[(path, roots)], cache=cache,
+                                        window=window or (0, int(time.time())), game_open=game_open,
+                                        label=f"order-{safe_id}", combat_cache=cache_folder(state),
+                                        combat_vault=data_folder("vault", state))
+                if files is None:  # the game started while it was built: the order stays open
+                    continue
+                completed = state.setdefault("done_by_stream", {}).setdefault(stream, {})
+                for dest, info in files:
+                    completed[job_id] = dict(file=dest.name, rows=info["rows"], at=datetime.now().isoformat(timespec="seconds"))
+                    written.append((dest, info))
+                continue
             chosen = job.get("sessions")
             chosen = [s for s in as_list(chosen) if type(s) is int] if chosen else None
             text, info = ai_export(catalog, rows, include, (job.get("from"), job.get("to")),
                                    bool(job.get("pseudonymize")), lang, game, window=window, sessions=chosen or None)
             out_dir = Path(out)
             out_dir.mkdir(parents=True, exist_ok=True)
-            job_id = str(job.get("id"))
-            safe_id = job_id if re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", job_id) else sha256(job_id.encode()).hexdigest()[:16]
             dest = free_name(out_dir, export_name("request", state, account, job=safe_id), ".txt")
             dest.write_text(text, encoding="utf-8", newline="\n")
             completed = state.setdefault("done_by_stream", {}).setdefault(stream, {})
@@ -772,12 +793,17 @@ def sqlite_dates(start, end):
 
 
 def database_export(game, out=None, archive=None, *, snapshots=None, cache=None, days=None, now=None,
-                    dates=None, combat_cache=None, publish_farm=False, combat_vault=None):
+                    dates=None, combat_cache=None, publish_farm=False, combat_vault=None, window=None,
+                    game_open=False, label=None):
     """Build one fresh SQLite file per account journal from stable local snapshots.
 
     days: optional excerpt of the last N days (own file name). Session and identity context and time
     anchors are always kept so references stay valid; other events and combat log lines outside the
-    window are left out. The full file stays as it is."""
+    window are left out. The full file stays as it is.
+
+    window: (first, last) epoch seconds of an export order from the game (R4-163), label its file name part.
+    game_open: allowed while WoW runs (after /reload); the farm map is left alone and a combat log that is
+    still being written is left out of this file."""
     from journal_sqlite import build, connect
     from journal_archive import CONTEXT
     from session_windows import SessionWindows
@@ -795,23 +821,32 @@ def database_export(game, out=None, archive=None, *, snapshots=None, cache=None,
                 isinstance(value, str) for value in dates):
             raise ValueError("Invalid period")
         cutoff, until = sqlite_dates(*dates)
+    if window is not None:
+        if days is not None or dates is not None or type(window[0]) is not int or type(window[1]) is not int \
+                or window[0] > window[1]:
+            raise ValueError("Invalid period")
+        cutoff, until = window[0], window[1] + 1
+    bounded = dates is not None or window is not None
     keep = CONTEXT | {"time.anchor@1"}
 
-    if wow_running() is not False:
+    def closed_or_allowed():
+        return game_open or wow_running() is False
+
+    if not closed_or_allowed():
         return None
     state = load_state()
     game, out = Path(game), Path(out or output_folder("exports", state))
-    period = period_label(state, days, dates)
+    period = label if label else period_label(state, days, dates)
     if out.resolve().is_relative_to(game.resolve()):
         raise ValueError("The target folder is inside the game folder")
     out.mkdir(parents=True, exist_ok=True)
     written = []
     addons = game / "Interface" / "AddOns"
-    farm_snapshots = {} if (publish_farm and days is None and dates is None
+    farm_snapshots = {} if (publish_farm and not game_open and days is None and not bounded
                              and (addons / "OmniView" / "OmniView.toc").is_file()) else None
     with tempfile.TemporaryDirectory(prefix=".omniview-sql-", dir=out) as temp:
         scratch = Path(temp)
-        logs, archive_info = combat_snapshot(game / "Logs", scratch, combat_vault)
+        logs, archive_info = combat_snapshot(game / "Logs", scratch, combat_vault, skip_changing=game_open)
 
         raw_cutoff = None if cutoff is None else cutoff * 1000
         raw_until = None if until is None else until * 1000
@@ -825,13 +860,13 @@ def database_export(game, out=None, archive=None, *, snapshots=None, cache=None,
                 pass  # The private cache is optional; the snapshots remain authoritative.
 
         for _, _, stream, catalog, rows in journals(game, archive, snapshots=snapshots, cache=cache):
-            if wow_running() is not False:
+            if not closed_or_allowed():
                 return None
             suffix = sha256(str(stream).encode()).hexdigest()[:16]
             name = export_name("sqlite", state, suffix, period=period)
             target = out / f"{name}.sqlite"
             pending = scratch / target.name
-            if dates is None:
+            if not bounded:
                 def selected():
                     return (e for e in events(catalog, rows)
                             if cutoff is None or e.kind in keep or e.time is None or e.time >= cutoff)
@@ -870,6 +905,8 @@ def database_export(game, out=None, archive=None, *, snapshots=None, cache=None,
                 if dates is not None:
                     info.update(window_start=dates[0], window_end=dates[1],
                                 window_start_epoch=cutoff, window_end_epoch_exclusive=until)
+                if window is not None:
+                    info.update(window_start_epoch=cutoff, window_end_epoch_exclusive=until)
                 db.executemany("INSERT INTO omniview_export VALUES (?, ?)", (
                     ("sources", "OmniView SavedVariables, OmniView journal archive, combat log originals and verified combat vault inputs"),
                     ("join", "Combat log epoch milliseconds mapped to unambiguous OmniView session time windows; "

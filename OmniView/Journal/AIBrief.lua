@@ -1646,7 +1646,9 @@ end
 -- Extended export through the Companion: the order is kept in SavedVariables (written by the game
 -- at the next reload or logout) and read by the Companion. Nothing leaves the game otherwise.
 X.DOWNLOAD="https://github.com/GreenTOASTY/OmniView/releases"
-function X.queueJob(now)
+-- R4-163 (owner 18.12.2026): "eine .sql export aus dem spiel heruas zu erzeugen". output "sqlite" asks the
+-- Companion for its SQLite database of the period instead of the text export; older Companions ignore it.
+function X.queueJob(now,output)
     now=now or time()
     local s=X.settings()
     OmniViewDB.exportJobs=type(OmniViewDB.exportJobs)=="table" and OmniViewDB.exportJobs or {}
@@ -1656,7 +1658,8 @@ function X.queueJob(now)
     local from,to=X.period()
     local job={id=tostring(now),created=now,format=X.FORMAT,profile=X.profile(),
         types=include,fromAt=from,toAt=to or now,pseudonymize=s.pseudonymize==true,state="open",
-        sessions=nil}
+        sessions=nil,output=output=="sqlite" and "sqlite" or nil,
+        compat=ns.constants and ns.constants.COMPAT or nil}
     if type(s.sessions)=="table" then
         job.sessions={}
         for i,id in ipairs(s.sessions) do job.sessions[i]=id end

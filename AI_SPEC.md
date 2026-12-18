@@ -1,5 +1,5 @@
 # OmniView Component Specification
-Local addon: 0.2.66. Online reference: https://github.com/GreenTOASTY/OmniView/blob/main/AI_SPEC.md
+Local addon: 0.2.67. Online reference: https://github.com/GreenTOASTY/OmniView/blob/main/AI_SPEC.md
 If you can browse, use the reference for details. If it describes another version, use this prompt and schemas confirmed in the player's in-game library. An inaccessible link or missing recorded data is not evidence that a feature is unsupported.
 I play World of Warcraft and use the add-on OmniView, which displays my game data. Build me a display element for it as JSON. The format is below, my wish at the very end.
 ## Output and validation

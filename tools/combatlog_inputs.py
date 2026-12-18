@@ -20,14 +20,20 @@ class LogCopy:
     packed: bool = False
 
 
-def live_inputs(logs, scratch):
+def live_inputs(logs, scratch, skipped=None):
+    """Stable copies of the combat logs. With `skipped` (a list), a log that changes while it is copied (the
+    game is writing it) is left out and named there; otherwise that is an error."""
     for source in sources(logs):
         before = source.stat()
         target = scratch / source.name
         shutil.copyfile(source, target)
         after = source.stat()
         if (before.st_size, before.st_mtime_ns, before.st_ino) != (after.st_size, after.st_mtime_ns, after.st_ino):
-            raise ValueError("The combat log changed while it was copied")
+            if skipped is None:
+                raise ValueError("The combat log changed while it was copied")
+            target.unlink()
+            skipped.append(source.name)
+            continue
         key, size = digest(target)
         yield LogCopy(source.name, target, key, size)
 
@@ -100,11 +106,15 @@ def prefixes(path, lengths):
             yield length, key.hexdigest()
 
 
-def snapshot(logs, scratch, vault=None):
-    """Prefer a verified longer copy only when the shorter copy is an exact byte prefix."""
+def snapshot(logs, scratch, vault=None, *, skip_changing=False):
+    """Prefer a verified longer copy only when the shorter copy is an exact byte prefix. skip_changing: the game
+    runs (export order after /reload); a log it is writing is left out and counted as combat_live_skipped."""
     report = {"combat_archive_available": False, "combat_archive_files": 0, "combat_archive_failures": 0}
     named = defaultdict(list)
-    for source in live_inputs(logs, scratch):
+    skipped = [] if skip_changing else None
+    if skip_changing:
+        report["combat_live_skipped"] = 0
+    for source in live_inputs(logs, scratch, skipped):
         named[source.name.casefold()].append(source)
     for source in archive_inputs(vault, report):
         named[source.name.casefold()].append(source)
@@ -132,4 +142,6 @@ def snapshot(logs, scratch, vault=None):
             proven.add((copy.size, copy.sha))
             proven.update(prefixes(path, (size for size in sizes if size < copy.size)))
     report["combat_archive_files"] = sum(path == archived_paths.get(key) for key, path in accepted.items())
+    if skipped is not None:
+        report["combat_live_skipped"] = len(skipped)
     return list(accepted.values()), report

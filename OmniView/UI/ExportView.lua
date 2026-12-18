@@ -63,11 +63,12 @@ local TEXT={
         EX_PART_TOO_LARGE="Ein Teil passt nicht in eine Nachricht. Wähle weniger Quellen oder nutze den erweiterten Export.",
         EX_ARCHIVE="Für archivierte Daten, einzelne Kampflog-Treffer und große Dateien gibt es den erweiterten Export mit dem Companion.",
         DLG_TITLE="Erweiterter Export mit dem OmniView Companion",
-        DLG_TEXT="Größere Exporte, archivierte Daten und Dateien erstellt der OmniView Companion (Windows) außerhalb des Spiels. Add-ons dürfen keine Webseiten öffnen: Der Link unten ist markiert, mit Strg+C kopieren und im Browser einfügen.\n\nDein Exportauftrag wird in den gespeicherten Add-on-Daten abgelegt. Das Spiel schreibt diese Daten erst beim Neuladen der Oberfläche oder beim Ausloggen; danach findet der Companion den Auftrag.",
+        DLG_TEXT="Größere Exporte, archivierte Daten und Dateien erstellt der OmniView Companion (Windows) außerhalb des Spiels. Add-ons dürfen keine Webseiten öffnen: Der Link unten ist markiert, mit Strg+C kopieren und im Browser einfügen.\n\nWähle Text (für den Chat mit einer KI) oder SQLite-Datenbank (eine Datei mit allen Einzelheiten des Zeitraums). Das Spiel speichert den Auftrag beim Neuladen der Oberfläche; ein laufender Companion erledigt ihn dann von selbst, ohne dass du WoW schließen musst.",
         DLG_RETRY="Jetzt Oberfläche neu laden",DLG_CLOSE="Schließen",
-        DLG_QUEUED="Auftrag angelegt. Bleibt dieses Fenster offen, nach dem Kampf neu laden oder /reload eingeben. Danach im Companion „Offene Exportaufträge ausführen“ wählen.",
-        DLG_QUEUE_RELOAD="Exportauftrag anlegen und neu laden",
-        DLG_RELOAD_HINT="Ein Klick legt den Auftrag an und lädt die Oberfläche neu (wie /reload). Danach den Companion starten."},
+        DLG_QUEUED="Auftrag angelegt. Bleibt dieses Fenster offen, nach dem Kampf neu laden oder /reload eingeben. Ein laufender Companion erledigt den Auftrag danach von selbst.",
+        DLG_QUEUE_RELOAD="Text-Auftrag und neu laden",
+        DLG_QUEUE_SQLITE="SQLite-Auftrag und neu laden",
+        DLG_RELOAD_HINT="Ein Klick legt den Auftrag an und lädt die Oberfläche neu (wie /reload). Läuft der Companion, erledigt er ihn sofort, sonst bei seinem nächsten Start."},
     en={
         EX_PERIOD_HEAD="Period",EX_PERIOD_ALL="All dates",EX_PERIOD_RESET="Reset dates",
         EX_SESSIONS="Sessions: all",EX_SESSIONS_N="Sessions: %d chosen",EX_SESSIONS_TITLE="Detected sessions (one per login)",
@@ -125,18 +126,19 @@ local TEXT={
         EX_PART_TOO_LARGE="A part cannot fit into one message. Choose fewer sources or use the extended export.",
         EX_ARCHIVE="Use the extended Companion export for archived data, individual combat log hits and large files.",
         DLG_TITLE="Extended export with the OmniView Companion",
-        DLG_TEXT="Larger exports, archived data and files are created by the OmniView Companion (Windows) outside the game. Add-ons may not open web pages: the link below is selected, copy it with Ctrl+C and paste it into your browser.\n\nYour export order is stored in the saved add-on data. The game writes that data only when the interface reloads or you log out; the Companion finds the order afterwards.",
+        DLG_TEXT="Larger exports, archived data and files are created by the OmniView Companion (Windows) outside the game. Add-ons may not open web pages: the link below is selected, copy it with Ctrl+C and paste it into your browser.\n\nChoose text (for a chat with an AI) or SQLite database (one file with every detail of the period). The game saves the order when the interface reloads; a running Companion then does it on its own, without closing WoW.",
         DLG_RETRY="Reload interface now",DLG_CLOSE="Close",
-        DLG_QUEUED="Order saved. If this window stays open, reload after combat or enter /reload. Then run the export orders in the Companion.",
-        DLG_QUEUE_RELOAD="Create export order and reload",
-        DLG_RELOAD_HINT="One click creates the order and reloads the interface (like /reload). Then start the Companion."},
+        DLG_QUEUED="Order saved. If this window stays open, reload after combat or enter /reload. A running Companion then does the order on its own.",
+        DLG_QUEUE_RELOAD="Text order and reload",
+        DLG_QUEUE_SQLITE="SQLite order and reload",
+        DLG_RELOAD_HINT="One click creates the order and reloads the interface (like /reload). A running Companion does it right away, otherwise at its next start."},
 }
 for lang,t in pairs(TEXT) do for k,v in pairs(t) do L.TEXT[lang][k]=v end end
 
 local function dialog()
     local Theme=ns.Theme
     if S.exportDialog then return S.exportDialog end
-    local d=Theme.CreateWindow("OmniViewExportCompanionDialog",560,330)
+    local d=Theme.CreateWindow("OmniViewExportCompanionDialog",560,350)
     Theme.CreateHeader(d,T("DLG_TITLE"),"")
     local text=Theme.CreateText(d,"GameFontHighlightSmall","text")
     text:SetPoint("TOPLEFT",16,-Theme.HEADER_HEIGHT-12); text:SetPoint("RIGHT",-16,0)
@@ -153,18 +155,24 @@ local function dialog()
     local status=Theme.CreateText(d,"GameFontHighlightSmall","muted")
     status:SetPoint("BOTTOMLEFT",16,46); status:SetPoint("RIGHT",-16,0); status:SetJustifyH("LEFT")
     d.status=status
-    local queue=Theme.CreateButton(d,T("DLG_QUEUE_RELOAD"),310,26,"primary",function(self)
-        if not d.queued then
-            d.queued=X.queueJob()
-            self:SetLabel(T("DLG_RETRY"))
+    -- one order per opening of the dialog; a second click only reloads (the order is already saved)
+    local function order(output)
+        return function(self)
+            if not d.queued then
+                d.queued=X.queueJob(nil,output)
+                d.queue:SetLabel(T("DLG_RETRY")); d.queueSqlite:SetLabel(T("DLG_RETRY"))
+            end
+            status:SetText(T("DLG_QUEUED"))
+            if ns.ReloadButton then ns.ReloadButton.click() end
         end
-        status:SetText(T("DLG_QUEUED"))
-        if ns.ReloadButton then ns.ReloadButton.click() end
-    end)
+    end
+    local queue=Theme.CreateButton(d,T("DLG_QUEUE_RELOAD"),200,26,"primary",order(nil))
     queue:SetPoint("BOTTOMLEFT",16,12)
-    local close=Theme.CreateButton(d,T("DLG_CLOSE"),110,26,"default",function() d:Hide() end)
+    local queueSqlite=Theme.CreateButton(d,T("DLG_QUEUE_SQLITE"),210,26,"primary",order("sqlite"))
+    queueSqlite:SetPoint("LEFT",queue,"RIGHT",8,0)
+    local close=Theme.CreateButton(d,T("DLG_CLOSE"),100,26,"default",function() d:Hide() end)
     close:SetPoint("BOTTOMRIGHT",-16,12)
-    d.queue=queue
+    d.queue,d.queueSqlite=queue,queueSqlite
     S.exportDialog=d
     return d
 end
@@ -173,6 +181,7 @@ function S.ShowCompanionDialog()
     S.ShowWindowChild(d)
     d.queued=false
     d.queue:SetLabel(T("DLG_QUEUE_RELOAD"))
+    d.queueSqlite:SetLabel(T("DLG_QUEUE_SQLITE"))
     d.status:SetText(T("DLG_RELOAD_HINT"))
     d.link:SetFocus()
     d.link:HighlightText()

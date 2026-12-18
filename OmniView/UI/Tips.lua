@@ -258,7 +258,8 @@ Sperren|Hält die Anzeige an ihrem Platz fest.|Keeps the display in place.
 Fixieren|Hält die Anzeige fest und lässt Klicks ins Spiel durch.|Keeps the display in place and lets clicks through to the game.
 Fixiert (klickdurchlässig)|Die Anzeige bleibt stehen und Klicks gehen ins Spiel durch.|The display stays put and clicks go through to the game.
 Erweiterter Export|Öffnet die Seite mit allen Einstellungen für den Export.|Opens the page with all export settings.
-Exportauftrag anlegen und neu laden|Merkt den Export für den Companion vor und lädt die Oberfläche neu. Der Companion schreibt danach die Datei.|Leaves the export to the Companion and reloads the interface. The Companion then writes the file.
+Text-Auftrag und neu laden|Merkt den Textexport für den Companion vor und lädt die Oberfläche neu. Ein laufender Companion schreibt die Textdatei danach von selbst.|Leaves the text export to the Companion and reloads the interface. A running Companion then writes the text file on its own.
+SQLite-Auftrag und neu laden|Merkt eine SQLite-Datenbank des Zeitraums für den Companion vor und lädt die Oberfläche neu. Die Datei enthält alle Einzelheiten und eignet sich für KI mit Dateiauswertung.|Leaves a SQLite database of the period to the Companion and reloads the interface. The file holds every detail and suits an AI that can read files.
 KI-Export|Deine Daten als Text für ChatGPT, Claude, Gemini und andere.|Your data as text for ChatGPT, Claude, Gemini and others.
 KI-Export erstellen|Erstellt den Text aus deiner Auswahl. Danach kopierst du ihn mit Strg+C und fügst ihn bei deiner KI ein.|Creates the text from your selection. Then copy it with Ctrl+C and paste it into your AI.
 Namen pseudonymisieren|Ersetzt die Namen anderer Spieler durch Platzhalter. Empfohlen, bevor du den Text weitergibst.|Replaces the names of other players with placeholders. Recommended before you pass on the text.

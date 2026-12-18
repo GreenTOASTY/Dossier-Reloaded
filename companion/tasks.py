@@ -11,6 +11,7 @@ import logging
 import multiprocessing as mp
 from pathlib import Path
 import queue
+import sys
 import tempfile
 import threading
 import time
@@ -102,9 +103,12 @@ def orders(game, lang="de", *, snapshots=None, cache=None):
     cache = {} if cache is None else cache
     reports = core.run_reports(Path(game), lang=lang, snapshots=snapshots, cache=cache)
     sent, failed = auto_send([p for p, info in reports if info.get("send")])
-    written = core.run_jobs(Path(game), lang=lang, snapshots=snapshots, cache=cache)
-    log.info("orders files=%d reports=%d sent=%d failed=%d", len(written), len(reports), len(sent), len(failed))
-    return dict(files=_files(written), reports=[dict(name=p.name, path=str(p), sent=p.name in sent)
+    waiting = []
+    written = core.run_jobs(Path(game), lang=lang, snapshots=snapshots, cache=cache, waiting=waiting,
+                            game_open=core.wow_running() is not False)
+    log.info("orders files=%d reports=%d sent=%d failed=%d waiting=%d", len(written), len(reports), len(sent),
+             len(failed), len(waiting))
+    return dict(files=_files(written), waiting=len(waiting), reports=[dict(name=p.name, path=str(p), sent=p.name in sent)
                                                 for p, _ in reports], sent=len(sent), send_failed=len(failed),
                 folder=str(core.output_folder("exports")), report_folder=str(core.output_folder("reports")))
 
@@ -476,6 +480,37 @@ def after_game(game, lang="de", archive=True, *, progress=None, sqlite="manual",
     return out
 
 
+def update_check(game=None):
+    """R4-162: newer Companion or add-on on GitHub, with their compatibility (anonymous request)."""
+    import compat
+    import updater
+    addon = compat.installed_addon(game) if game else None
+    found = updater.check(addon)
+    log.info("update check companion=%s addon=%s installed=%s", (found["companion"] or {}).get("build"),
+             (found["addon"] or {}).get("version"), addon)
+    return found
+
+
+def update_companion(offer):
+    """Downloads and checks the new Companion; the window then hands over to it and closes."""
+    import updater
+    if not getattr(sys, "frozen", False):
+        raise ValueError("Only the packaged program can update itself")
+    staged = updater.stage_companion(offer)
+    log.info("companion update %s staged", offer.get("tag"))
+    return dict(staged=str(staged), target=str(Path(sys.executable).parent), tag=offer.get("tag"))
+
+
+def update_addon(game, offer):
+    """Installs the checked add-on release; the old add-on is packed into the backups first."""
+    import updater
+    core = _core()
+    files = updater.addon_files(offer)
+    result = updater.install_addon(game, files, core.data_folder("backups", available=True) / "Add-on backups")
+    log.info("add-on update %s installed files=%d", offer.get("tag"), result["files"])
+    return dict(result, version=offer.get("version"), running=core.wow_running() is not False)
+
+
 def send_report(report_name, endpoint, preview):
     from report_delivery import send
     core = _core()
@@ -495,7 +530,8 @@ TASKS = dict(overview=overview, orders=orders, full_export=full_export, database
              combatlog_restore=combatlog_restore, move_folder=move_folder, storage_overview=storage_overview,
              clear_cache=clear_cache, export_contents=export_contents, trim_export=trim_export,
              split_export=split_export, removal_preview=removal_preview, remove_data=remove_data,
-             undo_removal=undo_removal, purge_removed=purge_removed)
+             undo_removal=undo_removal, purge_removed=purge_removed, update_companion=update_companion,
+             update_addon=update_addon)
 
 
 def child_main(conn, name, kwargs, logs=None):
