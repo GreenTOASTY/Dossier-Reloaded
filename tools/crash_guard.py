@@ -63,12 +63,19 @@ def scan(game, since=0.0):
     return newest, found
 
 
-def lua_text(blocked):
+def lua_text(blocked, companion=None):
     items = "".join('"%s",' % n for n in sorted(set(blocked)) if re.fullmatch(r"[A-Za-z0-9_.]+", n))
     # R4-150: guard=true tells the add-on that the Companion watches crash reports; only then may the owner
     # switch on the experiment mode (queries without proof). The file is written even with an empty list.
+    # R4-165: companion={...} is the heartbeat of the running Companion (seen: epoch seconds, closed when it ended).
+    beat = ""
+    if companion:
+        version = re.sub(r"[^A-Za-z0-9.+-]", "", str(companion.get("version", "")))[:40]
+        beat = ',companion={version="%s",seen=%d,interface=%d%s}' % (
+            version, int(companion["seen"]), int(companion.get("interface", 1)),
+            ",closed=true" if companion.get("closed") else "")
     return ("-- Written by the OmniView Companion (R4-106): game queries that crashed the client. Data only.\n"
-            "OmniViewSafety={version=2,guard=true,blocked={%s}}\n" % items).encode("utf-8")
+            "OmniViewSafety={version=2,guard=true,blocked={%s}%s}\n" % (items, beat)).encode("utf-8")
 
 
 def toc_text():
@@ -78,7 +85,7 @@ def toc_text():
             % (INTERFACE, DATA)).encode("utf-8")
 
 
-def write(addons, blocked):
+def write(addons, blocked, companion=None):
     """Write AddOns/OmniView_Safety (each file replaced atomically). Returns the folder."""
     addons = Path(addons)
     if not addons.is_dir() or addons.name.casefold() != "addons":
@@ -89,7 +96,8 @@ def write(addons, blocked):
     if folder.is_symlink():
         raise ValueError("The data folder is a link")
     folder.mkdir(exist_ok=True)
-    for name, data in ((DATA, lua_text(blocked)),) if shared else ((DATA, lua_text(blocked)), (TOC, toc_text())):
+    text = lua_text(blocked, companion)
+    for name, data in ((DATA, text),) if shared else ((DATA, text), (TOC, toc_text())):
         target, tmp = folder / name, folder / ("." + name + ".tmp")
         if target.exists():
             head = target.read_bytes()[:200]
@@ -101,6 +109,17 @@ def write(addons, blocked):
         game_data.refresh(addons, game_data.DATA)
         game_data.retire(addons, FOLDER, DATA, b"-- Written by the OmniView Companion")
     return folder
+
+
+def heartbeat(game, blocked, version, interface=1, closed=False, now=None):
+    """R4-165: the running Companion renews its heartbeat in the data file the add-on reads at login and /reload.
+    Only where OmniView is installed. Returns the folder or None."""
+    addons = Path(game) / "Interface" / "AddOns"
+    if not (addons / "OmniView" / "OmniView.toc").is_file():
+        return None
+    import time
+    return write(addons, blocked, dict(version=version, seen=int(now if now is not None else time.time()),
+                                       interface=interface, closed=closed))
 
 
 def check(game, state):

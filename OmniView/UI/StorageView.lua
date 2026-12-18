@@ -66,7 +66,7 @@ local TEXT={
         TIP_ST_C_BUTTON="Löscht die gewählte Menge ältester Daten endgültig. Vorher kommt eine Rückfrage.",
         ST_TITLE="Speicher",
 
-        ST_CHIP_ON="Companion aktiv",ST_CHIP_OFF="Kein Companion gefunden",
+        ST_CHIP_ON="Companion aktiv",ST_CHIP_OFF="Kein Companion gefunden",ST_CHIP_RUN="Companion läuft",
 
 
 
@@ -237,7 +237,7 @@ local TEXT={
         TIP_ST_C_BUTTON="Removes the chosen amount of oldest data for good. You are asked first.",
         ST_TITLE="Storage",
 
-        ST_CHIP_ON="Companion active",ST_CHIP_OFF="No Companion found",
+        ST_CHIP_ON="Companion active",ST_CHIP_OFF="No Companion found",ST_CHIP_RUN="Companion running",
 
 
 
@@ -452,7 +452,8 @@ local function situation()
     local mode,at=F.trim()
     local m=F.model()
     local state=companion and "A" or (stage=="pause" and "C" or "B")
-    return {g=g,share=share,stage=stage,companion=companion,mode=mode,at=at,model=m,state=state}
+    return {g=g,share=share,stage=stage,companion=companion,running=F.companionRunning and F.companionRunning() or false,
+        mode=mode,at=at,model=m,state=state}
 end
 S.StorageSituation=situation
 
@@ -1474,7 +1475,7 @@ local function build(view)
         local s=F.settings()
         local A,C=x.state=="A",x.state=="C"
         -- head
-        top.chip:Set(T(x.companion and "ST_CHIP_ON" or "ST_CHIP_OFF"),x.companion and "good" or "muted")
+        top.chip:Set(T(x.running and "ST_CHIP_RUN" or x.companion and "ST_CHIP_ON" or "ST_CHIP_OFF"),x.companion and "good" or "muted")
         top.glyph:SetColor("accent")
         -- overview: one reference per statement. The share is the larger of two limits, so the amounts
         -- below always name the one that counts; the other one is mentioned, never mixed in.

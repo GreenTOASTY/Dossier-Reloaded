@@ -961,6 +961,7 @@ class App:
         self.live_timer, self.live_seen = None, None
         self.save_timer, self.save_seen, self.save_due, self.auto_orders = None, None, False, False
         self.update_info, self.update_asked, self.update_manual = None, False, False
+        self.beat_timer = None
         self.live_runner = tasks.Runner(self.events, logs=applog.LOGS)
         self.logout_due = False
         self.seen_game_state = False
@@ -2797,6 +2798,10 @@ class App:
             self.schedule_live(5000)
             self.schedule_saves()
             self.render_wow()
+        elif kind == "beat-error":
+            log.warning("heartbeat not written: %s", event[1])
+        elif kind == "beat":
+            pass
         elif kind == "update":
             self.updates_found(event[1])
         elif kind == "update-error":
@@ -3218,6 +3223,19 @@ class App:
         self.render_update()
         if not self.update_asked and self.state.get("update_check", True):
             self.check_updates()
+        self.beat()
+
+    # R4-165 (owner 18.12.2026): "das addon sollte in der lage sein spätestens nach einem reload zu erkennen ob
+    # aktuell der companion läuft". A heartbeat in the data file the add-on reads at login and /reload.
+    BEAT_EVERY = 120_000
+
+    def beat(self):
+        if self.beat_timer is not None:
+            self.root.after_cancel(self.beat_timer)
+            self.beat_timer = None
+        if self.game:
+            self.tasks.background(self.events, "beat", self.tasks.heartbeat, str(self.game))
+            self.beat_timer = self.root.after(self.BEAT_EVERY, self.beat)
 
     # R4-162 (owner 18.12.2026): updates on click, compatible builds instead of equal builds -----------------
     def check_updates(self, manual=False):
@@ -3418,6 +3436,14 @@ class App:
         self.watchdog.stop.set()
         if self.live_timer is not None:
             self.root.after_cancel(self.live_timer)
+        if self.beat_timer is not None:
+            self.root.after_cancel(self.beat_timer)
+            self.beat_timer = None
+        if self.game:
+            try:  # the add-on sees at its next /reload that the Companion has ended
+                self.tasks.heartbeat(str(self.game), closed=True)
+            except Exception as exc:  # noqa: BLE001 - closing never fails on it
+                log.warning("closing heartbeat not written: %s", exc)
         live = self.live_runner.process
         if live is not None and live.is_alive():
             live.terminate()

@@ -443,6 +443,8 @@ function S.crashed()
         end
     end
     local d=_G.OmniViewSafety
+    -- the time the data file was read: the Companion's heartbeat in it is compared with this moment
+    S.safetyReadAt=(rawget(_G,"time") or os.time)()
     if type(d)=="table" and type(d.blocked)=="table" then
         for _,name in ipairs(d.blocked) do if type(name)=="string" then crashed[name]=true end end
     end

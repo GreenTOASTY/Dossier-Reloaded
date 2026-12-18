@@ -480,6 +480,15 @@ def after_game(game, lang="de", archive=True, *, progress=None, sqlite="manual",
     return out
 
 
+def heartbeat(game, closed=False):
+    """R4-165: tell the add-on (at its next login or /reload) that the Companion runs."""
+    import compat
+    import crash_guard
+    core = _core()
+    blocked = core.load_state().get("crash_blocked") or []
+    return str(crash_guard.heartbeat(game, blocked, applog.VERSION, compat.ADDON_LEVELS[1], closed))
+
+
 def update_check(game=None):
     """R4-162: newer Companion or add-on on GitHub, with their compatibility (anonymous request)."""
     import compat
