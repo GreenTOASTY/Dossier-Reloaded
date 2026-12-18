@@ -33,6 +33,17 @@ def save_file_list(game):
                  path=str(f["path"])) for f in core.save_files(game)]
 
 
+def save_stamps(game):
+    """Size and change time of each account save file. WoW writes them at /reload and logout, so a change
+    while the game runs means a /reload (owner 18.12.2026: export without closing WoW)."""
+    out = {}
+    for f in _core().save_files(game):
+        if f.get("character") is None:
+            st = Path(f["path"]).stat()
+            out[str(f["path"])] = (st.st_size, st.st_mtime_ns)
+    return out
+
+
 def overview(game):
     """What waits for the Companion: open export orders and error reports, events in the game file and in
     the archive, the retention chosen in the game and the add-on's self-check verdict."""

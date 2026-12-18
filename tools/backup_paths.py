@@ -64,6 +64,9 @@ def require_folder(path):
 def backup_folder(state=None, *, available=True):
     path = chosen(state=state)
     if path is None:
+        if available:
+            # a fresh install has no backup folder yet (bug report 18.12.2026: relief failed)
+            DEFAULT_BACKUPS.mkdir(parents=True, exist_ok=True)
         return DEFAULT_BACKUPS
     return require_folder(path) if available else path
 

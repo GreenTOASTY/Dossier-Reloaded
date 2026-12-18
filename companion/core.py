@@ -15,6 +15,7 @@ from contextlib import closing
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 import json
+import logging
 import locale
 import os
 from pathlib import Path
@@ -36,6 +37,8 @@ from savedvariables import display_text, read  # noqa: E402
 from session_export import DROP_PSEUDONYMIZED, Pseudonyms  # noqa: E402
 import backup_paths  # noqa: E402
 import catalog_doc  # noqa: E402
+
+log = logging.getLogger("core")
 
 FORMAT = "OMNIVIEW-AI/1"
 # Default names per language (QA-008). A text export of a part of the journal is not a "full journal".
@@ -615,6 +618,28 @@ def open_jobs(roots, state, *, stream=None):
             and str(j.get("id")) not in legacy and str(j.get("id")) not in completed]
 
 
+def _epoch(value):
+    if type(value) is int:
+        return value
+    if type(value) is float and value.is_integer():
+        return int(value)
+    return None
+
+
+def order_window(job):
+    """The time window of an export order as (from, to) or None. The add-on leaves fromAt out when no
+    period is chosen ("everything"); toAt is then the time of the order (bug report 18.12.2026)."""
+    if "fromAt" not in job and "toAt" not in job:
+        return None
+    start = 0 if job.get("fromAt") is None else _epoch(job.get("fromAt"))
+    end = _epoch(job.get("toAt")) if job.get("toAt") is not None else None
+    if end is None and job.get("toAt") is None:
+        end = int(time.time())
+    if start is None or end is None or start < 0 or start > end:
+        raise ValueError("Invalid time window in the export order")
+    return (start, end)
+
+
 def run_jobs(game, out=None, state_path=None, archive=None, lang="de", *, snapshots=None, cache=None):
     """Carries out every open order of every account. Returns the written files."""
     state_path = state_path or STATE
@@ -628,12 +653,14 @@ def run_jobs(game, out=None, state_path=None, archive=None, lang="de", *, snapsh
         account = sha256(str(stream).encode()).hexdigest()[:16]
         for job in open_jobs(roots, state, stream=stream):
             include = set(as_list(job["types"])) if "types" in job else None
-            window = None
-            if "fromAt" in job or "toAt" in job:
-                start, end = job.get("fromAt"), job.get("toAt")
-                if type(start) is not int or type(end) is not int or start > end:
-                    raise ValueError("Invalid time window in the export order")
-                window = (start, end)
+            try:
+                window = order_window(job)
+            except ValueError:
+                # one broken order never blocks the others (it is reported in the log, never retried)
+                log.warning("export order %s skipped: invalid time window", str(job.get("id"))[:32])
+                completed = state.setdefault("done_by_stream", {}).setdefault(stream, {})
+                completed[str(job.get("id"))] = dict(error="window", at=datetime.now().isoformat(timespec="seconds"))
+                continue
             chosen = job.get("sessions")
             chosen = [s for s in as_list(chosen) if type(s) is int] if chosen else None
             text, info = ai_export(catalog, rows, include, (job.get("from"), job.get("to")),

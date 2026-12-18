@@ -119,6 +119,7 @@ TEXT = {
         exp_title="Exporte",
         exp_intro="Wähle Format und Zeitraum. Erst der Knopf darunter erstellt die Datei.",
         orders_running="WoW läuft: Was du gerade spielst, kommt erst beim Ausloggen oder nach /reload dazu.",
+        res_reload_export="Nach /reload erledigt: %d Export(e) aus dem Spiel geschrieben.",
         pseudo_title="Namen ersetzen (pseudonymisieren)",
         pseudo_text="Spieler- und Charakternamen werden durch Platzhalter wie „Spieler-1“ ersetzt. Empfohlen, wenn "
                     "du die Datei weitergibst oder in einen Online-Dienst lädst.",
@@ -478,6 +479,7 @@ TEXT = {
         exp_title="Exports",
         exp_intro="Choose a format and a period. Only the button below creates the file.",
         orders_running="WoW is running: what you are playing now is added at logout or after /reload.",
+        res_reload_export="Done after /reload: %d export(s) from the game written.",
         pseudo_title="Replace names (pseudonymize)",
         pseudo_text="Player and character names are replaced by placeholders like \"Person-1\". Recommended when you "
                     "pass the file on or upload it to an online service.",
@@ -915,6 +917,7 @@ class App:
         self.diagnostic_after_exit_pending = unclean
         self.after_game_timer = None
         self.live_timer, self.live_seen = None, None
+        self.save_timer, self.save_seen, self.save_due, self.auto_orders = None, None, False, False
         self.live_runner = tasks.Runner(self.events, logs=applog.LOGS)
         self.logout_due = False
         self.seen_game_state = False
@@ -2741,7 +2744,10 @@ class App:
                 self.after_game_timer = self.root.after(1500, self.after_game)
                 self.note("info", self.t("res_game_closed"))
             self.schedule_live(5000)
+            self.schedule_saves()
             self.render_wow()
+        elif kind in ("saves", "saves-error"):
+            self.saves_checked(event[1] if kind == "saves" else None)
         elif kind == "progress":
             self.after_progress = event[1:]
             self.render_busy()
@@ -2815,6 +2821,8 @@ class App:
             self.after_game_active = False
         if name != "overview":
             self.alert = None
+        if name == "orders" and status != "ok":
+            self.auto_orders = False
         if status == "ok":
             getattr(self, "done_" + name)(payload)
         elif status == "error":
@@ -2873,7 +2881,13 @@ class App:
         names = ", ".join(f["name"] for f in files[:3]) + (" …" if len(files) > 3 else "")
         return f"{self.t('res_files') % len(files)} {names}"
 
-    def done_orders(self, r, manual=True):
+    def done_orders(self, r, manual=None):
+        if manual is None:
+            manual, self.auto_orders = not self.auto_orders, False
+        if not manual and not r["files"] and not r["reports"]:
+            return  # after /reload without open orders: nothing to say
+        if not manual and r["files"]:
+            self.note("ok", self.t("res_reload_export") % len(r["files"]))
         folder = r["folder"]
         if r["files"]:
             self.result("orders", "ok", self.files_text(r["files"]),
@@ -3052,6 +3066,38 @@ class App:
 
     # R4-89: a runner of its own, so the buttons of the window stay free while the log is read
     LIVE_EVERY = 120_000
+
+    # Owner 18.12.2026: "ein export müsste doch auch schon durch einen /reload angestoßen werden, sodass er
+    # nicht zwangsläufig wow schließen muss". WoW writes the save files at /reload; once they are written and
+    # unchanged for one more check, the open export orders run while the game keeps running.
+    SAVE_EVERY = 3000
+
+    def schedule_saves(self):
+        if self.save_timer is not None:
+            self.root.after_cancel(self.save_timer)
+            self.save_timer = None
+        if self.running is True and self.game:
+            self.save_timer = self.root.after(self.SAVE_EVERY, self.poll_saves)
+        else:
+            self.save_seen, self.save_due = None, False
+
+    def poll_saves(self):
+        self.save_timer = None
+        if self.running is True and self.game:
+            self.tasks.background(self.events, "saves", self.tasks.save_stamps, str(self.game))
+
+    def saves_checked(self, stamps):
+        if stamps is not None and self.running is True:
+            if self.save_seen is None:
+                self.save_seen = stamps
+            elif stamps != self.save_seen:
+                self.save_seen, self.save_due = stamps, True
+            elif self.save_due and not (self.runner.current or self.after_game_pending() or self.after_game_active):
+                self.save_due = False
+                log.info("save files written while the game runs: export orders")
+                self.auto_orders = True
+                self.start("orders", game=str(self.game), lang=self.lang())
+        self.schedule_saves()
 
     def schedule_live(self, delay=None):
         if self.live_timer is not None:
