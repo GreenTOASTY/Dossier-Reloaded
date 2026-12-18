@@ -45,7 +45,7 @@ NAME_TYPES = {"combat.player@1": ("name",), "combat.killer@1": ("name",), "group
               "loot.message@1": ("player",), "craft.seen@1": ("player",), "who.result@1": ("names",),
               "inspect.gear@1": ("name",), "ignore.list@1": ("names",), "auction.seen@1": ("sellers",),
               "loot.rollresult@1": ("winner", "players"), "group.listing@1": ("leaders",),
-              "loot.rollresult@2": ("winner", "players"), "loot.message@2": ("player",), "craft.seen@2": ("player",), "craft.seen@3": ("player",),
+              "loot.rollresult@2": ("winner", "players"), "loot.message@2": ("player",), "loot.message@3": ("player",), "craft.seen@2": ("player",), "craft.seen@3": ("player",),
               "group.readycheck@1": ("name",), "duel.state@1": ("opponent",),
               "economy.mail@1": ("sender", "recipient"), "economy.trade@1": ("partner",),
               "identity.observed@1": ("name",), "pvp.match@1": ("names",),

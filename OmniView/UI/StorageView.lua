@@ -19,8 +19,7 @@ local TEXT={
         ST_OV_L1="Belegt: %s",
         ST_OV_L2="Frei: %s",
         ST_OV_L3="Gesamt: %s",
-        ST_OV_BASIS_slots="Maßgeblich ist hier die Zahl verschiedener Werte: Mehr als 262.143 lädt das Spiel nicht. Dateigröße: %s von %s (%d %%).",
-        ST_OV_BASIS_size="Maßgeblich ist hier die Größe der Aufzeichnung. Die Grenze von %s ist vorsichtig gewählt, die echte Ladegrenze ist unbekannt. Verschiedene Werte: %s von 262.143 (%d %%).",
+        ST_OV_BASIS_slots="Maßgeblich ist die Zahl verschiedener Werte: Mehr als 262.143 lädt das Spiel nicht. Die Datei ist gerade %s groß; größere Dateien können länger laden und speichern.",
         ST_OV_RAM="ARBEITSSPEICHER GERADE JETZT",
         ST_C_CORE="OmniView selbst",
         ST_C_HISTORY="Verlauf",
@@ -191,8 +190,7 @@ local TEXT={
         ST_OV_L1="Used: %s",
         ST_OV_L2="Free: %s",
         ST_OV_L3="Total: %s",
-        ST_OV_BASIS_slots="What counts here is the number of distinct values: the game does not load more than 262,143. File size: %s of %s (%d %%).",
-        ST_OV_BASIS_size="What counts here is the size of the recording. The limit of %s is a cautious choice, the real load limit is unknown. Distinct values: %s of 262,143 (%d %%).",
+        ST_OV_BASIS_slots="What counts is the number of distinct values: the game does not load more than 262,143. The file is %s right now; larger files may take longer to load and save.",
         ST_OV_RAM="MEMORY (RAM) RIGHT NOW",
         ST_C_CORE="OmniView itself",
         ST_C_HISTORY="History",
@@ -1484,16 +1482,17 @@ local function build(view)
         oc.color,oc.share=tone,x.share
         oc.percent:SetText(x.g and (math.floor(x.share*100+0.5).." %") or "…")
         oc.percent:SetTextColor(Theme.Color(tone=="good" and "text" or tone))
-        local slots=x.g and x.g.slotShare>x.g.sizeShare
-        local size,sizeLimit=F.fileBytes(),F.SIZE_LIMIT
+        local slots=x.g~=nil
+        local size=F.fileBytes()
         local used,free,total
         if slots then
             local limit=ns.StorageGuard.LIMIT
             used,free,total=T("ST_OV_VALUES",number(x.g.count)),T("ST_OV_VALUES",number(math.max(0,limit-x.g.count))),T("ST_OV_VALUES",number(limit))
-            oc.basis:SetText(T("ST_OV_BASIS_slots",L.bytes(size),L.bytes(sizeLimit),pct(F.sizeShare())))
+            oc.basis:SetText(T("ST_OV_BASIS_slots",L.bytes(size))) 
         else
-            used,free,total=L.bytes(size),L.bytes(math.max(0,sizeLimit-size)),L.bytes(sizeLimit)
-            oc.basis:SetText(x.g and T("ST_OV_BASIS_size",total,number(x.g.count),pct(x.g.slotShare)) or T("ST_COUNTING"))
+            -- before the first count: only the file size is known
+            used,free,total=L.bytes(size),"–","–"
+            oc.basis:SetText(T("ST_COUNTING"))
         end
         oc.amount:SetText(slots and T("ST_OV_OFV",number(x.g.count),number(ns.StorageGuard.LIMIT)) or T("ST_OV_OF",used,total))
         oc.legend[1]:SetText(T("ST_OV_L1",used)); oc.legend[2]:SetText(T("ST_OV_L2",free)); oc.legend[3]:SetText(T("ST_OV_L3",total))
@@ -1676,7 +1675,7 @@ local function build(view)
         use.more:SetLabel(T(all and "ST_USE_LESS" or "ST_USE_ALL"))
         -- forecast
         local perDayShare=F.sharePerHour(m)*perDay
-        local steady=math.min(x.share,math.max(0.01,(F.steady(m) or 0)/F.SIZE_LIMIT))
+        local steady=math.min(x.share,math.max(0.01,F.shareOfBytes(F.steady(m) or 0)))
         local cap=(not A and x.mode=="oldest") and x.at or 0.99
         local without,with={},{}
         for i,d in ipairs(HORIZONS) do

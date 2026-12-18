@@ -94,11 +94,18 @@ function O.trimPlan(bytes)
     local live=store.size-store.base
     local maxSegments=#store.data.segments-1
     if live<=0 or maxSegments<1 then return nil end
-    local perSegment=(store.bytes/live)*SEGMENT
-    local n=math.min(maxSegments,math.max(1,math.ceil(bytes/perSegment)))
+    -- R4-157: the real size of the oldest segments (packed text or estimated plain rows), not an average
+    -- of the unpacked estimate, which made packed segments look several times larger than they are
+    local n,sum=0,0
+    while n<maxSegments and (n==0 or sum<bytes) do
+        n=n+1
+        local segment=store.data.segments[n]
+        if type(segment)=="string" then sum=sum+#segment
+        elseif type(segment)=="table" then for _,row in ipairs(segment) do sum=sum+Store.estimate(row) end end
+    end
     local through=store.base+n*SEGMENT
     local ok,row=pcall(store.Get,store,through)
-    return {through=through,segments=n,bytes=n*perSegment,upto=ok and row and row.observedAt or nil}
+    return {through=through,segments=n,bytes=sum,upto=ok and row and row.observedAt or nil}
 end
 -- Removes the oldest segments through `through` for good. reason: "auto" or "manual".
 function O.trim(through,reason,hours)

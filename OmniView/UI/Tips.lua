@@ -228,8 +228,10 @@ Experimentiermodus einschalten …=Turn on experiment mode …|Nur für die Entw
 Experimentiermodus ausschalten=Turn off experiment mode|Fragt wieder nur geprüfte Abfragen.|Asks checked queries only again.
 Vorheriger Teil=Previous part|Zeigt den vorigen Teil des Exports noch einmal.|Shows the previous part of the export again.
 Nächster Teil=Next part|Zeigt den nächsten Teil. Erst klicken, wenn der jetzige in der KI angekommen ist.|Shows the next part. Click it only after the current one has reached the AI.
-Vorauswahl wiederherstellen=Restore preset|Verwirft deine eigene Auswahl an Themen und Quellen und nimmt wieder die Vorauswahl der Detailstufe.|Drops your own choice of topics and sources and goes back to the preset of the detail level.
-Zeitraum optimieren=Optimize period|Sucht den längsten Zeitraum, der in eine Chatnachricht passt, und übernimmt ihn.|Finds the longest period that fits into one chat message and selects it.
+Vorauswahl wiederherstellen=Restore preset|Setzt die Themen zurück auf die Vorauswahl: alle Themen außer Technik und Schadensmesser, ohne eigene Einzelhäkchen.|Sets the topics back to the preset: every topic except Technical and Damage meter, without single boxes of your own.
+Zeitraum optimieren=Optimize period|Sucht den Abschnitt mit der meisten Spielzeit, der in eine Chatnachricht passt, und übernimmt ihn. Zeit, in der du ausgeloggt warst, zählt nicht. Mit gewählten Sitzungen sucht er nur in diesen.|Finds the part with the most play time that fits into one chat message and selects it. Time you were logged out does not count. With chosen sessions it searches only those.
+Sitzungen: alle=Sessions: all|Öffnet die Liste der erkannten Sitzungen, also jedes Einloggen mit Figur, Uhrzeit und Dauer. Wähle eine oder mehrere; der Export enthält dann nur diese.|Opens the list of detected sessions: each login with character, time and length. Choose one or more; the export then holds only those.
+Alle Sitzungen=All sessions|Hebt die Sitzungsauswahl auf. Der Export nimmt wieder alle Sitzungen im Zeitraum.|Clears the session choice. The export takes every session in the period again.
 Download-Link anzeigen|Zeigt die Adresse, unter der du den Companion bekommst.|Shows the address where you get the Companion.
 Link kopieren=Copy link|Zeigt die Adresse markiert an. Kopiere sie mit Strg+C.|Shows the address selected. Copy it with Ctrl+C.
 +15°|Dreht um 15 Grad nach rechts.|Turns 15 degrees to the right.

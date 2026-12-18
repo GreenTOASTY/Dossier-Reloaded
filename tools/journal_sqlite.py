@@ -335,9 +335,11 @@ def unit_values(row):
 # memory: they are by far the most rows of a long history (PLAN block 3). Waypoints and casts are written to their
 # own tables in the same pass. test_journal_sqlite checks that the evaluation modules do not name one of them.
 STREAMED = {"state.raw@1", "state.block@1", "event.raw@1", "event.block@1", "craft.seen@1", "craft.seen@2", "craft.seen@3",
-            "chat.message@1", "combat.presence@1", "combat.player@1", "player.aura@1", "player.cast@1", "movement.edge@1",
+            "chat.message@1", "combat.presence@1", "combat.player@1", "player.aura@1", "player.cast@1", "player.cast@2", "movement.edge@1",
             "movement.block@1", "movement.block@2", "achievement.criteria@1", "client.settings@1", "statistic.list@1",
-            "addon.integration@1", "game.notice@1", "game.notice@2"}
+            "addon.integration@1", "game.notice@1", "game.notice@2",
+            # Block 30: event families in the event.block format
+            "combat.auraevent@1", "combat.vitals@1", "combat.spellevent@1", "meter.event@1", "notice.chatevent@1"}
 
 
 class Kept(list):
@@ -401,7 +403,7 @@ def build(ev, db, combatlog_lines=None, cooldowns=(), price_source="auto", group
         elif e.kind == "world.zone@1":
             db.execute("INSERT INTO zones VALUES(?,?,?,?,?,?)",
                        (e.time, e.session, f.get("map"), f.get("zone"), f.get("subzone"), f.get("instanceType")))
-        elif e.kind == "player.cast@1":
+        elif e.kind in ("player.cast@1", "player.cast@2"):
             db.execute("INSERT INTO casts VALUES(?,?,?,?,?)", (e.time, e.session, f.get("ms"), f.get("spell"), f["state"]))
     db.executemany("INSERT INTO events VALUES(?,?,?,?,?,?)", batch)
     ev = kept

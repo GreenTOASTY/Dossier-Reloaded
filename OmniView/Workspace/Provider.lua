@@ -39,7 +39,7 @@ P.sources={
         fields={quantity={"int"},spent={"int","count"},refill={"int","count"},moved={"int","count"},inCombat={"bool"},actor={"int"}}},
     -- 16.12.2026: one row per harvested plant, vein, skinned creature or opened chest, at the moment the own
     -- cast succeeded. The name of the node is the cast target the client reports.
-    gather={types={"player.cast@1","player.casttarget@1","item.lootsource@1","item.lootposition@1"},label={"Sammeln","Gathering"},
+    gather={types={"player.cast@1","player.cast@2","player.casttarget@1","item.lootsource@1","item.lootposition@1"},label={"Sammeln","Gathering"},
         tip={"Jede Pflanze, Ader, gekürschnerte Kreatur und geöffnete Truhe mit Name, Ort und genauem Zeitpunkt.","Every plant, vein, skinned creature and opened chest with name, place and exact time."},unit="count",
         fields={gatherKind={"text"},node={"text"},nodeId={"text"},objectId={"int"},spell={"int"},seconds={"number","seconds"},
             map={"int"},x={"number"},y={"number"},actor={"int"}}},
@@ -151,7 +151,7 @@ P.sources={
         fields={slot={"int"},actionKind={"text"},actionID={"int"},spell={"int"},trigger={"text"},actor={"int"}}},
     -- K02/E30: own casts with the key they can be reached by at that moment. Derived from bar and binding,
     -- never a proven key press: "several" and "none" say so (mouse click, macro, other bar page).
-    key_use={types={"player.cast@1"},label={"Tastennutzung (abgeleitet)","Key use (derived)"},unit="count",
+    key_use={types={"player.cast@1","player.cast@2"},label={"Tastennutzung (abgeleitet)","Key use (derived)"},unit="count",
         fields={key={"text"},spell={"int"},keySpell={"text"},keyState={"text"},slot={"int"},actor={"int"}}},
     combat_damage={types={},external="OmniView_CombatLog",separate="OmniView_CombatDamage",global="OmniViewCombatDamage",label={"Fähigkeitsschaden (Kampflog)","Ability damage (combat log)"},
         unit="count",fields={ability={"text"},abilityID={"int"},damage={"int"},hits={"int","count"},criticalHits={"int","count"},pet={"bool"},map={"int"},zone={"text"},instanceName={"text"},actor={"int"}}},
@@ -388,7 +388,10 @@ end
 -- Names and kinds come from Blizzard's documentation (Journal/ClientFields.lua); undocumented values are
 -- v1, v2, … with the kind read from the value. A flattened table "{a=1,b=x}" also gives the fields
 -- <name>_a and <name>_b, so its parts can be filtered, grouped and summed on their own.
-local GENERIC={["event.raw@1"]="ev",["event.block@1"]="ev",["state.raw@1"]="st",["state.block@1"]="st"}
+local GENERIC={["event.raw@1"]="ev",["event.block@1"]="ev",["state.raw@1"]="st",["state.block@1"]="st",["combat.damagemeter@1"]="st"}
+-- Block 30: event families are their own types in the event format
+local EVENT_TYPES={"event.raw@1","event.block@1"}
+for kind in pairs(ns.EventStream and ns.EventStream.FAMILY or {}) do GENERIC[kind]="ev"; EVENT_TYPES[#EVENT_TYPES+1]=kind end
 P.GENERIC_GROUPS={ev={"Spielereignisse","Game events"},st={"Spielzustände","Game states"}}
 local function genericId(kind,f)
     local p=GENERIC[kind]
@@ -398,7 +401,7 @@ local function genericId(kind,f)
     -- one source per query: "GetX(target)" and "GetX[3]" / "GetX[0,5]" are the fields unit, index, bag/slot
     local unit,index,id
     if p=="st" then
-        local base,arg=name:match("^(.-)%[([%d,%-]+)%]$")
+        local base,arg=name:match("^(.-)%[([%w,%-]+)%]$")
         if base then name,index=base,arg end
         local base3,i=name:match("^(.-)%{(%d+)%}$")
         if base3 then name,id=base3,tonumber(i) end
@@ -419,7 +422,7 @@ local function genericSource(id,p,name)
     local CF=ns.ClientFields or {}
     local spec=(p=="ev" and CF.events or CF.calls or {})[name]
     local de,en=p=="ev" and "Ereignis: " or "Zustand: ",p=="ev" and "Event: " or "State: "
-    src={types=p=="ev" and {"event.raw@1","event.block@1"} or {"state.raw@1","state.block@1"},label={de..name,en..name},unit="count",
+    src={types=p=="ev" and EVENT_TYPES or {"state.raw@1","state.block@1","combat.damagemeter@1"},label={de..name,en..name},unit="count",
         fields={},generic=p,genericName=name,spec={},groupKey=p..":"..(spec and spec[1] or "Other"),
         groupLabel={(P.GENERIC_GROUPS[p][1]).." · "..(spec and spec[1] or (p=="st" and "Alte Abfragen" or "Sonstige")),
             (P.GENERIC_GROUPS[p][2]).." · "..(spec and spec[1] or (p=="st" and "Old queries" or "Other"))}}
@@ -535,10 +538,18 @@ function genericDecode(src,list,seq,kind,f,at,session,actor)
         P.stateRows(f,src.genericName,function(name,values,when,reason)
             genericDecode(src,list,seq,"state.raw@1",{name=name,values=values,reason=reason},when,session,actor)
         end)
-    elseif kind=="event.raw@1" then
+    elseif kind=="event.raw@1" or (GENERIC[kind]=="ev" and kind~="event.block@1" and type(f.data)~="string") then
         genericRecord(src,list,f.args,at,seq,session,actor)
-    elseif kind=="state.raw@1" then
-        local rec=genericRecord(src,list,f.values,at,seq,session,actor)
+    elseif kind=="state.raw@1" or kind=="combat.damagemeter@1" then
+        local values=f.values
+        -- R4-159: "same:<query>@<seq>" carries no values; they are the ones of that full row
+        local ref=values==nil and type(f.reason)=="string" and tonumber(f.reason:match("^same:.+@(%d+)$"))
+        if ref then
+            local view=P.state and P.state.view or (ns.ReloadedJournal and ns.ReloadedJournal.store)
+            local row=view and view:Get(ref)
+            values=row and row.fields and row.fields.values or nil
+        end
+        local rec=genericRecord(src,list,values,at,seq,session,actor)
         rec.reason=f.reason
         local _,_,_,unit,index,id=genericId(kind,f)
         rec.unit=unit or (src.unitQuery and "player") or nil
@@ -552,7 +563,7 @@ function genericDecode(src,list,seq,kind,f,at,session,actor)
                 rec.index=tonumber(index)
             end
         end
-    elseif kind=="event.block@1" and type(f.data)=="string" then
+    elseif GENERIC[kind]=="ev" and type(f.data)=="string" then
         local dict,cache,ms=f.dict or {},{},0
         local epoch=tonumber(f.epoch) or at
         for dt,i in f.data:gmatch("(%d+)%.(%d+)") do
@@ -573,7 +584,7 @@ end
 -- older rows or several sources still raises the common one.
 local function touch(s) s.version,s.common=s.version+1,s.common+1 end
 -- kinds whose reader only appends to these sources (or keeps names for display) and never changes a row
-local ISOLATED={["combat.unit@1"]={},["combat.player@1"]={},["combat.presence@1"]={"players"},["player.cast@1"]={"key_use","gather"},
+local ISOLATED={["combat.unit@1"]={},["combat.player@1"]={},["combat.presence@1"]={"players"},["player.cast@1"]={"key_use","gather"},["player.cast@2"]={"key_use","gather"},
     ["player.aura@1"]={"auras"},["movement.block@1"]={"movement"},["movement.block@2"]={"movement"}}
 local COMPUTED={bag_items=true,activity=true,combat_time=true,span_time=true,intervals=true}
 -- A value that changes whenever the result of a query on this source can change; nil if only the overall
@@ -664,11 +675,11 @@ end
 -- Background rows (state.raw, event.raw, diag.*, auras running out, others nearby, standing-still
 -- heartbeats of movement) arrive while AFK too and made an hour AFK "active" time, which falsified
 -- every per-hour figure. Movement counts only when the player moved; chat only the player's own lines.
-P.ACTIVE={["player.cast@1"]=true,["player.casttarget@1"]=true,["player.attack@1"]=true,["player.message@1"]=true,
+P.ACTIVE={["player.cast@1"]=true,["player.cast@2"]=true,["player.casttarget@1"]=true,["player.attack@1"]=true,["player.message@1"]=true,
     ["player.form@1"]=true,["player.combo@1"]=true,["player.xp@1"]=true,["cooldown.start@1"]=true,
     ["combat.kill@1"]=true,["combat.target@1"]=true,["combat.state@1"]=true,["combat.feedback@1"]=true,
     ["movement.edge@1"]=true,["item.action@1"]=true,["item.lootposition@1"]=true,["item.lootkind@1"]=true,
-    ["item.lootsource@1"]=true,["loot.message@1"]=true,["loot.message@2"]=true,["loot.rollresult@1"]=true,
+    ["item.lootsource@1"]=true,["loot.message@1"]=true,["loot.message@2"]=true,["loot.message@3"]=true,["loot.rollresult@1"]=true,
     ["loot.rollresult@2"]=true,["economy.delta@1"]=true,["economy.mail@1"]=true,["economy.trade@1"]=true,
     ["economy.interaction@1"]=true,["economy.receipt@1"]=true,["quest.state@1"]=true,["quest.objective@1"]=true,
     ["progress.change@1"]=true,["npc.gossip@1"]=true,["merchant.offer@1"]=true,["trainer.offer@1"]=true,
@@ -1154,6 +1165,7 @@ readers["player.cast@1"]=function(seq,f,at,_,session)
         push("gather",rec)
     end
 end
+readers["player.cast@2"]=readers["player.cast@1"]
 readers["player.casttarget@1"]=function(_,f)
     if type(f.cast)=="string" and type(f.target)=="string" then P.state.castTarget={cast=f.cast,name=f.target} end
 end
@@ -2668,6 +2680,9 @@ P.FIELD_LABELS={
     -- QA-035: the remaining recorded fields, so every library block has a readable name
     channelName={"Kanalname","Channel name"},channelNumber={"Kanalnummer","Channel number"},creator={"Hersteller","Maker"},
     form={"Gestalt","Form"},forms={"Verfügbare Gestalten","Available forms"},hours={"Stunden","Hours"},months={"Monate","Months"},
+    -- Block 30: loot.message@3 and player.cast@2
+    itemFirst={"Gegenstand zuerst","Item first"},rest={"Übrige Werte","Other values"},bar={"Zauberbalken","Cast bar"},
+    by={"Unterbrochen von","Interrupted by"},
     years={"Jahre","Years"},language={"Sprache","Language"},line={"Nachrichtennummer","Message number"},page={"Seite","Page"},
     main={"Haupthand verzaubert","Main hand enchanted"},mainCharges={"Haupthand: Aufladungen","Main hand: charges"},
     mainId={"Haupthand: Verzauberung","Main hand: enchantment"},mainMs={"Haupthand: Restzeit (ms)","Main hand: time left (ms)"},

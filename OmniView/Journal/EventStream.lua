@@ -22,6 +22,122 @@ ns.EventStream=S
 assert(J:RegisterType("event.raw@1","omniview.events",{"event:text","args:texts?","n:int","skipped:int?"}))
 assert(J:RegisterType("event.block@1","omniview.events",{"event:text","anchor:ref?","start:int?","epoch:int","count:int","dict:texts","data:text","reason:text"}))
 
+-- R4-159b / Block 30 (owner 18.12.2026: "möglichst viele dinge aus technical verschwinden, wenn man sie als eigene
+-- datenquelle besser/effizienter abspeichern und zuordnen kann"): event families with a clear meaning are their
+-- own source in the same compact format. One type per family holds both forms: a row with data/dict is a block
+-- (as event.block), a row with args or without data is a single event (as event.raw).
+S.FAMILY_FIELDS={"event:text","args:texts?","n:int?","skipped:int?","anchor:ref?","start:int?","epoch:int?","count:int?",
+    "dict:texts?","data:text?","reason:text?"}
+S.FAMILIES={
+    {kind="combat.auraevent@1",match={"^UNIT_AURA$"}},
+    {kind="combat.vitals@1",match={"^UNIT_POWER_","^UNIT_HEALTH$","^UNIT_MAXHEALTH$","^UNIT_MAXPOWER$","^UNIT_HAPPINESS$",
+        "^UNIT_COMBAT$","^UNIT_DISPLAYPOWER$","^UNIT_ABSORB_AMOUNT_CHANGED$","^UNIT_HEAL_ABSORB_AMOUNT_CHANGED$","^UNIT_HEAL_PREDICTION$"}},
+    {kind="combat.spellevent@1",match={"^UNIT_SPELLCAST_","^SPELL_ACTIVATION_","^SPELL_UPDATE_","^ACTION_USABLE_","^ACTION_RANGE_",
+        "^SPELL_RANGE_","^ACTIONBAR_UPDATE_","^SPELLS_CHANGED$","^UNIT_SPELL_HASTE$"}},
+    {kind="meter.event@1",match={"^DAMAGE_METER_"}},
+    {kind="notice.chatevent@1",match={"^CHAT_MSG_"},except={"^CHAT_MSG_ADDON"}},
+}
+for _,f in ipairs(S.FAMILIES) do assert(J:RegisterType(f.kind,"omniview.events",S.FAMILY_FIELDS)) end
+local familyCache={}
+-- The type an event is written as: its family, else event.raw / event.block (raw=true for a single row).
+function S.familyOf(event)
+    local fam=familyCache[event]
+    if fam==nil then
+        fam=false
+        for _,f in ipairs(S.FAMILIES) do
+            for _,p in ipairs(f.match) do if event:find(p) then fam=f.kind; break end end
+            for _,p in ipairs(fam and f.except or {}) do if event:find(p) then fam=false end end
+            if fam then break end
+        end
+        familyCache[event]=fam
+    end
+    return fam or nil
+end
+S.FAMILY={}
+for _,f in ipairs(S.FAMILIES) do S.FAMILY[f.kind]=true end
+
+-- Block 30 (owner 18.12.2026: "redundante daten sind der tod. die sollten niemals auftauchen."): an occurrence
+-- whose every value a module already writes is not written here again. Each entry names the types that must be
+-- recording and says, from the count and the values, whether that module keeps all of them. A protected value
+-- (secret) never counts as kept.
+-- own casts: unit, cast GUID, spell ID and up to extra values that player.cast@2 keeps as text (nil or text only)
+local function playerCast(max) return function(n,unit,...)
+    if n>max or unit~="player" then return false end
+    for i=3,n-1 do local v=select(i,...); if v~=nil and type(v)~="string" then return false end end
+    return true
+end end
+S.OWNED={
+    -- Status.lua: combat.feedback keeps unit, action, flag ("" as none), amount and school for player and pet
+    UNIT_COMBAT={types={"combat.feedback@1"},test=function(n,unit,action)
+        return n<=5 and (unit=="player" or unit=="pet") and type(action)=="string" and action~="" end},
+    -- Player.lua: player.cast keeps state (= event), cast GUID and spell; player.casttarget the target of a sent cast
+    UNIT_SPELLCAST_SENT={types={"player.cast@2","player.casttarget@1"},test=function(n,unit,target,cast,spell)
+        return n<=4 and unit=="player" and (target==nil or type(target)=="string") end},
+}
+for _,event in ipairs({"UNIT_SPELLCAST_START","UNIT_SPELLCAST_STOP","UNIT_SPELLCAST_SUCCEEDED","UNIT_SPELLCAST_FAILED",
+    "UNIT_SPELLCAST_FAILED_QUIET","UNIT_SPELLCAST_INTERRUPTED","UNIT_SPELLCAST_DELAYED","UNIT_SPELLCAST_CHANNEL_START",
+    "UNIT_SPELLCAST_CHANNEL_STOP","UNIT_SPELLCAST_CHANNEL_UPDATE"}) do
+    S.OWNED[event]={types={"player.cast@2"},test=playerCast((event=="UNIT_SPELLCAST_INTERRUPTED" or event=="UNIT_SPELLCAST_CHANNEL_STOP") and 5 or 4)}
+end
+-- Lines a module confirms it has just stored completely (it keeps the values of the occurrence being handled; the
+-- modules' handlers run before this recorder for the same event).
+S.CONFIRMED={
+    -- Social.lua: loot.message@3 keeps every value of the line (text or the parts that give it back, line, GUID, rest)
+    CHAT_MSG_LOOT=function(message)
+        local So=ns.SocialJournal
+        if So and So.lastLoot~=nil and So.lastLoot==message then So.lastLoot=nil; return true end
+        return false
+    end,
+}
+-- Own auras: the values of an added aura that player.aura holds unchanged for its instance (spell, stacks, duration,
+-- harmful) are left out of the UNIT_AURA row; the aura entry says so with kept="player.aura". Everything else of the
+-- event stays (name, icon, expiry, source unit, charges, flags, updated and removed instances).
+S.AURA_KEPT="player.aura"
+local function same(a,b) return a~=nil and b~=nil and not (E.restricted and E.restricted(a)) and a==b end
+function S.auraRest(unit,info)
+    local G=ns.ProgressJournal
+    if not (G and G.fresh) then return nil end
+    G.fresh=nil
+    if (E.restricted and (E.restricted(unit) or E.restricted(info))) or unit~="player" or type(info)~="table"
+        or type(info.addedAuras)~="table" or type(G.auras)~="table" then return nil end
+    local R=ns.Recording
+    if not J.types["player.aura@1"] or (R and not R.enabled("player.aura@1")) then return nil end
+    local added,changed={},false
+    for i,a in ipairs(info.addedAuras) do
+        added[i]=a
+        local id=type(a)=="table" and not E.restricted(a.auraInstanceID) and a.auraInstanceID
+        local k=type(id)=="number" and G.auras[id]
+        if k and a.kept==nil then
+            local copy,cut={},false
+            for key,v in pairs(a) do copy[key]=v end
+            if same(a.spellId,k.spell) then copy.spellId=nil; cut=true end
+            if same(a.applications,k.stacks) then copy.applications=nil; cut=true end
+            if type(a.isHarmful)=="boolean" and a.isHarmful==k.harmful then copy.isHarmful=nil; cut=true end
+            if type(a.duration)=="number" and k.duration and k.duration/1000==a.duration then copy.duration=nil; cut=true end
+            if cut then copy.kept=S.AURA_KEPT; added[i]=copy; changed=true end
+        end
+    end
+    if not changed then return nil end
+    local out={}
+    for key,v in pairs(info) do out[key]=v end
+    out.addedAuras=added
+    return out
+end
+function S.owned(event,...)
+    local confirm=S.CONFIRMED[event]
+    if confirm then return confirm(...) end
+    local own=S.OWNED[event]
+    if not own then return false end
+    local n=select("#",...)
+    for i=1,n do if E.restricted and E.restricted((select(i,...))) then return false end end
+    if not own.test(n,...) then return false end
+    local R=ns.Recording
+    for _,kind in ipairs(own.types) do
+        if not J.types[kind] or (R and not R.enabled(kind)) then return false end
+    end
+    return true
+end
+
 -- R4-79 (owner 14.12.2026): technical events (sound, display, bindings, input, cursor, …) are recorded as well.
 -- Left out: private systems (Battle.net, voice, shop, token, communities), the combat log (own recording through
 -- the combat log file), blocked-action reports (handled by the state recorder) and error messages (Notices).
@@ -64,10 +180,11 @@ local function closeBlock(event,reason)
     if not b then return end
     blocks[event]=nil
     if not J.active then return end
+    local fam=S.familyOf(event)
     if b.count==1 and not S.covered[event] then
-        return J:Emit("event.raw@1",{event=event,args=b.args,n=b.n},b.epoch)
+        return J:Emit(fam or "event.raw@1",{event=event,args=b.args,n=b.n},b.epoch)
     end
-    return J:Emit("event.block@1",{event=event,anchor=b.anchor,start=b.start,epoch=b.epoch,count=b.count,
+    return J:Emit(fam or "event.block@1",{event=event,anchor=b.anchor,start=b.start,epoch=b.epoch,count=b.count,
         dict=b.dict,data=table.concat(b.rows,";"),reason=reason},b.epoch)
 end
 S.closeBlock=closeBlock
@@ -112,12 +229,23 @@ local function keep(event,key,now,shown,n)
     b.count=b.count+1
     b.rows[b.count]=dt.."."..i
 end
+local recordValues
 function S.record(event,...)
     if not (J.active and J.inWorld) or J.loggingOut then return end
     -- kept in full by their own module: nothing to prepare here
     if S.covered[event] and S.SUMMARIZED[event] then return end
+    if S.owned(event,...) then return end
+    if event=="UNIT_AURA" and select("#",...)==2 then
+        local unit,info=...
+        local rest=S.auraRest(unit,info)
+        if rest then return recordValues(event,unit,rest) end
+    end
+    return recordValues(event,...)
+end
+function recordValues(event,...)
     local R=ns.Recording
-    if R and not R.enabled("event.raw@1") and not R.enabled("event.block@1") then return end
+    local fam=S.familyOf(event)
+    if R and (fam and not R.enabled(fam) or not fam and not R.enabled("event.raw@1") and not R.enabled("event.block@1")) then return end
     -- QA-054/065: events about nameplate units (and the plates themselves) can be left out
     local first=...
     if R and R.part and (event:sub(1,11)=="NAME_PLATE_" or (not E.restricted(first) and type(first)=="string" and first:sub(1,9)=="nameplate"))
@@ -138,7 +266,7 @@ function S.record(event,...)
     end
     -- R4-79: an event too long for one stored text is written on its own, split without loss
     if #key>8000 then
-        return J:Emit("event.raw@1",{event=event,args=ns.StateStream.spread(argList(n,key)),n=count},now)
+        return J:Emit(fam or "event.raw@1",{event=event,args=ns.StateStream.spread(argList(n,key)),n=count},now)
     end
     -- events a module already records: all their values still go losslessly into event.block (R4-79)
     if S.covered[event] then return keep(event,key,now,n,count) end
@@ -148,7 +276,7 @@ function S.record(event,...)
     end
     st.count,total.count=st.count+1,total.count+1
     st.last,st.lastAt=key,now
-    return J:Emit("event.raw@1",{event=event,args=n>0 and argList(n,key) or nil,n=count},now)
+    return J:Emit(fam or "event.raw@1",{event=event,args=n>0 and argList(n,key) or nil,n=count},now)
 end
 for _,e in ipairs({"PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","LOADING_SCREEN_ENABLED"}) do
     E.on(e,function() S.flush(e=="PLAYER_LOGOUT" and "logout" or "leaving-world") end)

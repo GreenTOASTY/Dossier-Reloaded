@@ -290,7 +290,9 @@ local function scanAuras()
         if not old then
             emit("player.aura",{state=G.auras and "added" or "present",spell=a.spell,instance=id,stacks=a.stacks,
                 duration=a.duration,remaining=a.remaining,harmful=a.harmful,source=a.source,ms=ms})
-        elseif old.stacks~=a.stacks or old.expires~=a.expires then
+        -- Block 30: every change of a stored value gives a row, so G.auras always equals the last row per instance
+        elseif old.stacks~=a.stacks or old.expires~=a.expires or old.duration~=a.duration or old.spell~=a.spell
+            or old.harmful~=a.harmful or old.source~=a.source then
             emit("player.aura",{state="changed",spell=a.spell,instance=id,stacks=a.stacks,duration=a.duration,
                 remaining=a.remaining,harmful=a.harmful,source=a.source,ms=ms})
         end
@@ -301,9 +303,11 @@ local function scanAuras()
         end
     end
     G.auras=current
+    G.fresh=true
 end
 G.scanAuras=scanAuras
-E.on("UNIT_AURA",function(unit) if text(unit)=="player" then scanAuras() end end)
+-- G.fresh: the scan of the UNIT_AURA being handled now ran (EventStream checks it, then clears it)
+E.on("UNIT_AURA",function(unit) G.fresh=nil; if text(unit)=="player" then scanAuras() end end)
 
 local function initial(trigger)
     if not J.active or not J.inWorld then return end

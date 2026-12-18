@@ -101,16 +101,16 @@ function G.stageOf(share)
 end
 
 -- {count, share, stage, scanned, at, slotShare, sizeShare} or nil before the first count.
--- R4-04: share = occupied space in the game file, the larger of the load-limit share and the size share
--- (Forecast.SIZE_LIMIT). In the mode "oldest" the size is kept down by removing old data, so the stages
--- (less recording, pause) follow the load-limit share alone.
+-- R4-04/R4-159: share = the share of the client's load limit (distinct values). The size share is the same
+-- limit expressed through the file's values per byte and is kept for the forecast.
 function G.status()
     local count,u=G.estimate()
     if not count then return nil end
     local F=ns.Forecast
     local slot=count/G.LIMIT
     local size=F and F.sizeShare and F.sizeShare() or 0
-    local share=math.max(slot,size)
+    -- R4-159: the load limit alone counts; the size is shown as a note
+    local share=slot
     local trimming=F and F.trim and F.trim()=="oldest" and not F.companion()
     return {count=count,share=share,stage=G.stageOf(trimming and slot or share),scanned=u.count,at=u.at,limit=G.LIMIT,
         slotShare=slot,sizeShare=size}
@@ -179,11 +179,20 @@ function G.trimIfDue(st)
     local F,O=ns.Forecast,ns.JournalOffload
     if not (F and O and O.trim and st) or F.companion() then return nil end
     local mode,at=F.trim()
-    if mode~="oldest" or st.sizeShare<at then return nil end
+    if mode~="oldest" or st.slotShare<at then return nil end
     if type(InCombatLockdown)=="function" and InCombatLockdown() then return nil end
-    local plan=O.trimPlan((st.sizeShare-(at-F.TRIM_MARGIN))*F.SIZE_LIMIT)
+    local perByte=F.valuesPerByte()
+    local plan=O.trimPlan(F.bytesForShare(st.slotShare-(at-F.TRIM_MARGIN)))
     if not plan then return nil end
-    return O.trim(plan.through,"auto")
+    local removed=O.trim(plan.through,"auto")
+    -- R4-159: the count is only refreshed by a scan; until then take off the removed share, so the next
+    -- check does not remove again what is already gone
+    local u=G.last()
+    if removed and u then
+        u.count=math.max(0,math.floor(u.count-plan.bytes*perByte))
+        G.scan()
+    end
+    return removed
 end
 
 -- The character file remembers the account journal's stream (Runtime:Start). A different stream in

@@ -150,7 +150,7 @@ function Runtime:Start(fields, at)
             reason=self.closed and "between-sessions" or "unclosed-session"}
         if not self:Emit("coverage.gap@1",gap,at,0,actor) then return end
     end
-    local before = self.store.bytes
+    local before = self.store.plainBytes and self.store.plainBytes+self.store.packedBytes or self.store.bytes
     local session = self:Emit("session.started@1", {build=self.build,interface=self.interface,
         addon=ns.constants.VERSION,locale=read(GetLocale,"string")},at,0,actor)
     if session then
@@ -341,9 +341,9 @@ function Runtime:Summary()
     if ns.Locale and ns.Locale.lang then de=ns.Locale.lang()=="de" else de=read(GetLocale,"string")=="deDE" end
     local ram=memory and memory>=0 and mib(memory*1024) or (de and "unbekannt" or "unknown")
     local store=self.store
-    local size,bytes=store and store.size or 0,store and store.bytes or 0
+    local size,bytes=store and store.size or 0,store and (store.plainBytes and store.plainBytes+store.packedBytes or store.bytes) or 0
     local events=self.active and size-self.active+1 or 0
-    local sessionBytes=self.active and self.sessionBytes and bytes-self.sessionBytes or 0
+    local sessionBytes=self.active and self.sessionBytes and math.max(0,bytes-self.sessionBytes) or 0
     return string.format(de and "Journal: %s | Ereignisse gesamt: %d (ca. %s in dieser Datei) | aktuelle Sitzung: %d (ca. %s) | archiviert und ausgelagert: %d | Abschnitte: %d | Fehler: %d | Letzter Fehler: %s | Addon-RAM: %s"
         or "Journal: %s | events in total: %d (about %s in this file) | current session: %d (about %s) | archived and moved out: %d | segments: %d | errors: %d | last error: %s | add-on memory: %s",
         self.status,size,mib(bytes),events,mib(sessionBytes),store and store.base or 0,store and #store.data.segments or 0,

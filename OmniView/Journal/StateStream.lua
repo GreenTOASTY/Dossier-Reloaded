@@ -12,6 +12,10 @@ local S={}
 ns.StateStream=S
 
 assert(J:RegisterType("state.raw@1","omniview.events",{"name:text","values:texts?","n:int","reason:text"}))
+-- R4-159: the built-in damage meter (C_DamageMeter.*) is its own source with the same fields
+assert(J:RegisterType("combat.damagemeter@1","omniview.events",{"name:text","values:texts?","n:int","reason:text"}))
+local function rowType(name) return name:find("^C_DamageMeter%.") and "combat.damagemeter@1" or "state.raw@1" end
+S.rowType=rowType
 -- 16.12.2026 (owner: nothing recorded twice without need, nothing lost): answers are collected in blocks that
 -- keep every distinct answer once, however many queries give it. names = queries without their argument,
 -- dict = distinct answers (values joined by \31), data = rows "dt.q.a" separated by ";": dt = seconds since the
@@ -148,6 +152,8 @@ S.flat=flat
 -- empty-like answer of a numbered query (nothing, false, 0, "", "none", {}) or the same answer as the number
 -- before counts as empty and is not written either.
 local last={}        -- name -> fingerprint of the last recorded answer (per character, kept in OmniViewDBChar)
+local sameAs={}      -- R4-159: fingerprint -> {name, check} of the query that wrote this large answer in full
+S.SAME_MIN=200       -- answers shorter than this are cheaper written out
 -- IDs met by the recording per kind (mode 7 and the id: sources of mode 13); declared before both use them
 local seenId,idQueue,idCount={},{},0
 -- R4-79 (owner 16.12.2026: proof that everything is recorded): how each query ended this session, so a silent
@@ -204,6 +210,15 @@ local function fingerprint(text)
     return #text..":"..h
 end
 S.fingerprint=fingerprint
+-- a second hash with other constants, only to confirm a "same:" reference
+function S.fingerprint2(text)
+    local h=0
+    for i=1,#text,64 do
+        local bytes={text:byte(i,math.min(i+63,#text))}
+        for j=1,#bytes do h=(bytes[j]+h*65599)%4294967296 end  -- sdbm (Lua 5.1 has no ~)
+    end
+    return h
+end
 -- 14.12.2026 (real session, 18,092 Lua errors): a protected value (secret) must not even be compared; it
 -- counts as empty and is never recorded (no way around the protection).
 local function emptyLike(v)
@@ -295,15 +310,70 @@ local function collect(name,out,n,reason)
 end
 local function write(name,key,out,n,reason,any)
     if last[name]==key then return end
+    -- R4-159 (owner 18.12.2026: locked intermediate states "bringen doch sowieso gar nichts"): a damage meter
+    -- answer whose own total is locked during combat holds no numbers; the readable answer after combat has
+    -- the same players and every number, so the locked one is not written (and does not count as last answer)
+    if name:find("^C_DamageMeter%.GetCombatSession") and type(out[#out])=="string"
+        and out[#out]:find("totalAmount=<secret>}$") then return end
     -- a numbered or ID query that was never answered stays unrecorded (empty action slots, bag slots, …)
     if last[name]==nil and not any and (name:find("[",1,true) or name:find("{",1,true)) then return end
     local first=last[name]==nil
     last[name]=key
     if not (J.active and J.inWorld) or J.loggingOut then return end
     reason=first and reason~="census" and "first" or (reason or "change")
-    if (not ns.Recording or ns.Recording.enabled("state.block@1")) and collect(name,out,n,reason) then return end
-    J:Emit("state.raw@1",{name=name,values=#out>0 and out or nil,n=n,reason=reason},
+    local rtype=rowType(name)
+    if rtype=="state.raw@1" and (not ns.Recording or ns.Recording.enabled("state.block@1")) and collect(name,out,n,reason) then return end
+    -- R4-159 (owner 18.12.2026: "so effizient wie möglich …, aber immer mit oberster priorität auf
+    -- vollständigkeit"): a large answer that is exactly the current answer of another query (the built-in damage
+    -- meter gives the same text for several meter types, 37 % of state.raw) is written as a reference
+    -- "same:<other query>@<seq of its full row>" without values. A second, independent fingerprint guards against a mix-up.
+    local text=#out>0 and table.concat(out,"\31") or ""
+    if #text>=S.SAME_MIN then
+        local check=S.fingerprint2(text)
+        local other=sameAs[key]
+        -- only inside the same store segment: removing or archiving takes whole segments, so the full row
+        -- can never go while its reference stays
+        local seg=ns.JournalStore and ns.JournalStore.SEGMENT or 2000
+        local size=J.store and J.store.size
+        if other and other.name~=name and rowType(other.name)==rtype and other.check==check and last[other.name]==key and other.seq and size
+            and math.floor((other.seq-1)/seg)==math.floor(size/seg) then
+            J:Emit(rtype,{name=name,n=n,reason="same:"..other.name.."@"..other.seq},int(read(time)))
+            return
+        end
+        local seq=J:Emit(rtype,{name=name,values=#out>0 and out or nil,n=n,reason=reason},int(read(time)))
+        sameAs[key]={name=name,check=check,seq=seq}
+        return
+    end
+    J:Emit(rtype,{name=name,values=#out>0 and out or nil,n=n,reason=reason},
         int(read(time)))
+end
+-- R4-159 (owner 18.12.2026, "zauber aufschlüsselung: ja"): the damage meter's breakdown by spell needs one
+-- source (sourceGUID, or sourceCreatureID for a creature without one). The sources come from readable session
+-- answers; a breakdown is asked again only when that session's total or its sources changed.
+S.dm={}            -- "id:<session>,<type>" / "type:<sessionType>,<type>" -> {version, list of sources}
+S.dmAsked={}       -- query name with source -> version it was asked for
+function S.noteSources(name,out)
+    local kind,a,b=name:match("^C_DamageMeter%.GetCombatSessionFrom(%a+)%[(%-?%d+),(%-?%d+)%]$")
+    if not kind then return end
+    local text=S.join(out)
+    text=type(text)=="table" and text[1]
+    if type(text)~="string" or text:find("totalAmount=<secret>}$") then return end
+    local list=text:match("^{combatSources%.(%b{})")
+    local sources={}
+    if list then
+        for entry in list:sub(2,-2):gmatch("%b{}") do
+            local guid=entry:match("sourceGUID=([^,}]+)")
+            local cid=entry:match("sourceCreatureID=(%d+)")
+            if guid and guid~="<secret>" then sources[#sources+1]=guid
+            elseif cid then sources[#sources+1]="c"..cid end
+        end
+    end
+    local total=text:match("totalAmount=([^,}]+)}$") or "?"
+    S.dm[(kind=="ID" and "id:" or "type:")..a..","..b]={version=total.."/"..#sources,sources=sources}
+end
+function S.dmSources(which,a,b)
+    local e=S.dm[which..":"..tostring(a)..","..tostring(b)]
+    return e and e.sources or {},e and e.version
 end
 -- Asks f with the given arguments; records a changed answer under name. Returns true for a non-empty answer.
 local halted={}        -- entries the client refused this session
@@ -318,6 +388,7 @@ local function askArgs(f,name,reason,...)
     for i=1,select("#",...) do if secret((select(i,...))) then return false end end
     local ok,any,key,out,n=answer(f,...)
     if not ok then return false end
+    S.noteSources(name,out)
     write(name,key,out,n,reason,any)
     return any
 end
@@ -638,7 +709,8 @@ function S.askMulti(f,name,reason,specs,entry)
     local lists={}
     local bounded
     for i,spec in ipairs(specs) do
-        if spec~="index" then lists[i]=values(spec)
+        if spec:find("^dmSource:") then lists[i]=false
+        elseif spec~="index" then lists[i]=values(spec)
         elseif entry and entry.n and not bounded then bounded=i end
     end
     local function rec(i)
@@ -649,6 +721,10 @@ function S.askMulti(f,name,reason,specs,entry)
             for j=1,n do parts[j]=tostring(args[j]) end
             local key=name.."["..table.concat(parts,",").."]"
             if n==2 then return askArgs(f,key,reason,args[1],args[2]) end
+            if lists[3]==false then
+                local cid=tostring(args[3]):match("^c(%d+)$")
+                if cid then return askArgs(f,key,reason,args[1],args[2],nil,tonumber(cid)) end
+            end
             return askArgs(f,key,reason,args[1],args[2],args[3])
         end
         local any=false
@@ -660,6 +736,19 @@ function S.askMulti(f,name,reason,specs,entry)
                 args[i]=k
                 if rec(i+1) then any=true end
                 if budget<=0 then break end
+            end
+        elseif lists[i]==false then
+            -- R4-159: only sources of a readable session answer, and only while its version is new
+            local which=specs[i]:match("^dmSource:(%a+)$")
+            local sources,version=S.dmSources(which,args[1],args[2])
+            for _,src in ipairs(sources) do
+                if budget<=0 then break end
+                args[i]=src
+                local key=name.."["..tostring(args[1])..","..tostring(args[2])..","..src.."]"
+                if S.dmAsked[key]~=version then
+                    S.dmAsked[key]=version
+                    if rec(i+1) then any=true end
+                end
             end
         elseif specs[i]=="index" then
             local empty=0
@@ -898,6 +987,8 @@ S.reset=function()
     S.flush("reset")
     last=memory()
     for k in pairs(last) do last[k]=nil end
+    sameAs={}
+    S.dm,S.dmAsked={},{}
 end
 S.broken=function(name) return broken[name]==true end
 

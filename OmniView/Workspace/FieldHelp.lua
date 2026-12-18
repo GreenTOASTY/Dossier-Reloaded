@@ -78,6 +78,11 @@ count|Anzahl der betroffenen Stücke oder Ereignisse.|Number of pieces or events
 craft.seen.count|Wie viele Stück hergestellt wurden.|How many pieces were crafted.
 event.block.count|Wie viele Spielereignisse in diesem Block zusammengefasst sind.|How many game events this block sums up.
 loot.message.count|Wie viele Stück jemand erhalten hat.|How many pieces someone received.
+loot.message.itemFirst|Gegenstand steht in der Zeile vor dem Spielernamen (für die genaue Wiederherstellung des Texts).|The item comes before the player name in the line (to give the text back exactly).
+loot.message.text|Wortlaut der Zeile, nur wenn er sich nicht aus Art und Teilen genau ergibt.|Wording of the line, only where kind and parts do not give it back exactly.
+loot.message.line|Zeilennummer des Spiels.|Line number of the game.
+loot.message.guid|Kennung des Spielers, den die Zeile nennt.|ID of the player the line names.
+loot.message.rest|Übrige Werte der Spielmeldung in fester Reihenfolge (\30 = steht in einem eigenen Feld dieser Zeile).|Remaining values of the game event in fixed order (\30 = stands in a field of this row).
 counterparty|Interne Nummer des Handelspartners, Absenders oder Empfängers. Der Name steht nicht dabei.|Internal number of the trade partner, sender or recipient. The name is not stored here.
 creator|Wer den Gegenstand oder Text hergestellt hat.|Who made the item or text.
 creatureType|Kreaturtyp, etwa Wildtier, Humanoid oder Untoter.|Creature type, such as beast, humanoid or undead.
@@ -174,6 +179,10 @@ player.message.kind|Ob es eine Fehlermeldung oder ein Hinweis war.|Whether it wa
 social.request.kind|Was der andere Spieler wollte: Einladung, Handel, Duell oder Beschwörung.|What the other player wanted: invitation, trade, duel or summon.
 label|Beschriftung, wie sie das Spiel zeigt.|Caption as the game shows it.
 language|In welcher Sprache gesprochen wurde, etwa Orcisch.|Which language was spoken, such as Orcish.
+itemFirst|Ob der Gegenstand in der Zeile vor dem Spielernamen steht.|Whether the item comes before the player name in the line.
+rest|Übrige Werte einer Spielmeldung in fester Reihenfolge.|Remaining values of a game event in fixed order.
+bar|Kennung des Zauberbalkens, die das Spiel mitschickt.|ID of the cast bar the game sends along.
+by|Wer etwas ausgelöst oder unterbrochen hat (Kennung).|Who caused or interrupted something (ID).
 lastDK|Deine unehrenhaften Siege der letzten Woche.|Your dishonorable kills of last week.
 lastHK|Deine ehrenhaften Siege der letzten Woche.|Your honorable kills of last week.
 lastHonor|Deine Ehre der letzten Woche.|Your honor of last week.
@@ -358,6 +367,8 @@ economy.mail.state|Was mit der Post geschah: gesehen, entnommen, entworfen oder 
 movement.edge.state|Was sich an deiner Bewegung geändert hat, etwa losgelaufen oder stehen geblieben.|What changed in your movement, such as started or stopped.
 player.aura.state|Ob der Effekt dazukam, sich änderte oder endete.|Whether the effect was added, changed or ended.
 player.cast.state|Abschnitt des Zaubers: begonnen, gelungen, unterbrochen oder fehlgeschlagen.|Stage of the cast: started, succeeded, interrupted or failed.
+player.cast.bar|Kennung des Zauberbalkens, die das Spiel mitschickt.|ID of the cast bar the game sends along.
+player.cast.by|Wer den Zauber unterbrochen hat (Kennung).|Who interrupted the cast (ID).
 player.life.state|Ob du gestorben bist, zum Geist wurdest oder wieder lebst.|Whether you died, became a ghost or live again.
 quest.state.state|Was mit der Quest geschah: angenommen, erfüllt, abgegeben oder abgebrochen.|What happened to the quest: accepted, completed, turned in or abandoned.
 status|Stand des Vorgangs.|Status of the process.

@@ -7,23 +7,24 @@ local function T(key,...) return L.get(key,...) end
 
 local TEXT={
     de={
-        EX_DETAIL="Detailstufe",PROFILE_compact="Leicht",PROFILE_detailed="Mittel",PROFILE_complete="Alle Quellen",
-        EX_WHY_compact="Datentypen mit geringem Platzbedarf. Chat und Marktbeobachtungen können schon hier enthalten sein, wenn sie wenig Platz brauchen.",
-        EX_WHY_detailed="Zusätzlich Datentypen mit mittlerem Platzbedarf, etwa dichter Chat oder viele Zauberaufzeichnungen.",
-        EX_WHY_complete="Zusätzlich besonders große Datenquellen, etwa dichte Wegaufzeichnungen und gepackte Client-Daten.",
         EX_PERIOD_HEAD="Zeitraum",EX_PERIOD_ALL="Gesamter Zeitraum",EX_PERIOD_RESET="Alles",
+        EX_SESSIONS="Sitzungen: alle",EX_SESSIONS_N="Sitzungen: %d gewählt",EX_SESSIONS_TITLE="Erkannte Sitzungen (je Einloggen)",
+        EX_SESSIONS_TIP="Wähle eine oder mehrere Sitzungen. Der Export enthält dann nur diese, und „Zeitraum optimieren“ nimmt daraus die meiste Spielzeit, die passt.",
+        EX_SESSIONS_ALL="Alle Sitzungen",EX_SESSIONS_NONE="Noch keine Sitzungen erkannt.",EX_SESSIONS_DONE="Fertig",
         EX_ACTUAL="Geprüfter Exportzeitraum: %s",EX_PERIOD_CHANGE="Kalender öffnen und Anfang und Ende wählen.",
         EX_SOURCE_COUNT="%d von %d Datenquellen ausgewählt",EX_SOURCE_SEARCH="Datenquellen suchen",
-        EX_SOURCE_RESET="Vorauswahl wiederherstellen",
-        EX_TOPICS="Themen",EX_TOPIC_DEFAULT="Themen · Profilvorauswahl aktiv",
-        EX_TOPIC_TIP="Wähle ein oder mehrere Themen. Die Detailstufe steuert Zusatzquellen; einzelne Häkchen unten kannst du weiter ändern.",
-        EX_TOPIC_ALL="Alle Themen",EX_TOPIC_ALL_TIP="Wählt alle Themen auf einmal. Mit „Alle Quellen“ umfasst das auch große Datensätze. Einzelne Quellen kannst du unten weiter an- und abwählen.",
+        EX_SOURCE_RESET="Vorauswahl wiederherstellen",EX_LIGHT="Leicht-Auswahl",
+        EX_LIGHT_TIP="Hakt nur die Quellen für eine Geschichte deiner Spielzeit an: Quests, Gold, Gebiete, Ziele, Kills, Fähigkeiten, Erfahrung und Beute, alles als Einzelzeilen. Das sind etwa 40.000 Zeichen je Spielstunde statt mehrerer Millionen für alles. Die Häkchen siehst und änderst du in der Liste.",
+        EX_TOPICS="Themen",EX_TOPIC_HOLDS="Enthält %d Datenquellen: %s",
+        EX_TOPIC_TIP="Ein Häkchen wählt alle Datenquellen dieses Themas, ohne Häkchen fallen sie weg. Was ein anderes angehaktes Thema auch enthält, bleibt drin. Einzelne Häkchen unten kannst du weiter ändern. In der Vorauswahl bleiben die großen Ereignisquellen (Auren-, Zauber-, Leben- und Chatereignisse mit allen Werten des Spiels) aus.",
+        EX_TOPIC_ALL="Alle Themen",EX_TOPIC_ALL_TIP="Wählt alle Themen und damit alle Datenquellen.",
         EX_TOPIC_gold="Gold & Handel",EX_TOPIC_loot="Beute & Farmen",EX_TOPIC_progress="Fortschritt",
-        EX_TOPIC_combat="Kampf & PvP",EX_TOPIC_world="Wege & Welt",EX_TOPIC_social="Chat & Mitspieler",
+        EX_TOPIC_combat="Kampf & PvP",EX_TOPIC_meter="Schadensmesser",EX_TOPIC_world="Wege & Welt",EX_TOPIC_social="Chat & Mitspieler",
         EX_TOPIC_messages="Spielmeldungen",EX_TOPIC_addons="Andere Add-ons",EX_TOPIC_technical="Technik",
         EX_TOPIC_TIP_messages="Systemmeldungen und NPC-Sprache zeigen zum Beispiel, was das Spiel gemeldet oder ein NPC gesagt hat.",
-        EX_TOPIC_TIP_addons="Zeigt, welche Add-ons Daten liefern. Je nach Detailstufe kommen zum Beispiel Marktpreise oder Kampfstatistiken hinzu.",
-        EX_TOPIC_TIP_technical="Hilft bei Fragen zu Aufzeichnungslücken, Client-Problemen und Leistung. Große Rohdaten hängen von der Detailstufe ab.",
+        EX_TOPIC_TIP_addons="Zeigt, welche Add-ons Daten liefern, zum Beispiel Marktpreise oder Kampfstatistiken.",
+        EX_TOPIC_TIP_technical="Hilft bei Fragen zu Aufzeichnungslücken, Client-Problemen und Leistung. Enthält große Rohdaten und ist darum in der Vorauswahl aus.",
+        EX_TOPIC_TIP_meter="Was der Schadensmesser des Spiels nach jedem Kampf zeigt: Schaden, Heilung und mehr je Teilnehmer und je Zauber. Sehr umfangreich und darum in der Vorauswahl aus.",
         EX_Q_LOOT="Was habe ich wo erbeutet?",EX_Q_WORLD="Wo war ich unterwegs?",
         EX_OPTIMIZE="Zeitraum optimieren",EX_OPTIMIZING="Suche passenden Abschnitt …",
         EX_TOO_LARGE="Zu groß für eine Nachricht. Optimiere den Zeitraum oder aktiviere mehrere Teile.",
@@ -41,14 +42,20 @@ local TEXT={
         EX_RUN="KI-Export erstellen",EX_EXTENDED="Erweiterter Export …",EX_ASK_AI="Hilfe zum KI-Export",
         EX_SPLIT_TIP="Größere Zeiträume kannst du in Teilen im selben Chat auswerten. Das geht auch ohne Abo und Companion, wenn deine KI Textchats im Gastmodus anbietet.",
         EX_FITTING="Prüfe den gewählten Zeitraum …",EX_EMPTY="Für diese Quellen liegen im gewählten Zeitraum keine Ereignisse vor.",
-        EX_NO_OPTIMUM="Die aufgezeichneten Einträge sind für eine Chatnachricht zu groß. Wähle eine niedrigere Detailstufe oder nutze den erweiterten Export.",
+        EX_NO_OPTIMUM="Die aufgezeichneten Einträge sind für eine Chatnachricht zu groß. Wähle weniger Quellen oder nutze den erweiterten Export.",
         EX_FAILED="Export fehlgeschlagen: %s",EX_CHANGED="Die Auswahl hat sich geändert. Wähle den Zeitraum erneut.",
-        EX_DONE="%s Ereignisse · %s",EX_SKIPPED_ONE="1 Eintrag wegen Größe ausgelassen",
-        EX_SKIPPED="%s Einträge wegen Größe ausgelassen",EX_COPY="Alles ist markiert. Strg+C kopiert den Text.",
+        EX_DONE="%s Ereignisse · %s",EX_SKIPPED_ONE="1 Eintrag ist größer als eine Nachricht und fehlt · mit „In mehrere Teile aufteilen“ kommt er vollständig mit",
+        EX_SKIPPED="%s Einträge sind größer als eine Nachricht und fehlen · mit „In mehrere Teile aufteilen“ kommen sie vollständig mit",EX_COPY="Alles ist markiert. Strg+C kopiert den Text.",
         EX_WINDOW="OmniView KI-Export",EX_COPY_REJECTED="Das Spiel hat den Text abgelehnt.",EX_JOURNAL="Das Journal ist noch nicht bereit.",
         EX_MULTIPART="In mehrere Teile aufteilen",
-        EX_MULTIPART_TIP="Kopiere jeden Teil mit Strg+C. Füge ihn mit Strg+V als eigene Nachricht in denselben KI-Chat ein. Kehre zurück und klicke auf „Nächster Teil“. Stelle deine Gesamtfrage nach dem letzten Teil.",
+        EX_MULTIPART_TIP="Die Erklärungen stehen nur in Teil 1, die weiteren Teile enthalten nur Daten. Kopiere jeden Teil mit Strg+C. Füge ihn mit Strg+V als eigene Nachricht in denselben KI-Chat ein. Kehre zurück und klicke auf „Nächster Teil“. Stelle deine Gesamtfrage nach dem letzten Teil.",
         EX_MULTIPART_READY="%d Teile zum Kopieren",
+        EX_PARTS_TIP="Anzahl der Teile. Beim Anhaken steht hier, wie viele für deine ganze Auswahl nötig sind; mehr geht nicht. Mit dem linken Pfeil nimmst du weniger, dann bestimmt „Ende behalten“ oder „Anfang behalten“, was hineinkommt.",
+        EX_PARTS_LESS="Ein Teil weniger",EX_PARTS_MORE="Ein Teil mehr",
+        EX_PARTS_CUT="%d Teile mit den neuesten Daten · für den ganzen Zeitraum etwa %d Teile",
+        EX_PARTS_CUT_START="%d Teile ab dem Anfang · für den ganzen Zeitraum etwa %d Teile",
+        EX_PARTS_FROM_END="Ende behalten",EX_PARTS_FROM_START="Anfang behalten",
+        EX_PARTS_FROM_TIP="Reichen die Teile nicht für den ganzen Zeitraum, bestimmt das, was hineinkommt: „Ende behalten“ nimmt die neuesten Daten und reicht so weit zurück wie möglich, „Anfang behalten“ beginnt am Anfang des Zeitraums und reicht so weit nach vorn wie möglich. Klicken wechselt.",
         EX_PART_TITLE="KI-Export · Teil %d von %d",
         EX_PART_COPY="Drücke Strg+C und sende diesen Teil mit Strg+V als eigene Nachricht im selben KI-Chat.",
         EX_PART_NEXT="Kehre danach zu OmniView zurück und klicke auf „Nächster Teil“.",
@@ -62,23 +69,24 @@ local TEXT={
         DLG_QUEUE_RELOAD="Exportauftrag anlegen und neu laden",
         DLG_RELOAD_HINT="Ein Klick legt den Auftrag an und lädt die Oberfläche neu (wie /reload). Danach den Companion starten."},
     en={
-        EX_DETAIL="Detail level",PROFILE_compact="Light",PROFILE_detailed="Medium",PROFILE_complete="All sources",
-        EX_WHY_compact="Sources with a small footprint. Chat and market observations can be included here when they use little space.",
-        EX_WHY_detailed="Adds sources with a medium footprint, such as busy chat or frequent spell casts.",
-        EX_WHY_complete="Adds the largest sources, such as dense movement tracks and packed client data.",
         EX_PERIOD_HEAD="Period",EX_PERIOD_ALL="All dates",EX_PERIOD_RESET="Reset dates",
+        EX_SESSIONS="Sessions: all",EX_SESSIONS_N="Sessions: %d chosen",EX_SESSIONS_TITLE="Detected sessions (one per login)",
+        EX_SESSIONS_TIP="Choose one or more sessions. The export then holds only those, and Optimize period takes the most play time from them that fits.",
+        EX_SESSIONS_ALL="All sessions",EX_SESSIONS_NONE="No sessions detected yet.",EX_SESSIONS_DONE="Done",
         EX_ACTUAL="Checked export period: %s",EX_PERIOD_CHANGE="Open the calendar and choose a start and end.",
         EX_SOURCE_COUNT="%d of %d sources selected",EX_SOURCE_SEARCH="Search sources",
-        EX_SOURCE_RESET="Restore preset",
-        EX_TOPICS="Topics",EX_TOPIC_DEFAULT="Topics · detail preset active",
-        EX_TOPIC_TIP="Choose one or more topics. The detail level controls extra sources; you can also edit individual checkboxes below.",
-        EX_TOPIC_ALL="All topics",EX_TOPIC_ALL_TIP="Selects every topic at once. Choose All sources to include large data sets too. You can still edit individual sources below.",
+        EX_SOURCE_RESET="Restore preset",EX_LIGHT="Light choice",
+        EX_LIGHT_TIP="Ticks only the sources for a story of your play time: quests, gold, zones, targets, kills, abilities, experience and loot, all as single lines. That is about 40,000 characters per hour of play instead of several million for everything. You see and change the ticks in the list.",
+        EX_TOPICS="Topics",EX_TOPIC_HOLDS="Holds %d data sources: %s",
+        EX_TOPIC_TIP="A tick selects every data source of this topic, removing it drops them. Sources another ticked topic also holds stay in. You can still change single boxes below. The preset leaves the large event sources out (aura, spell, health and chat events with every value of the game).",
+        EX_TOPIC_ALL="All topics",EX_TOPIC_ALL_TIP="Selects every topic and so every data source.",
         EX_TOPIC_gold="Gold & trade",EX_TOPIC_loot="Loot & farming",EX_TOPIC_progress="Progress",
-        EX_TOPIC_combat="Combat & PvP",EX_TOPIC_world="Travel & world",EX_TOPIC_social="Chat & players",
+        EX_TOPIC_combat="Combat & PvP",EX_TOPIC_meter="Damage meter",EX_TOPIC_world="Travel & world",EX_TOPIC_social="Chat & players",
         EX_TOPIC_messages="Game messages",EX_TOPIC_addons="Other add-ons",EX_TOPIC_technical="Technical",
         EX_TOPIC_TIP_messages="System messages and NPC speech show what the game reported or what an NPC said.",
-        EX_TOPIC_TIP_addons="Shows which add-ons provide data. Depending on the detail level, this can include market prices or combat statistics.",
-        EX_TOPIC_TIP_technical="Helps investigate recording gaps, client issues and performance. Large raw data sets depend on the detail level.",
+        EX_TOPIC_TIP_addons="Shows which add-ons provide data, such as market prices or combat statistics.",
+        EX_TOPIC_TIP_technical="Helps investigate recording gaps, client issues and performance. Holds large raw data, so the preset leaves it out.",
+        EX_TOPIC_TIP_meter="What the game's damage meter shows after each fight: damage, healing and more per participant and per spell. Very large, so the preset leaves it out.",
         EX_Q_LOOT="What did I loot and where?",EX_Q_WORLD="Where did I travel?",
         EX_OPTIMIZE="Optimize period",EX_OPTIMIZING="Finding a period that fits …",
         EX_TOO_LARGE="Too large for one message. Optimize the period or turn on multipart export.",
@@ -96,14 +104,20 @@ local TEXT={
         EX_RUN="Create AI export",EX_EXTENDED="Extended export …",EX_ASK_AI="AI export help",
         EX_SPLIT_TIP="Analyze longer periods in parts in the same chat. This also works without a subscription or the Companion if your AI offers guest text chats.",
         EX_FITTING="Checking the chosen period …",EX_EMPTY="There are no events from these sources in the selected period.",
-        EX_NO_OPTIMUM="The recorded entries are too large for a chat message. Choose less detail or use the extended export.",
+        EX_NO_OPTIMUM="The recorded entries are too large for a chat message. Choose fewer sources or use the extended export.",
         EX_FAILED="Export failed: %s",EX_CHANGED="The selection changed. Select the period again.",
-        EX_DONE="%s events · %s",EX_SKIPPED_ONE="1 oversized entry skipped",
-        EX_SKIPPED="%s oversized entries skipped",EX_COPY="Everything is selected. Press Ctrl+C to copy.",
+        EX_DONE="%s events · %s",EX_SKIPPED_ONE="1 entry is larger than one message and missing · Split into multiple parts includes it completely",
+        EX_SKIPPED="%s entries are larger than one message and missing · Split into multiple parts includes them completely",EX_COPY="Everything is selected. Press Ctrl+C to copy.",
         EX_WINDOW="OmniView AI export",EX_COPY_REJECTED="The game rejected the text.",EX_JOURNAL="The journal is still loading.",
         EX_MULTIPART="Split into multiple parts",
-        EX_MULTIPART_TIP="Copy each part with Ctrl+C. Paste and send it as a separate message in the same AI chat. Return and click Next part. Ask your overall question after sending the last part.",
+        EX_MULTIPART_TIP="Explanations are in part 1 only, the other parts hold data only. Copy each part with Ctrl+C. Paste and send it as a separate message in the same AI chat. Return and click Next part. Ask your overall question after sending the last part.",
         EX_MULTIPART_READY="%d parts ready to copy",
+        EX_PARTS_TIP="Number of parts. When you tick the box, this shows how many your whole choice needs; more is not possible. The left arrow takes fewer, then Keep the end or Keep the start decides what goes in.",
+        EX_PARTS_LESS="One part less",EX_PARTS_MORE="One part more",
+        EX_PARTS_CUT="%d parts with the newest data · about %d parts for the whole period",
+        EX_PARTS_CUT_START="%d parts from the start · about %d parts for the whole period",
+        EX_PARTS_FROM_END="Keep the end",EX_PARTS_FROM_START="Keep the start",
+        EX_PARTS_FROM_TIP="When the parts cannot hold the whole period, this decides what goes in: Keep the end takes the newest data and reaches back as far as it can, Keep the start begins at the start of the period and reaches forward as far as it can. Click to switch.",
         EX_PART_TITLE="AI export · Part %d of %d",
         EX_PART_COPY="Press Ctrl+C, then paste and send this part as a separate message in the same AI chat.",
         EX_PART_NEXT="Return to OmniView and click Next part after sending it.",
@@ -118,29 +132,6 @@ local TEXT={
         DLG_RELOAD_HINT="One click creates the order and reloads the interface (like /reload). Then start the Companion."},
 }
 for lang,t in pairs(TEXT) do for k,v in pairs(t) do L.TEXT[lang][k]=v end end
-
-local function segment(parent,ids,prefix,onClick,width)
-    local Theme=ns.Theme
-    local buttons,prev={},nil
-    for _,id in ipairs(ids) do
-        local b=Theme.CreateButton(parent,T(prefix..id),width or 96,22,"default",function() onClick(id) end)
-        if prev then b:SetPoint("LEFT",prev,"RIGHT",4,0) end
-        b.selected=b:CreateTexture(nil,"OVERLAY")
-        b.selected:SetColorTexture(Theme.Color("accent"))
-        b.selected:SetPoint("BOTTOMLEFT",2,1)
-        b.selected:SetPoint("BOTTOMRIGHT",-2,1)
-        b.selected:SetHeight(2)
-        b.id=id
-        buttons[#buttons+1]=b
-        prev=b
-    end
-    function buttons.mark(current)
-        for _,b in ipairs(buttons) do
-            b.selected:SetShown(b.id==current)
-        end
-    end
-    return buttons
-end
 
 local function dialog()
     local Theme=ns.Theme
@@ -192,21 +183,15 @@ local function build(view)
     local Theme=ns.Theme
     local refresh,checkPeriod
     local preview,issue,optimizing,optimized
+    -- R4-158: parts the whole choice needs, measured while no own number was set (a new choice resets it)
+    local autoParts
     local request,pending,requestedKey,checkedKey=0,false
     local byteLimit=X.BYTE_LIMIT
-    local heading=Theme.CreateText(view,"GameFontNormalSmall","muted")
-    heading:SetPoint("TOPLEFT",0,-6)
-    heading:SetText(T("EX_DETAIL"))
-    local profiles=segment(view,X.PROFILES,"PROFILE_",function(id)
-        X.setProfile(id)
-        refresh()
-    end,146)
-    profiles[1]:SetPoint("TOPLEFT",heading,"BOTTOMLEFT",0,-8)
-
-    for _,button in ipairs(profiles) do button:SetTip(T("EX_WHY_"..button.id)) end
+    -- R4-154 (owner 18.12.2026): no detail level any more ("zu unaussagekräftig und verwirrend");
+    -- topics and the source list decide, the page starts with the period
     local dateFormat=L.lang()=="de" and "%d.%m.%Y %H:%M:%S" or "%Y-%m-%d %H:%M:%S"
     local periodHead=Theme.CreateText(view,"GameFontNormalSmall","muted")
-    periodHead:SetPoint("TOPLEFT",0,-64)
+    periodHead:SetPoint("TOPLEFT",0,-10)
     periodHead:SetText(T("EX_PERIOD_HEAD"))
     local choosePeriod=Theme.CreateButton(view,T("EX_PERIOD_ALL"),326,24,"default",function()
         local from,to=X.period()
@@ -220,13 +205,83 @@ local function build(view)
     choosePeriod:SetPoint("LEFT",periodHead,"RIGHT",12,0)
     choosePeriod:SetTip(T("EX_PERIOD_CHANGE"))
     local clearPeriod=Theme.CreateButton(view,T("EX_PERIOD_RESET"),84,24,"default",function()
+        X.setSessions()
         X.setPeriod()
         refresh()
     end)
     clearPeriod:SetPoint("LEFT",choosePeriod,"RIGHT",6,0)
+    -- R4-153: logins to combine; the export and the optimizer stay inside the chosen ones
+    local sessionPanel
+    local function duration(seconds)
+        seconds=math.max(0,math.floor(seconds or 0))
+        local h,m=math.floor(seconds/3600),math.floor(seconds%3600/60)
+        return h>0 and ("%d h %02d min"):format(h,m) or ("%d min"):format(math.max(m,seconds>0 and 1 or 0))
+    end
+    local function openSessions(anchor)
+        local list=X.sessionList(20)
+        local spans={}
+        for _,e in ipairs(list) do spans[e.id]=e end
+        local panel=sessionPanel
+        if not panel then
+            panel=CreateFrame("Frame",nil,S.frame or UIParent,Theme.BACKDROP_TEMPLATE)
+            Theme.ApplyBackdrop(panel,"header","edge")
+            panel:SetFrameStrata("FULLSCREEN_DIALOG"); panel:EnableMouse(true); panel:SetClampedToScreen(true)
+            panel.title=Theme.CreateText(panel,"GameFontNormalSmall","muted")
+            panel.title:SetPoint("TOPLEFT",10,-8)
+            panel.rows={}
+            panel.all=Theme.CreateButton(panel,T("EX_SESSIONS_ALL"),130,22,"default",function()
+                X.setSessions(); refresh(); panel.fill()
+            end)
+            panel.done=Theme.CreateButton(panel,T("EX_SESSIONS_DONE"),90,22,"default",function()
+                if S.ClosePopup then S.ClosePopup() end
+                panel:Hide()
+            end)
+            sessionPanel=panel
+        end
+        panel.title:SetText(#list>0 and T("EX_SESSIONS_TITLE") or T("EX_SESSIONS_NONE"))
+        local format=date or os.date
+        panel.fill=function()
+            local chosen=X.sessions() or {}
+            for _,row in ipairs(panel.rows) do row:Hide() end
+            for i,e in ipairs(list) do
+                local box=panel.rows[i]
+                if not box then
+                    box=Theme.CreateCheckbox(panel,"",function(self)
+                        local ids={}
+                        for id in pairs(X.sessions() or {}) do ids[#ids+1]=id end
+                        if self:GetChecked() then ids[#ids+1]=self.id
+                        else for k=#ids,1,-1 do if ids[k]==self.id then table.remove(ids,k) end end end
+                        X.setSessions(ids,self.spans)
+                        refresh()
+                    end)
+                    box:SetPoint("TOPLEFT",10,-8-i*22)
+                    panel.rows[i]=box
+                end
+                box.id,box.spans=e.id,spans
+                local text=format(dateFormat,e.from).." – "..format("%H:%M",e.to).." · "..(e.name or "?").." · "..duration(e.to-e.from)
+                if box.label and box.label.SetText then box.label:SetText(text) end
+                box:SetHitRectInsets(0,-400,-3,-3)
+                box:SetChecked(chosen[e.id]==true)
+                box:Show()
+            end
+        end
+        panel.fill()
+        local height=8+(#list+1)*22+36
+        panel:SetSize(440,height)
+        panel.all:ClearAllPoints(); panel.all:SetPoint("BOTTOMLEFT",10,8)
+        panel.done:ClearAllPoints(); panel.done:SetPoint("BOTTOMRIGHT",-10,8)
+        panel:ClearAllPoints()
+        panel:SetPoint("TOPLEFT",anchor,"BOTTOMLEFT",0,-2)
+        if S.ShowPopup then S.ShowPopup(panel) else panel:Show() end
+        return panel
+    end
+    local chooseSessions
+    chooseSessions=Theme.CreateButton(view,T("EX_SESSIONS"),150,24,"default",function() openSessions(chooseSessions) end)
+    chooseSessions:SetPoint("LEFT",clearPeriod,"RIGHT",6,0)
+    chooseSessions:SetTip(T("EX_SESSIONS_TIP"))
 
     local topicTitle=Theme.CreateText(view,"GameFontNormalSmall","muted")
-    topicTitle:SetPoint("TOPLEFT",0,-90)
+    topicTitle:SetPoint("TOPLEFT",0,-36)
     local allTopics=Theme.CreateCheckbox(view,T("EX_TOPIC_ALL"),function(self)
         X.setAllTopics(self:GetChecked()==true)
         refresh()
@@ -234,16 +289,24 @@ local function build(view)
     allTopics:SetPoint("LEFT",topicTitle,"RIGHT",16,0)
     Theme.SetTip(allTopics,T("EX_TOPIC_ALL_TIP"))
     local topicButtons={}
-    local topicTips={messages="EX_TOPIC_TIP_messages",addons="EX_TOPIC_TIP_addons",technical="EX_TOPIC_TIP_technical"}
+    local topicTips={messages="EX_TOPIC_TIP_messages",addons="EX_TOPIC_TIP_addons",technical="EX_TOPIC_TIP_technical",meter="EX_TOPIC_TIP_meter"}
     local previous
     for index,id in ipairs(X.TOPICS) do
-        local box=Theme.CreateCheckbox(view,T("EX_TOPIC_"..id),function(self)
+        -- R4-155: each topic names how many sources it brings and which ones
+        local kinds=X.topicKinds(id)
+        local box=Theme.CreateCheckbox(view,T("EX_TOPIC_"..id).." ("..#kinds..")",function(self)
             X.setTopic(id,self:GetChecked()==true)
             refresh()
         end)
-        if index==1 or index==7 then box:SetPoint("TOPLEFT",0,index==1 and -110 or -132)
+        if index==1 or index==7 then box:SetPoint("TOPLEFT",0,index==1 and -56 or -78)
         else box:SetPoint("LEFT",previous.label,"RIGHT",14,0) end
-        Theme.SetTip(box,T(topicTips[id] or "EX_TOPIC_TIP"))
+        local names={}
+        for _,kind in ipairs(kinds) do
+            local entry=ns.Catalog.types[kind]
+            names[#names+1]=entry and L.label(entry) or kind
+        end
+        table.sort(names)
+        Theme.SetTip(box,T(topicTips[id] or "EX_TOPIC_TIP").."\n\n"..T("EX_TOPIC_HOLDS",#names,table.concat(names,", ")))
         topicButtons[id]=box
         previous=box
     end
@@ -276,7 +339,7 @@ local function build(view)
         refresh()
     end
     local examples=Theme.CreatePanel(view,"dark","border")
-    examples:SetPoint("TOPRIGHT",0,-193)
+    examples:SetPoint("TOPRIGHT",0,-139)
     examples:SetPoint("BOTTOMRIGHT",0,108)
     examples:SetWidth(262)
     local title=Theme.CreateText(examples,"GameFontNormalSmall","text")
@@ -336,17 +399,23 @@ local function build(view)
         list:SetHeight(math.max(1,y))
     end
     local tree=ns.UI.Tree.Create(view,model)
-    tree.box:SetPoint("TOPLEFT",0,-193)
+    tree.box:SetPoint("TOPLEFT",0,-139)
     tree.box:SetPoint("BOTTOMRIGHT",examples,"BOTTOMLEFT",-12,0)
     local sourceCount=Theme.CreateText(view,"GameFontNormalSmall","muted")
     local search=S.SearchBox(view,210,function(value) tree:SetQuery(value) end,T("EX_SOURCE_SEARCH"))
-    search:SetPoint("TOPLEFT",0,-161)
+    search:SetPoint("TOPLEFT",0,-107)
     sourceCount:SetPoint("LEFT",search,"RIGHT",10,0)
+    local light=Theme.CreateButton(view,T("EX_LIGHT"),174,24,"default",function()
+        X.setLight()
+        refresh()
+    end)
+    Theme.SetTip(light,T("EX_LIGHT_TIP"))
     local resetSources=Theme.CreateButton(view,T("EX_SOURCE_RESET"),174,24,"default",function()
         X.resetSources()
         refresh()
     end)
-    resetSources:SetPoint("TOPRIGHT",0,-161)
+    resetSources:SetPoint("TOPRIGHT",0,-107)
+    light:SetPoint("RIGHT",resetSources,"LEFT",-8,0)
 
     local period=Theme.CreateText(view,"GameFontHighlightSmall","text")
     period:SetPoint("BOTTOMLEFT",0,86)
@@ -380,6 +449,41 @@ local function build(view)
     end)
     multipart:SetPoint("LEFT",pseudo.label,"RIGHT",16,0)
     Theme.SetTip(multipart,T("EX_MULTIPART_TIP"))
+    -- R4-154: number of parts, one step per arrow, the number between the arrows
+    local function shownParts()
+        return X.partCount() or (preview and preview.parts and #preview.parts) or X.PART_MIN
+    end
+    -- R4-158 (owner 18.12.2026): "es macht keinen sinn dass man jetzt mehr parts auswählen kann als eigentlich
+    -- überhaupt notwendig wären": the needed number is the upper end; reaching it means "as many as needed".
+    local function neededParts()
+        if not (preview and preview.parts) then return nil end
+        if not X.partCount() then return #preview.parts end
+        return autoParts or preview.needed
+    end
+    local function stepParts(delta)
+        local n=math.max(X.PART_MIN,math.min(X.PART_MAX,shownParts()+delta))
+        local need=neededParts()
+        if need and n>=need then X.setPartCount(nil) else X.setPartCount(n) end
+        refresh()
+    end
+    local partsLess=Theme.CreateButton(view,"<",22,20,"default",function() stepParts(-1) end)
+    partsLess:SetPoint("LEFT",multipart.label,"RIGHT",10,0)
+    partsLess:SetTip(T("EX_PARTS_LESS"))
+    local partsCount=Theme.CreateText(view,"GameFontHighlight","text")
+    partsCount:SetPoint("LEFT",partsLess,"RIGHT",0,0)
+    partsCount:SetWidth(30)
+    partsCount:SetJustifyH("CENTER")
+    local partsMore=Theme.CreateButton(view,">",22,20,"default",function() stepParts(1) end)
+    partsMore:SetPoint("LEFT",partsCount,"RIGHT",0,0)
+    partsMore:SetTip(T("EX_PARTS_MORE"))
+    Theme.SetTip(partsLess,T("EX_PARTS_TIP")); Theme.SetTip(partsMore,T("EX_PARTS_TIP"))
+    -- R4-156: with fewer parts than needed, keep the start or the end of the period
+    local partsFrom=Theme.CreateButton(view,"",150,20,"default",function()
+        X.setPartsFrom(X.partsFrom()=="start" and "end" or "start")
+        refresh()
+    end)
+    partsFrom:SetPoint("LEFT",partsMore,"RIGHT",10,0)
+    Theme.SetTip(partsFrom,T("EX_PARTS_FROM_TIP"))
 
     local message=Theme.CreateText(view,"GameFontHighlightSmall","muted")
     message:SetPoint("LEFT",multipart.label,"RIGHT",16,0)
@@ -451,21 +555,40 @@ local function build(view)
                 return
             end
         end
-        profiles.mark(settings.profile)
         pseudo:SetChecked(settings.pseudonymize==true)
         multipart:SetChecked(settings.multipart==true)
+        local split=settings.multipart==true
+        partsLess:SetShown(split); partsCount:SetShown(split); partsMore:SetShown(split)
+        local short=split and X.partCount()~=nil and preview and preview.needed~=nil
+        partsFrom:SetShown(short or false)
+        partsFrom:SetLabel(T(X.partsFrom()=="start" and "EX_PARTS_FROM_START" or "EX_PARTS_FROM_END"))
+        message:ClearAllPoints()
+        message:SetPoint("LEFT",short and partsFrom or split and partsMore or multipart.label,"RIGHT",16,0)
+        message:SetPoint("RIGHT",0,0)
+        if split then
+            local n=shownParts()
+            partsCount:SetText(pending and not X.partCount() and "…" or tostring(n))
+            local need=neededParts()
+            partsLess:SetEnabled(n>X.PART_MIN and not pending)
+            partsMore:SetEnabled(X.partCount()~=nil and (need==nil or n<need) and not pending)
+        end
         local from,to=X.period()
         local format=date or os.date
         choosePeriod:SetLabel(from and T("EX_PERIOD_TEXT",format(dateFormat,from),format(dateFormat,to)) or T("EX_PERIOD_ALL"))
         clearPeriod:SetShown(from~=nil)
-        local active=type(settings.topics)=="table" and settings.topics or nil
-        topicTitle:SetText(T(active and "EX_TOPICS" or "EX_TOPIC_DEFAULT"))
+        local chosen=X.sessions()
+        local n=0
+        for _ in pairs(chosen or {}) do n=n+1 end
+        chooseSessions:SetLabel(n>0 and T("EX_SESSIONS_N",n) or T("EX_SESSIONS"))
+        local active=X.topics()
+        topicTitle:SetText(T("EX_TOPICS"))
         allTopics:SetChecked(X.allTopicsSelected(active))
         for id,button in pairs(topicButtons) do
             button:SetChecked(active and active[id]==true or false)
         end
         sourceCount:SetText(T("EX_SOURCE_COUNT",on,total))
         resetSources:SetEnabled(X.customSources())
+        light:SetEnabled(not X.isLight())
         tree:Refresh()
         refreshQuestions()
         if preview then
@@ -476,6 +599,8 @@ local function build(view)
             stats:SetText("")
         end
         if pending then message:SetText(T(optimizing and "EX_OPTIMIZING" or "EX_FITTING"))
+        elseif preview and preview.parts and preview.needed then
+            message:SetText(T(X.partsFrom()=="start" and "EX_PARTS_CUT_START" or "EX_PARTS_CUT",#preview.parts,preview.needed))
         elseif preview and preview.parts and #preview.parts>1 then message:SetText(T("EX_MULTIPART_READY",#preview.parts))
         elseif preview then message:SetText(T(optimized and "EX_OPTIMIZED" or "EX_FITS"))
         elseif issue=="too-large" and settings.multipart then message:SetText(T("EX_PART_TOO_LARGE"))
@@ -508,6 +633,7 @@ local function build(view)
                     optimized=true
                 end
                 pending,preview,issue=false,fit,why
+                if fit and fit.parts and not X.partCount() then autoParts=#fit.parts end
                 checkedKey=optimized and X.previewKey() or key
                 refresh(false)
             end,byteLimit,fitPeriod,X.settings().multipart==true)
@@ -521,7 +647,10 @@ local function build(view)
     end
     view.update=refresh
     -- for the tests and the tour: the controls of the page
-    view.profiles,view.choosePeriod,view.clearPeriod,view.allTopics,view.topics=profiles,choosePeriod,clearPeriod,allTopics,topicButtons
+    view.chooseSessions,view.openSessions=chooseSessions,openSessions
+    view.choosePeriod,view.clearPeriod,view.allTopics,view.topics=choosePeriod,clearPeriod,allTopics,topicButtons
+    view.light=light
+    view.partsLess,view.partsCount,view.partsMore,view.partsFrom=partsLess,partsCount,partsMore,partsFrom
     view.tree,view.sourceCount,view.resetSources,view.pseudo,view.multipart=tree,sourceCount,resetSources,pseudo,multipart
     view.period,view.stats,view.message,view.run,view.optimize,view.extended,view.help=period,stats,message,run,optimize,extended,help
 end

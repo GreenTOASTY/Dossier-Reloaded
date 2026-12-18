@@ -4,63 +4,54 @@ local _,ns=...
 -- steps across frames, so the game never stalls. Optional pseudonymization (off by default) replaces
 -- names of players and guilds and player GUIDs by stable labels; own free texts are left out then.
 -- Data that the Companion has archived is not in the game any more; the header says so.
-local X={FORMAT="OMNIVIEW-AI/1",VERSION=2,BATCH=250,FRAME_MS=6}
+local X={FORMAT="OMNIVIEW-AI/1",VERSION=4,BATCH=250,FRAME_MS=6,PART_MIN=2,PART_MAX=999}
 ns.AIBrief=X
 local K=ns.Catalog
 
 -- Settings ------------------------------------------------------------------------------------------
-X.PROFILES={"compact","detailed","complete"}
-X.TOPICS={"gold","loot","progress","combat","world","social","messages","addons","technical"}
--- Core sources answer the topic's main questions. Extras follow the selected detail level.
+X.TOPICS={"gold","loot","progress","combat","meter","world","social","messages","addons","technical"}
+-- R4-155 (owner 18.12.2026): "wieso zum teufel wird wenn man all topics ausgewählt hat nicht alles ausgewählt",
+-- "dem spieler muss einleuchten welches profil welche informationen hergibt". No hidden size rule any more:
+-- every source belongs to the topic of its category, some also to a neighbouring topic (links). The list is
+-- exactly the sources of the ticked topics plus the boxes changed by hand.
 local TOPICS={
-    gold={
-        core={"economy.baseline","economy.delta","economy.receipt","economy.auction","economy.invoice","economy.mail"},
-        extra={"economy.gap","economy.trade","economy.item","economy.stock","price.external","auction.seen"},
-    },
-    loot={
-        core={"item.lootsource","item.lootposition","item.batch","item.detail","combat.kill"},
-        extra={"item.variant","item.sample","item.lootkind","item.action","craft.seen","price.external","loot.message"},
-    },
-    progress={
-        core={"player.xp","quest.state","progress.change","achievement.earned"},
-        extra={"quest.objective","quest.removal","progress.list","achievement.summary","player.played","npc.gossip"},
-    },
-    combat={
-        core={"combat.kill","combat.state","player.life","encounter.state","pvp.match","player.cast"},
-        extra={"player.aura","cooldown.start","combat.killer","combat.meter","pvp.stats","pvp.queue","pvp.objective","item.ammo"},
-    },
-    world={
-        core={"world.zone","movement.edge"},
-        extra={"movement.block","world.explored","world.vignette","rare.seen","travel.taxinodes","world.poi"},
-    },
-    social={
-        core={"chat.message","group.member"},
-        extra={"combat.player","combat.presence","group.roster","guild.event","who.result","inspect.gear"},
-    },
-    messages={core={"game.notice"},extra={"loot.message"}},
-    addons={core={"addon.integration","integration.status"},extra={"price.external","combat.meter"},category="addons"},
-    technical={
-        core={"coverage.gap","journal.recording","session.started","session.ended"},
-        extra={},category="system",
-    },
+    gold={categories={"economy"},links={"price.external","auction.seen"}},
+    loot={categories={"items"},links={"combat.kill","craft.seen","price.external"}},
+    progress={categories={"character","quests"},links={}},
+    combat={categories={"combat"},links={"player.aura","player.cast","cooldown.start","player.life","item.ammo"}},
+    meter={categories={"meter"},links={}},
+    world={categories={"world"},links={}},
+    social={categories={"social"},links={"combat.player","combat.presence"}},
+    messages={categories={"notices"},links={"loot.message"}},
+    addons={categories={"addons"},links={"price.external","combat.meter"}},
+    technical={categories={"system"},links={}},
 }
 for _,topic in pairs(TOPICS) do
-    if topic.category then
-        for kind,entry in pairs(K.types) do
-            local category=entry.category
-            while category and category~=topic.category do category=K.categories[category].parent end
-            if category then topic.extra[#topic.extra+1]=kind end
+    topic.kinds={}
+    for _,kind in ipairs(topic.links) do if K.types[kind] then topic.kinds[kind]=true end end
+    for kind,entry in pairs(K.types) do
+        local category=entry.category
+        while category do
+            for _,wanted in ipairs(topic.categories) do if category==wanted then topic.kinds[kind]=true end end
+            category=K.categories[category] and K.categories[category].parent
         end
     end
 end
-local PROFILE={compact=true,detailed=true,complete=true}
+-- names as on the export page, for the table of contents in the export
+X.TOPIC_NAMES={gold={"Gold & Handel","Gold & trade"},loot={"Beute & Farmen","Loot & farming"},
+    progress={"Fortschritt","Progress"},combat={"Kampf & PvP","Combat & PvP"},meter={"Schadensmesser","Damage meter"},world={"Wege & Welt","Travel & world"},
+    social={"Chat & Mitspieler","Chat & players"},messages={"Spielmeldungen","Game messages"},
+    addons={"Andere Add-ons","Other add-ons"},technical={"Technik","Technical"}}
+function X.topicOf(kind)
+    for _,id in ipairs(X.TOPICS) do if TOPICS[id].kinds[kind] then return id end end
+end
+-- the starting choice: every topic but the technical raw data
+X.DEFAULT_TOPICS={gold=true,loot=true,progress=true,combat=true,world=true,social=true,messages=true,addons=true}
+-- Block 30: the game event sources that left Technik belong to their topic, but the preset leaves them out (each
+-- holds every value the game sent and is large, as Technik was); clicking the topic or the box takes them in.
+X.PRESET_OFF={["combat.auraevent"]=true,["combat.vitals"]=true,["combat.spellevent"]=true,["meter.event"]=true,
+    ["notice.chatevent"]=true}
 X.BYTE_LIMIT=20000
--- Stored bytes per hour are a proxy for the cost of the source in the text export.
--- The final period still uses the size of the encoded text.
-local RATE_LIMIT={compact=20000,detailed=150000,complete=math.huge}
-local CONTEXT={
-    ["session.started"]=true,["session.ended"]=true,["identity.actor"]=true,["journal.recording"]=true,
-}
 local selectionRevision=0
 local multipartSerial=0
 
@@ -76,90 +67,154 @@ function X.settings()
     OmniViewDB=OmniViewDB or {}
     local s=OmniViewDB.aiBrief
     if type(s)~="table" then
-        s={profile="compact",pseudonymize=false}
+        s={pseudonymize=false}
         OmniViewDB.aiBrief=s
     end
     if s.version~=X.VERSION then
         s.version=X.VERSION
         s.target,s.custom,s.range,s.from,s.to,s.fit,s.ratio,s.copyLimit=nil,nil,nil,nil,nil,nil,nil,nil
+        -- R4-154/R4-155: detail level and the size-based preset are gone; old choices must not stay hidden
+        s.profile,s.sources,s.topicSources,s.topics=nil,nil,nil,nil
     end
-    if not PROFILE[s.profile] then s.profile="compact" end
+    if type(s.sources)~="table" then s.sources=nil end
     return s
 end
 
-function X.selection(profile,now)
+-- Column units in @type lines; the format field "profile" stays for readers of older exports.
+function X.profile() return "detailed" end
+
+-- the ticked topics (nil in the settings = the starting choice)
+function X.topics()
+    local t=X.settings().topics
+    if type(t)=="table" then return t end
+    local copy={}
+    for id,on in pairs(X.DEFAULT_TOPICS) do copy[id]=on end
+    return copy
+end
+
+-- for the tooltips: the sources of a topic, sorted by their label
+function X.topicKinds(id)
+    local list={}
+    for kind in pairs(TOPICS[id] and TOPICS[id].kinds or {}) do list[#list+1]=kind end
+    table.sort(list)
+    return list
+end
+
+-- R4-154: own number of parts; nil = as many as needed
+function X.partCount()
+    local n=X.settings().parts
+    if type(n)=="number" and n>=X.PART_MIN and n<=X.PART_MAX then return math.floor(n) end
+end
+-- R4-156 (owner 18.12.2026): with fewer parts than needed the user picks what stays in:
+-- "end" keeps the newest data (default), "start" keeps the oldest of the chosen period.
+function X.partsFrom()
+    return X.settings().partsFrom=="start" and "start" or "end"
+end
+function X.setPartsFrom(side)
     local s=X.settings()
-    profile=profile or s.profile
-    local limit=RATE_LIMIT[profile]
-    local topics=type(s.topics)=="table" and s.topics or nil
-    local sourceOverrides=topics and s.topicSources or not topics and s.sources
-    local overrides=type(sourceOverrides)=="table" and sourceOverrides[profile]
-    if type(overrides)~="table" then overrides={} end
-    local stats=ns.JournalStats
-    local seconds,byKind=0
-    if limit<math.huge and stats and stats.ready then
-        now=now or time()
-        local from,to=stats.day(now-6*86400),stats.day(now)
-        seconds=stats.played(from,to)
-        if seconds>=1800 then byKind=stats.byKind(from,to) end
+    side=side=="start" and "start" or nil
+    if s.partsFrom~=side then
+        s.partsFrom=side
+        selectionRevision,X.lastFit=selectionRevision+1,nil
     end
-    local selected,core,extra={},{},{}
-    local allTopics=X.allTopicsSelected(topics)
-    if topics then
-        for id,topic in pairs(TOPICS) do
-            if topics[id]==true then
-                for _,kind in ipairs(topic.core) do core[kind]=true end
-                for _,kind in ipairs(topic.extra) do extra[kind]=true end
+end
+function X.setPartCount(n)
+    local s=X.settings()
+    if n~=nil then n=math.max(X.PART_MIN,math.min(X.PART_MAX,math.floor(tonumber(n) or X.PART_MIN))) end
+    if s.parts~=n then
+        s.parts=n
+        selectionRevision,X.lastFit=selectionRevision+1,nil
+    end
+end
+
+function X.selection()
+    local s=X.settings()
+    local selected={}
+    for id,on in pairs(X.topics()) do
+        if on==true and TOPICS[id] then
+            -- a topic of the preset (not clicked yet) leaves the large event sources out
+            local preset=s.topics==nil
+            for kind in pairs(TOPICS[id].kinds) do
+                if not (preset and X.PRESET_OFF[kind]) then selected[kind]=true end
             end
         end
     end
-    for kind,t in pairs(K.types) do
-        local observed=byKind and byKind[kind]
-        local rate=observed and observed[2]*3600/seconds or K.rate(kind)
-        if not rate then rate=t.volume and RATE_LIMIT.compact or 0 end
-        local enabled=overrides[kind]
-        local suggested
-        if topics then suggested=core[kind] or ((allTopics or extra[kind]) and rate<limit)
-        else suggested=CONTEXT[kind] or rate<limit end
-        if enabled==true or (enabled~=false and suggested) then selected[kind]=true end
+    for kind,on in pairs(s.sources or {}) do
+        if K.types[kind] then selected[kind]=on==true or nil end
     end
     return selected
 end
 
+-- single boxes in the list; they stay until their topic is clicked or the choice is reset
 function X.setSources(kinds,on)
     local s=X.settings()
-    local key=type(s.topics)=="table" and "topicSources" or "sources"
-    if type(s[key])~="table" then s[key]={} end
-    local overrides=s[key][s.profile]
-    if type(overrides)~="table" then overrides={}; s[key][s.profile]=overrides end
+    s.sources=s.sources or {}
     for _,kind in ipairs(kinds) do
-        if K.types[kind] then overrides[kind]=on==true end
+        if K.types[kind] then s.sources[kind]=on==true end
     end
+    s.parts=nil
     selectionRevision,X.lastFit=selectionRevision+1,nil
 end
 
 function X.customSources()
     local s=X.settings()
-    if type(s.topics)=="table" then return true end
-    local overrides=type(s.sources)=="table" and s.sources[s.profile]
-    return type(overrides)=="table" and next(overrides)~=nil
+    return s.topics~=nil or (s.sources~=nil and next(s.sources)~=nil)
 end
 
 function X.resetSources()
     local s=X.settings()
     if X.customSources() then
-        s.topics,s.topicSources=nil,nil
-        if type(s.sources)=="table" then s.sources[s.profile]=nil end
+        s.topics,s.sources=nil,nil
+        s.parts=nil
         selectionRevision,X.lastFit=selectionRevision+1,nil
     end
 end
 
+-- A topic switches exactly its own sources; sources another ticked topic also holds stay in.
 function X.setTopic(id,on)
     if not TOPICS[id] then return end
     local s=X.settings()
-    if type(s.topics)~="table" then s.topics={} end
-    s.topics[id]=on==true or nil
+    local topics=X.topics()
+    -- leaving the preset: the large event sources of the other topics stay out as single boxes
+    if s.topics==nil then
+        s.sources=s.sources or {}
+        for kind in pairs(X.PRESET_OFF) do
+            if s.sources[kind]==nil and K.types[kind] then s.sources[kind]=false end
+        end
+    end
+    topics[id]=on==true or nil
+    s.topics=topics
+    for kind in pairs(TOPICS[id].kinds) do
+        if s.sources then s.sources[kind]=nil end
+    end
+    s.parts=nil
     selectionRevision,X.lastFit=selectionRevision+1,nil
+end
+
+-- R4-156 (owner 18.12.2026, "dann schon eher option b für den leicht export", single lines stay): the
+-- sources of a story about the play time. Measured on real data: about 40 KB of text per hour of play,
+-- against about 7 MB for all sources. The choice is shown as plain ticks in the list.
+X.LIGHT={"session.started","session.ended","identity.actor","journal.recording","coverage.gap",
+    "quest.state","quest.objective","quest.removal","quest.text","npc.gossip",
+    "economy.baseline","economy.delta","economy.receipt","economy.invoice","economy.mail","economy.auction","economy.trade","economy.gap",
+    "world.zone","world.explored","world.loading","player.bind","travel.taxinodes",
+    "combat.target","combat.kill","combat.killer","combat.state","player.life","encounter.state","duel.state","pvp.match",
+    "player.cast","player.xp","progress.change","achievement.earned","player.played",
+    "item.lootsource","item.batch","item.detail","item.lootposition","item.lootkind"}
+function X.setLight()
+    local s=X.settings()
+    s.topics,s.sources={}, {}
+    for _,kind in ipairs(X.LIGHT) do if K.types[kind] then s.sources[kind]=true end end
+    s.parts=nil
+    selectionRevision,X.lastFit=selectionRevision+1,nil
+end
+function X.isLight()
+    local s=X.settings()
+    if type(s.topics)~="table" or next(s.topics)~=nil then return false end
+    local n=0
+    for kind,on in pairs(s.sources or {}) do if on~=true then return false end n=n+1 end
+    for _,kind in ipairs(X.LIGHT) do if K.types[kind] and not (s.sources or {})[kind] then return false end end
+    return n>0
 end
 
 function X.setAllTopics(on)
@@ -168,6 +223,8 @@ function X.setAllTopics(on)
     if on then
         for _,id in ipairs(X.TOPICS) do s.topics[id]=true end
     end
+    s.sources=nil
+    s.parts=nil
     selectionRevision,X.lastFit=selectionRevision+1,nil
 end
 
@@ -183,16 +240,69 @@ function X.setPeriod(from,to)
     if from~=nil and not (type(from)=="number" and type(to)=="number" and
         from>=0 and from<=to and to<4102444800) then return false end
     X.settings().period=from and {from=from,to=to} or nil
+    -- R4-156: a new period starts with as many parts as it needs
+    X.settings().parts=nil
     selectionRevision,X.lastFit=selectionRevision+1,nil
     return true
 end
 
-function X.setProfile(id)
-    local s=X.settings()
-    if PROFILE[id] and id~=s.profile then
-        s.profile=id
-        selectionRevision,X.lastFit=selectionRevision+1,nil
+-- R4-153 (owner 18.12.2026): "zwischen erkannten sitzungen wählen können ... an und abwählbar gemeinsam
+-- kombinierbar ... optimierbutton dann von diesen ausgewählten sitzungen des größtmöglichen zeitraum nehmen".
+-- A session is one login; the list comes from the statistics (first and last row per session and day).
+function X.sessionList(max)
+    local St=ns.JournalStats
+    local d=St and St.data and St.data()
+    local byId,list={},{}
+    for _,bucket in pairs(d and d.days or {}) do
+        for id,span in pairs(bucket.sessions or {}) do
+            local e=byId[id]
+            if not e then e={id=id,from=span[1],to=span[2]}; byId[id]=e; list[#list+1]=e
+            else e.from,e.to=math.min(e.from,span[1]),math.max(e.to,span[2]) end
+        end
     end
+    table.sort(list,function(a,b) return a.from>b.from end)
+    while max and #list>max do list[#list]=nil end
+    local J=ns.ReloadedJournal
+    local store=J and J.store
+    for _,e in ipairs(list) do
+        local ok,row=pcall(function() return store and store:Get(e.id) end)
+        if ok and row and row.type=="session.started@1" then
+            e.actor=row.actor
+            if row.observedAt and row.observedAt<e.from then e.from=row.observedAt end
+        end
+        local f=e.actor and J and J.alias and J.alias[e.actor]
+        e.name=f and f.name or nil
+    end
+    return list
+end
+
+function X.sessions()
+    local ids=X.settings().sessions
+    if type(ids)~="table" or #ids==0 then return nil end
+    local set={}
+    for _,id in ipairs(ids) do if type(id)=="number" then set[id]=true end end
+    return next(set) and set or nil
+end
+
+-- ids: chosen sessions (nil or empty = all). The period follows the chosen sessions.
+function X.setSessions(ids,spans)
+    local s=X.settings()
+    local list={}
+    for _,id in ipairs(ids or {}) do if type(id)=="number" then list[#list+1]=id end end
+    table.sort(list)
+    s.sessions=#list>0 and list or nil
+    s.parts=nil
+    if spans and #list>0 then
+        local lo,hi
+        for _,id in ipairs(list) do
+            local span=spans[id]
+            if span then lo,hi=math.min(lo or span.from,span.from),math.max(hi or span.to,span.to) end
+        end
+        if lo then X.setPeriod(lo,hi) end
+    elseif not s.sessions then
+        X.setPeriod()
+    end
+    selectionRevision,X.lastFit=selectionRevision+1,nil
 end
 
 function X.setPseudonymize(on)
@@ -216,6 +326,8 @@ function X.setMultipart(on)
     on=on==true
     if (s.multipart==true)~=on then
         s.multipart=on
+        -- R4-156: ticking the box shows the number of parts the whole choice needs
+        if on then s.parts=nil end
         selectionRevision,X.lastFit=selectionRevision+1,nil
     end
 end
@@ -227,14 +339,15 @@ X.NAME_FIELDS={["combat.player@1"]={"name"},["combat.killer@1"]={"name"},["group
     ["loot.message@1"]={"player"},["craft.seen@1"]={"player"},["who.result@1"]={"names"},
     ["inspect.gear@1"]={"name"},["ignore.list@1"]={"names"},["auction.seen@1"]={"sellers"},
     ["loot.rollresult@1"]={"winner","players"},["group.listing@1"]={"leaders"},
-    ["loot.rollresult@2"]={"winner","players"},["loot.message@2"]={"player"},["craft.seen@2"]={"player"},["craft.seen@3"]={"player"},
+    ["loot.rollresult@2"]={"winner","players"},["loot.message@2"]={"player"},["loot.message@3"]={"player"},["craft.seen@2"]={"player"},["craft.seen@3"]={"player"},
     ["group.readycheck@1"]={"name"},["duel.state@1"]={"opponent"},
     ["economy.mail@1"]={"sender","recipient"},["economy.trade@1"]={"partner"},
     ["identity.observed@1"]={"name"},["pvp.match@1"]={"names"},
     -- R4-49 (0.2.16)
     ["chat.message@1"]={"sender","target"},["social.request@1"]={"name"},["mail.pending@1"]={"senders"},
     ["guild.event@1"]={"player","target"},["hardcore.death@1"]={"name"}}
-X.DROP_FIELDS={["character.macros@1"]={bodies=true},["friend.member@1"]={note=true},["event.raw@1"]={args=true},["event.block@1"]={dict=true},["state.block@1"]={dict=true},["state.raw@1"]={values=true}}
+X.DROP_FIELDS={["character.macros@1"]={bodies=true},["friend.member@1"]={note=true},["event.raw@1"]={args=true},["event.block@1"]={dict=true},["state.block@1"]={dict=true},["state.raw@1"]={values=true},["combat.damagemeter@1"]={values=true}}
+for kind in pairs(ns.EventStream and ns.EventStream.FAMILY or {}) do X.DROP_FIELDS[kind]={args=true,dict=true} end
 X.NOTICE_NAMES={RANDOM_ROLL_RESULT={1},DUEL_WINNER={1,2},DUEL_WINNER_RETREAT={1,2},DUEL_WINNER_KNOCKOUT={1,2},
     ERR_JOINED_GROUP_S={1},ERR_LEFT_GROUP_S={1},ERR_ALREADY_IN_GROUP_S={1},ERR_INVITE_PLAYER_S={1},
     ERR_DECLINE_GROUP_S={1},ERR_NEW_LEADER_S={1},ERR_INVITED_TO_GROUP_SS={1,2},ERR_RAID_MEMBER_ADDED_S={1},
@@ -482,13 +595,14 @@ local function number(v)
     return s
 end
 
-local function newWriter()
+local function newWriter(plain)
     local w={parts={},bytes=0,dict={},dictCount=0,seen={}}
     function w.add(s) w.parts[#w.parts+1]=s; w.bytes=w.bytes+#s end
     -- Repeated longer strings are defined once ($n=text) and referenced afterwards ($n).
+    -- plain: no abbreviations, for records split over several parts
     function w.str(s,inList)
         s=markup(s)
-        if #s>=8 then
+        if #s>=8 and not plain then
             local id=w.dict[s]
             if id then return "$"..id end
             if w.seen[s] then
@@ -523,25 +637,34 @@ local HELP={
         "@type <Kürzel> <Typ> <Name> : <Feld>(<Einheit>) … beschreibt die Spalten eines Kürzels.",
         "Ereigniszeile: <Kürzel> TAB <+Sekunden seit dem vorigen Ereignis> TAB <Feld 1> TAB <Feld 2> …",
         "@time setzt die absolute Zeit, @session und @actor wechseln Sitzung und Charakter.",
+        "@actor im Kopf nennt die eigene, aufzeichnende Figur des Nutzers („ich“) mit Nummer, Name, Realm, Fraktion und Spieler-ID. Alle Zeilen nach „@actor <Nummer>“ stammen von dieser Figur.",
+        "@sessioninfo nennt jede Sitzung (ein Einloggen): Figur, Einloggzeit und erste und letzte exportierte Zeile. Zwischen zwei Sitzungen war der Nutzer ausgeloggt oder auf einer anderen Figur. Diese Zeit fehlt nicht, es gab nichts aufzuzeichnen. Werte nur die Zeit innerhalb der Sitzungen als Spielzeit.",
         "Werte: leer = nicht vorhanden, T/F = ja/nein, [a,b] = Liste, $n=Text definiert eine Abkürzung, $n verwendet sie, ¦ trennt Werte in Rohmeldungen.",
         "Kupferbeträge: 10000 Kupfer = 1 Gold. <item:123> = Item-ID, <spell:123> = Zauber-ID.",
         "@coverage nennt deaktivierte Datentypen oder Chatkanäle ab diesem Zeitpunkt. optional=off heißt, dass nur Pflichtdaten aufgezeichnet wurden. Ziehe aus fehlenden Ereignissen keine Schlüsse.",
         "Ordne Name und Volk nur über dieselbe Spieler-ID (guid) zu. Bei verschiedenen Volknamen zur selben ID nenne die Abweichung. Wenn kein Volk erfasst ist, sage „unbekannt“. Namen, Klasse, Ausrüstung und benachbarte Zeilen sind kein Nachweis für das Volk.",
         "Die letzte Zeile ist @end. Fehlt sie, wurde der Text beim Einfügen abgeschnitten: sag das dem Nutzer, bevor du auswertest.",
-        "Aussehen: inspect.look und group.look nennen Volk und Geschlecht je guid. combat.player kann das Volk ebenfalls enthalten. inspect.gear und chat.message verknüpfen die guid mit dem beobachteten Namen.",
+        "Aussehen: inspect.look und group.look nennen Volk und Geschlecht je guid. combat.player kann das Volk ebenfalls enthalten. inspect.gear und chat.message verknüpfen die guid mit dem beobachteten Namen. In chat.message ist sender der Verfasser, nicht die eigene Figur aus @actor.",
         "Ausrüstung: inspect.gear ordnet slots[i] den getragenen Itemlinks links[i] zu. In inspect.look stehen gegebenenfalls eigene Quellen-IDs für die Erscheinung. Behandle sie getrennt von den Item-IDs der Ausrüstung."},
     en={"OmniView export for AI analysis. Layout: header lines start with @, then one line per event.",
         "@type <alias> <type> <name> : <field>(<unit>) … describes the columns of an alias.",
         "Event line: <alias> TAB <+seconds since the previous event> TAB <field 1> TAB <field 2> …",
         "@time sets the absolute time, @session and @actor switch session and character.",
+        "@actor in the header names the user's own recording character (\"I\") with number, name, realm, faction and player GUID. All rows after \"@actor <number>\" were recorded by that character.",
+        "@sessioninfo lists each session (one login): character, login time, first and last exported row. Between two sessions the user was logged out or on another character. That time is not missing data, there was nothing to record. Count only time inside sessions as play time.",
         "Values: empty = not present, T/F = yes/no, [a,b] = list, $n=text defines an abbreviation, $n uses it, ¦ separates values in raw messages.",
         "Copper amounts: 10000 copper = 1 gold. <item:123> = item ID, <spell:123> = spell ID.",
         "@coverage lists disabled event types or chat channels from that time. optional=off means only essential events were recorded. Do not draw conclusions from missing events.",
         "Match names and races by the same player GUID. If race values disagree for that GUID, report the discrepancy. If no race was recorded, say unknown. Names, classes, gear and adjacent rows do not establish race.",
         "The last line is @end. If it is missing, the text was cut off when pasted: tell the user before you analyse.",
-        "Appearance: inspect.look and group.look give race and sex per GUID. combat.player can also report race. inspect.gear and chat.message link that GUID to an observed name.",
+        "Appearance: inspect.look and group.look give race and sex per GUID. combat.player can also report race. inspect.gear and chat.message link that GUID to an observed name. In chat.message, sender is the author, not the own character from @actor.",
         "Gear: inspect.gear pairs slots[i] with the worn item links in links[i]. inspect.look can record separate appearance source IDs. Keep them separate from worn item IDs."},
 }
+
+function X.shortenedLine(lang)
+    return "@shortened "..(lang=="de" and "Der Export wurde auf einen passenden Teil des gewählten Zeitraums begrenzt (siehe period)."
+        or "The export was fitted to part of the selected period (see period).")
+end
 
 function X.rawSize(v)
     if type(v)=="string" then return #v end
@@ -551,8 +674,12 @@ function X.rawSize(v)
     return n
 end
 
-local function lineLimit(profile,limit)
-    return math.floor(limit*(profile=="complete" and 0.5 or 0.1))
+-- R4-155 (owner 18.12.2026: "was für skipped alter, wo ist da wieder die vollständigkeit"): a record may fill
+-- a whole message except the room for the explanations. Larger records are split into pieces in the
+-- multipart export and only left out of a single message (the page then points to parts).
+X.HEAD_ROOM=4000
+local function lineLimit(_,limit)
+    return math.floor(math.max(limit*0.5,limit-X.HEAD_ROOM))
 end
 
 local function rowSize(store,row,pseudo)
@@ -605,6 +732,47 @@ local function noteIdentity(people,row)
     if field~="race" and (field=="sender" or not person.fromChat) then
         person.name,person.fromChat=value,field=="sender"
     end
+end
+
+-- R4-152: the export must say who "I" am and that time between logins is not missing data.
+local function actorLines(store,order,p,lang)
+    if #order==0 then return {} end
+    local J=ns.ReloadedJournal
+    local lines,seen={},{}
+    lines[1]=lang=="de" and "# @actor: Nummer, Name, Realm, Fraktion, Spieler-ID der eigenen Figur."
+        or "# @actor: number, name, realm, faction, player GUID of the own character."
+    for _,info in ipairs(order) do
+        local id=info.actor
+        if id~=nil and not seen[id] then
+            seen[id]=true
+            local f=J and J.alias and J.alias[id]
+            if not f and type(id)=="number" then
+                local row=store:Get(id)
+                f=row and row.type=="identity.actor@1" and row.fields
+            end
+            f=f or {}
+            local name,realm,guid=f.name,f.realm,f.guid
+            if p then
+                name=name and (p.names[name] or p.value("name",name)) or nil
+                realm=realm and p.realm(realm) or nil
+                guid=guid and p.value("guid",guid,"inspect.look@1") or nil
+            end
+            lines[#lines+1]=table.concat({"@actor",tostring(id),escape(markup(name or "?")),escape(markup(realm or "")),
+                escape(markup(f.faction or "")),escape(markup(guid or ""))},"\t")
+        end
+    end
+    lines[#lines+1]=lang=="de" and "# @sessioninfo: Sitzung, Figur, Einloggzeit, erste und letzte exportierte Zeile."
+        or "# @sessioninfo: session, character, login time, first and last exported row."
+    for _,info in ipairs(order) do
+        local login
+        if type(info.id)=="number" then
+            local row=store:Get(info.id)
+            login=row and row.type=="session.started@1" and row.observedAt
+        end
+        lines[#lines+1]=table.concat({"@sessioninfo",tostring(info.id),tostring(info.actor),
+            login and iso(login) or "?",iso(info.first),iso(info.last)},"\t")
+    end
+    return lines
 end
 
 local function playerLines(people,p)
@@ -686,9 +854,12 @@ function X.run(options)
     local lo,hi=fit and fit.lo or from,fit and fit.hi or math.min(to or now,now)
     local fromSeq,toSeq=fit and fit.fromSeq,fit and fit.toSeq
     local limit=options.limit or X.BYTE_LIMIT
-    local profile=s.profile
+    local profile=X.profile()
     local maxLine=options.maxLine or lineLimit(profile,limit)
-    local selected=options.selected or X.selection(profile,options.now)
+    -- R4-154: parts of one export share their column aliases; each alias is explained once, where it first appears
+    local shared=options.types
+    local used,usedOrder={},{}
+    local selected=options.selected or X.selection()
     local omitted,counts={},{}
     local pseudo=s.pseudonymize==true
     local p=options.names or (pseudo and newPseudonyms(lang) or nil)
@@ -701,6 +872,8 @@ function X.run(options)
     local aliases,aliasCount,typeLines={},0,{}
     local rows,lastAt,session,actor=0,nil,nil,nil
     local coverage,people={},{}
+    local sessions,sessionOrder={},{}
+    local only=options.sessions or X.sessions()
     local priorCoverage
     local first,last
     local candidates=options.candidates
@@ -714,12 +887,7 @@ function X.run(options)
         if not at or at>hi or (at==hi and toSeq and index>toSeq) then return false end
         return not lo or at>lo or (at==lo and (not fromSeq or index>=fromSeq))
     end
-    local function alias(key)
-        local a=aliases[key]
-        if a then return a end
-        aliasCount=aliasCount+1
-        a="t"..aliasCount
-        aliases[key]=a
+    local function typeLine(key,a)
         local entry=K.entry(key)
         local cols={}
         for _,f in ipairs(store.schemas[key].fields) do
@@ -728,33 +896,32 @@ function X.run(options)
                 cols[#cols+1]=f.name..(meta and "("..(lang=="de" and meta[1] or meta[2])..")" or "")
             end
         end
-        typeLines[#typeLines+1]="@type "..a.." "..key.." "..(entry and (lang=="de" and entry.de or entry.en) or key).." : "..table.concat(cols," ")
+        return "@type "..a.." "..key.." "..(entry and (lang=="de" and entry.de or entry.en) or key).." : "..table.concat(cols," ")
+    end
+    local function alias(key)
+        if shared then
+            local a=shared.map[key]
+            if not a then
+                shared.n=shared.n+1
+                a="t"..shared.n
+                shared.map[key]=a
+            end
+            if not used[key] then used[key]=true; usedOrder[#usedOrder+1]=key end
+            return a
+        end
+        local a=aliases[key]
+        if a then return a end
+        aliasCount=aliasCount+1
+        a="t"..aliasCount
+        aliases[key]=a
+        typeLines[#typeLines+1]=typeLine(key,a)
         return a
     end
     local lineBytes=0
     local function put(line) body[#body+1]=line; lineBytes=lineBytes+#line+1 end
-    local function emitRow(row)
+    local function lineOf(row,delta,writer)
         local key=row.type
-        local at=row.observedAt
-        if rowSize(store,row,pseudo)>maxLine then
-            local kind=K.kind(key)
-            omitted[kind]=(omitted[kind] or 0)+1
-            return
-        end
-        if row.session~=session then
-            session=row.session
-            put("@session "..tostring(session))
-        end
-        if row.actor~=actor then
-            actor=row.actor
-            put("@actor "..tostring(actor))
-        end
-        if not lastAt or at<lastAt or at-lastAt>3600 then
-            put("@time "..iso(at))
-            lastAt=at
-        end
-        local out={alias(key),"+"..number(at-lastAt)}
-        lastAt=at
+        local out={alias(key),delta}
         local drop=pseudo and X.DROP_FIELDS[key]
         for _,f in ipairs(store.schemas[key].fields) do
             if not (drop and drop[f.name]) then
@@ -771,11 +938,74 @@ function X.run(options)
                         end
                     end
                 end
-                out[#out+1]=w.value(v)
+                out[#out+1]=writer.value(v)
             end
         end
         while #out>2 and out[#out]=="" do out[#out]=nil end
-        local line=table.concat(out,"\t")
+        return table.concat(out,"\t")
+    end
+    -- R4-155: piece k of a record too large for one part. Every piece builds the same full line (no
+    -- abbreviations, +0 after its own @time) and cuts it at the same UTF-8 safe places.
+    local function pieceOf(row,c)
+        local line=lineOf(row,"+0",newWriter(true))
+        local from,to=1,0
+        for k=1,c.piece do
+            from=to+1
+            -- the last planned piece takes the rest, so an estimate that was too low loses nothing
+            to=(c.pieces and k==c.pieces) and #line or math.min(#line,to+c.chunk)
+            -- cut after a space or tab when one is near, so no word is split; else at a UTF-8 boundary
+            if to<#line then
+                local floor=to-math.floor(c.chunk/5)
+                local at=to
+                while at>floor and at>from and not line:sub(at,at):find("[ \t]") do at=at-1 end
+                if at>floor and at>from then to=at end
+            end
+            while to<#line and to>=from do
+                local b=line:byte(to+1)
+                if b<128 or b>=192 then break end
+                to=to-1
+            end
+        end
+        if from>#line then return nil end
+        return "@cont "..c.seq.." "..c.piece..(to>=#line and " end" or "").."\t"..line:sub(from,to)
+    end
+    local function emitRow(row,c)
+        local key=row.type
+        local at=row.observedAt
+        local piece=c and c.piece
+        if piece and piece>1 then
+            local text=pieceOf(row,c)
+            if text then put(text); bodyBytes=bodyBytes+#text+1 end
+            return
+        end
+        if not piece and rowSize(store,row,pseudo)>maxLine then
+            local kind=K.kind(key)
+            omitted[kind]=(omitted[kind] or 0)+1
+            return
+        end
+        local newSession=row.session~=session
+        if newSession then
+            session=row.session
+            put("@session "..tostring(session))
+        end
+        if row.actor~=actor then
+            actor=row.actor
+            put("@actor "..tostring(actor))
+        end
+        local info=sessions[session]
+        if not info then
+            info={id=session,actor=actor,first=at}
+            sessions[session]=info
+            sessionOrder[#sessionOrder+1]=info
+        end
+        info.last,info.actor=at,actor
+        -- a new login always restates the clock, so the gap before it reads as logged out
+        if piece or newSession or not lastAt or at<lastAt or at-lastAt>3600 then
+            put("@time "..iso(at))
+            lastAt=at
+        end
+        local line=piece and pieceOf(row,c) or lineOf(row,"+"..number(at-lastAt),w)
+        lastAt=at
         put(line)
         noteIdentity(people,row)
         bodyBytes=bodyBytes+#line+1
@@ -791,17 +1021,39 @@ function X.run(options)
         local head={X.FORMAT}
         -- the last two lines explain the look of group members and are only useful with such rows
         local help=HELP[lang] or HELP.en
+        if shared then
+            -- only types new in this part; earlier parts already defined the others
+            local keys={}
+            for _,key in ipairs(usedOrder) do if not shared.used[key] then keys[#keys+1]=key end end
+            table.sort(keys,function(a,b) return tonumber(shared.map[a]:sub(2))<tonumber(shared.map[b]:sub(2)) end)
+            typeLines,aliases,aliasCount={},{},#keys
+            for _,key in ipairs(keys) do
+                aliases[key]=shared.map[key]
+                typeLines[#typeLines+1]=typeLine(key,shared.map[key])
+            end
+            -- @meta counts the types this part uses, also those defined in earlier parts
+            aliasCount=#usedOrder
+        end
         local looks=false
         for key in pairs(aliases) do looks=looks or X.LOOK_TYPES[K.kind(key)]==true end
-        for i,line in ipairs(help) do if looks or i<=#help-2 then head[#head+1]="# "..line end end
+        if not options.brief then
+            for i,line in ipairs(help) do if looks or i<=#help-2 then head[#head+1]="# "..line end end
+            if shared then
+                head[#head+1]=lang=="de"
+                    and "# @cont <seq> <Nummer> [end] TAB <Text>: Stück eines Eintrags, der für einen Teil zu groß ist. Hänge die Texte gleicher <seq> in Nummernfolge lückenlos aneinander (auch über Teile hinweg); das Ergebnis ist eine normale Ereigniszeile und zählt als ein Ereignis. „end“ markiert das letzte Stück. Der Schnitt liegt an einem Leerzeichen und ist kein Datenverlust."
+                    or "# @cont <seq> <number> [end] TAB <text>: piece of a record too large for one part. Join the texts of the same <seq> in number order (also across parts); the result is one normal event line and counts as one event. \"end\" marks the last piece. The cut lies at a space and loses no data."
+            end
+        end
+        if aliases["state.raw@1"] and not options.brief then
+            head[#head+1]=lang=="de"
+                and "# state.raw mit reason „same:<Abfrage>@<seq>“ und leeren values: Die Antwort ist genau die letzte frühere Antwort der genannten Abfrage (state.raw mit diesem name); sie wurde nur einmal gespeichert. Die seq ist die interne Nummer dieses Eintrags."
+                or "# state.raw with reason \"same:<query>@<seq>\" and empty values: the answer is exactly the latest earlier answer of that query (state.raw with this name); it was stored once. The seq is that record's internal number."
+        end
         local version=ns.constants and ns.constants.VERSION or "?"
         head[#head+1]="@meta addon="..tostring(version).." created="..iso(options.now or time())
             .." profile="..profile.." period="..iso(lo or first or hi).."…"..iso(hi)
             .." rows="..rows.." types="..aliasCount.." pseudonymized="..(pseudo and "yes" or "no")
-        if fit and fit.cut then
-            head[#head+1]="@shortened "..(lang=="de" and "Der Export wurde auf einen passenden Teil des gewählten Zeitraums begrenzt (siehe period)."
-                or "The export was fitted to part of the selected period (see period).")
-        end
+        if fit and fit.cut then head[#head+1]=X.shortenedLine(lang) end
         if store.base>0 then
             head[#head+1]="@archived "..store.base.." "..(lang=="de"
                 and "ältere Ereignisse sind vom Companion archiviert und nur über dessen Export enthalten"
@@ -823,13 +1075,42 @@ function X.run(options)
         for _,c in ipairs(coverage) do
             if c.line~=said then head[#head+1]="@coverage "..iso(c.at)..c.line; said=c.line end
         end
+        for _,line in ipairs(actorLines(store,sessionOrder,p,lang)) do
+            if not (options.brief and line:sub(1,2)=="# ") then head[#head+1]=line end
+        end
+        -- R4-159 (owner 18.12.2026): "dann sagt die KI mir … was ich noch für topics in omniview einzeln
+        -- nachimportieren soll": what else holds data in this period, by topic, with count and size
+        if options.index and not options.brief then
+            local byTopic,order={},{}
+            for kind,e in pairs(options.index) do
+                local id=X.topicOf(kind) or "technical"
+                if not byTopic[id] then byTopic[id]={}; end
+                local entry=K.types[kind]
+                byTopic[id][#byTopic[id]+1]={name=entry and (lang=="de" and entry.de or entry.en) or kind,n=e.n,kb=math.max(1,math.floor(e.b/1000+0.5))}
+            end
+            for _,id in ipairs(X.TOPICS) do if byTopic[id] then order[#order+1]=id end end
+            if #order>0 then
+                head[#head+1]=lang=="de"
+                    and "# @index <Thema> TAB <Quelle (Einträge, Größe)>, …: Daten im gewählten Zeitraum (dem ganzen, auch wenn dieser Export gekürzt ist), die NICHT in diesem Export stehen, geordnet nach den Themen in OmniView. Erfinde keine Inhalte daraus. Braucht eine Frage diese Daten, sag dem Nutzer genau: In OmniView links „KI-Export“ öffnen, das Thema anhaken oder die Quelle über „Quellen suchen“ einzeln anhaken, denselben Zeitraum wählen, bei Bedarf „In mehrere Teile aufteilen“, exportieren und hier einfügen. Schätze aus der Größe, wie viele Nachrichten das werden (etwa 20–35 KB je Nachricht im Gastchat)."
+                    or "# @index <topic> TAB <source (entries, size)>, …: data of the chosen period (all of it, even if this export is shortened) that is NOT in this export, sorted by the topics in OmniView. Do not invent its content. If a question needs it, tell the user exactly: in OmniView open \"AI export\" on the left, tick the topic or tick the source alone via \"Search sources\", choose the same period, use \"Split into multiple parts\" if needed, export and paste it here. Estimate the number of messages from the size (about 20–35 KB per message in a guest chat)."
+                for _,id in ipairs(order) do
+                    local list=byTopic[id]
+                    table.sort(list,function(a,b) if a.kb~=b.kb then return a.kb>b.kb end return a.name<b.name end)
+                    local cells={}
+                    for i,e in ipairs(list) do cells[i]=e.name.." ("..e.n..", "..e.kb.." KB)" end
+                    local names=X.TOPIC_NAMES[id]
+                    head[#head+1]="@index\t"..(lang=="de" and names[1] or names[2]).."\t"..table.concat(cells,", ")
+                end
+            end
+        end
         local players=playerLines(people,p)
-        if #players>0 then
+        -- the player list is data of this part; only its explanation stays in part 1
+        if #players>0 and not options.brief then
             head[#head+1]=lang=="de" and "# @player: Spieler-ID, beobachteter Name, beobachtetes Volk (bei mehreren Werten mit /)."
                 or "# @player: player GUID, observed name, observed race (multiple observations separated by /)."
-            for _,line in ipairs(players) do head[#head+1]=line end
         end
-        local top=table.concat(head,"\n").."\n"..table.concat(typeLines,"\n").."\n@data\n"
+        for _,line in ipairs(players) do head[#head+1]=line end
+        local top=table.concat(head,"\n").."\n"..(#typeLines>0 and table.concat(typeLines,"\n").."\n" or "").."@data\n"
         if options.measureOnly then
             -- only the size counts here; joining up to 4 MB for every try cost a 45 ms frame
             local size=#top+math.max(0,lineBytes-1)+6
@@ -840,7 +1121,7 @@ function X.run(options)
         local text=top..table.concat(body,"\n").."\n@end\n"
         if #text>limit then return nil,"too-large",#text end
         local info={rows=rows,bytes=#text,types=aliasCount,from=first,to=last,pseudonymized=pseudo,
-            dictionary=w.dictCount,skipped=skipped,omitted=omitted,counts=counts}
+            dictionary=w.dictCount,skipped=skipped,omitted=omitted,counts=counts,used=used}
         if ns.Diag and not options.quiet then
             ns.Diag.info("export","AI export rows=%d bytes=%d profile=%s pseudonymized=%s",rows,#text,profile,tostring(pseudo))
         end
@@ -892,8 +1173,8 @@ function X.run(options)
                             end
                         end
                         local kind=K.kind(row.type)
-                        if inside and selected[kind] then
-                            emitRow(row)
+                        if inside and selected[kind] and (not only or only[row.session]) then
+                            emitRow(row,c)
                             if bodyBytes>limit+(options.slack or 0) then return true end
                         end
                     end
@@ -931,11 +1212,13 @@ function X.prepare(now,onDone,limit,optimize,multipart)
     now=now or time()
     local s=X.settings()
     X.lastFit=nil
-    local profile,pseudo=s.profile,s.pseudonymize
-    local selected=X.selection(profile,now)
+    local profile,pseudo=X.profile(),s.pseudonymize
+    local wanted=multipart and X.partCount() or nil
+    local selected=X.selection()
     local statsReady=ns.JournalStats and ns.JournalStats.ready
     local revision=selectionRevision
     local from,to=X.period()
+    local only=X.sessions()
     local explicit=to~=nil
     to=math.min(to or now,now)
     local lang=ns.Locale and ns.Locale.lang() or "de"
@@ -944,10 +1227,15 @@ function X.prepare(now,onDone,limit,optimize,multipart)
     local partNote=lang=="de"
         and "# Mehrteiliger Export. Zähle jeden Teil nur einmal. Nutze pro Teil dieselbe Auswertung und führe die Zwischenergebnisse nach dem letzten Teil zusammen. Fehlt @end, bitte um erneutes Einfügen."
         or "# Multipart export. Count each part once. Use the same analysis for each part and combine the intermediate results after the last part. If @end is missing, ask for that part again."
+    local laterNote=lang=="de"
+        and "# Teil %d von %d, nur Daten. Die Erklärungen stehen in Teil 1; Kürzel (@type) aus früheren Teilen gelten weiter."
+        or "# Part %d of %d, data only. The explanations are in part 1; aliases (@type) from earlier parts still apply."
     local partLimit=limit-#partNote-100
     local names=pseudo and newPseudonyms(lang) or nil
     local estimate=newWriter()
     local timeline,settings={},{}
+    -- R4-159: sources with data in the period that are not chosen, for the table of contents
+    local inventory={}
     local seq,stop,base=0,store.size,store.base
     local async=onDone and C_Timer and C_Timer.After
     local ready=segmentGate(store,async)
@@ -963,10 +1251,10 @@ function X.prepare(now,onDone,limit,optimize,multipart)
     local function changed()
         return not ns.ReloadedJournal or ns.ReloadedJournal.store~=store or store.base~=base or store.size<stop
             or (ns.JournalStats and ns.JournalStats.ready)~=statsReady
-            or selectionRevision~=revision or s.profile~=profile or s.pseudonymize~=pseudo or (ns.Locale and ns.Locale.lang()~=lang)
+            or selectionRevision~=revision or X.profile()~=profile or s.pseudonymize~=pseudo or (ns.Locale and ns.Locale.lang()~=lang)
     end
     local function weight(row)
-        if rowSize(store,row,pseudo)>maxLine then return 0 end
+        if not multipart and rowSize(store,row,pseudo)>maxLine then return 0 end
         local drop=pseudo and X.DROP_FIELDS[row.type]
         local bytes,tail=8,0
         for _,field in ipairs(store.schemas[row.type].fields) do
@@ -989,13 +1277,17 @@ function X.prepare(now,onDone,limit,optimize,multipart)
         end
         return a
     end
-    local function encode(window,callback)
+    local function encode(window,callback,extra)
         if changed() then done(nil,"changed"); return end
         local candidates={}
-        local first=firstAtOrAfter(timeline,window.lo,window.fromSeq)
-        local after=window.toSeq and firstAtOrAfter(timeline,window.hi,window.toSeq+1) or firstAtOrAfter(timeline,window.hi+1)
-        for i=first,after-1 do
-            candidates[#candidates+1]=timeline[i]
+        if window.units then
+            for _,unit in ipairs(window.units) do candidates[#candidates+1]=unit end
+        else
+            local first=firstAtOrAfter(timeline,window.lo,window.fromSeq)
+            local after=window.toSeq and firstAtOrAfter(timeline,window.hi,window.toSeq+1) or firstAtOrAfter(timeline,window.hi+1)
+            for i=first,after-1 do
+                candidates[#candidates+1]=timeline[i]
+            end
         end
         local start=firstAtOrAfter(settings,window.lo,window.fromSeq)
         local stop=window.toSeq and firstAtOrAfter(settings,window.hi,window.toSeq+1) or firstAtOrAfter(settings,window.hi+1)
@@ -1006,81 +1298,183 @@ function X.prepare(now,onDone,limit,optimize,multipart)
                 candidates[#candidates+1]=item
             end
         end
-        table.sort(candidates,function(a,b) return a.seq<b.seq end)
-        X.run({now=now,lang=lang,sync=not async,window=window,limit=multipart and partLimit or limit,
+        table.sort(candidates,function(a,b) return a.seq<b.seq or (a.seq==b.seq and (a.piece or 0)<(b.piece or 0)) end)
+        X.run({now=now,lang=lang,sync=not async,window=window,sessions=only,limit=multipart and partLimit or limit,index=inventory,
             maxLine=maxLine,names=names,keepAliases=multipart,quiet=multipart,candidates=candidates,selected=selected,cancelled=changed,
+            types=extra and extra.types,brief=extra and extra.brief,
             onDone=function(output,info)
                 if changed() then done(nil,"changed"); return end
                 if info.rows==0 and not multipart then callback(nil,info.skipped>0 and "too-large" or "empty"); return end
                 window.rows,window.bytes,window.skipped,window.counts=info.rows,info.bytes,info.skipped,info.counts
-                window.omitted=info.omitted
+                window.omitted,window.used=info.omitted,info.used
                 window.output=output
                 callback(window)
             end,
             onError=function(err) if changed() then done(nil,"changed") else callback(nil,err) end end})
     end
+    -- R4-154 (owner 18.12.2026): explanations once, the other parts only data; the number of parts may be chosen.
+    -- Part 1 carries the explanations, later parts only the column types that are new in them. With a chosen
+    -- number the rows are spread evenly; when the parts cannot hold all, the oldest rows stay out (the newest
+    -- matter most, part 1 says @shortened) and the split starts again further on.
     local function split(whole)
-        local parts,counts,omitted={},{},{}
-        local left,rows,skipped,bytes=1,0,0,0
-        local budget=math.max(1,partLimit-1600)
+        -- R4-155: records larger than a piece become several units with the same row; nothing is left out
+        local chunk=math.max(800,math.floor((partLimit-X.HEAD_ROOM)*0.9))
+        local units={}
+        for _,event in ipairs(timeline) do
+            if event.bytes>chunk then
+                local n=math.ceil(event.bytes*1.3/chunk)+1
+                for k=1,n do
+                    units[#units+1]={at=event.at,seq=event.seq,session=event.session,bytes=chunk,piece=k,pieces=n,chunk=chunk}
+                end
+            else
+                units[#units+1]=event
+            end
+        end
+        local timeline=units
+        local total=#timeline
+        local cap=math.max(1,partLimit-1600)
         local weights={[0]=0}
         for i,event in ipairs(timeline) do weights[i]=weights[i-1]+event.bytes end
+        local start,attempt=1,0
+        local keepStart=X.partsFrom()=="start"
+        if wanted and not keepStart and weights[total]>wanted*cap*0.95 then
+            local keep=wanted*cap*0.9
+            start=total
+            while start>1 and weights[total]-weights[start-2]<=keep do start=start-1 end
+        end
+        local parts,counts,omitted,types,left,rows,skipped,bytes
+        local function reset()
+            parts,counts,omitted={},{},{}
+            types={map={},n=0,used={}}
+            left,rows,skipped,bytes=start,0,0,0
+        end
+        reset()
         local function finishParts()
             if rows==0 then done(nil,skipped>0 and "too-large" or "empty"); return end
             multipartSerial=multipartSerial+1
             for i,part in ipairs(parts) do
                 if #parts>1 then
-                    local insert=string.format("@part %d/%d batch=%d-%d\n",i,#parts,now,multipartSerial)..partNote.."\n"
-                    local start=assert(part.output:find("\n",1,true))
-                    part.output=part.output:sub(1,start)..insert..part.output:sub(start+1)
+                    local note=i==1 and partNote or laterNote:format(i,#parts)
+                    local insert=string.format("@part %d/%d batch=%d-%d\n",i,#parts,now,multipartSerial)..note.."\n"
+                    local first=assert(part.output:find("\n",1,true))
+                    part.output=part.output:sub(1,first)..insert..part.output:sub(first+1)
                 end
                 part.bytes=#part.output
                 bytes=bytes+part.bytes
             end
             whole.parts,whole.rows,whole.skipped,whole.bytes,whole.counts=parts,rows,skipped,bytes,counts
             whole.omitted=omitted
+            if start>1 then
+                -- the chosen number was too small: about this many parts would hold the whole period
+                local held=weights[total]-weights[start-1]
+                whole.cut,whole.lo=true,parts[1].lo
+                whole.needed=#parts+math.ceil(weights[start-1]/math.max(1,held/#parts))
+            elseif left<=total then
+                -- keep the start: the newest rows stay out, part 1 says so afterwards
+                local held=weights[left-1]
+                whole.cut,whole.hi=true,parts[#parts].hi
+                whole.needed=#parts+math.ceil((weights[total]-weights[left-1])/math.max(1,held/#parts))
+                local first=parts[1]
+                local meta=first.output:find("\n@meta [^\n]*\n")
+                if meta then
+                    local stop=first.output:find("\n",meta+1,true)
+                    first.output=first.output:sub(1,stop)..X.shortenedLine(lang).."\n"..first.output:sub(stop+1)
+                    bytes=bytes-first.bytes+#first.output
+                    first.bytes=#first.output
+                    whole.bytes=bytes
+                end
+            end
             if ns.Diag then ns.Diag.info("export","AI export parts=%d rows=%d bytes=%d profile=%s",#parts,rows,bytes,profile) end
             done(whole)
         end
         local nextPart
-        local function try(last)
-            local first,tail=timeline[left],timeline[last]
-            local window={lo=first.at,hi=tail.at,fromSeq=first.seq,toSeq=tail.seq}
+        local function evenBudget()
+            local leftParts=wanted and wanted-#parts
+            local budget=cap
+            if leftParts then budget=math.min(cap,math.ceil((weights[total]-weights[left-1])/leftParts)) end
+            return budget
+        end
+        local function reach(budget)
+            local right=left
+            while right<total and weights[right+1]-weights[left-1]<=budget do right=right+1 end
+            return right
+        end
+        -- bytes of data per estimated weight, and the room a part has for data
+        local function rate(part,right)
+            local measured=weights[right]-weights[left-1]
+            local body=part.output:find("\n@data\n",1,true)
+            local data=body and #part.output-body-6 or part.bytes
+            return measured,data,body
+        end
+        local try
+        local function accept(part,right,opening)
+            parts[#parts+1]=part
+            rows,skipped=rows+part.rows,skipped+part.skipped
+            for kind,n in pairs(part.counts) do counts[kind]=(counts[kind] or 0)+n end
+            for kind,n in pairs(part.omitted) do omitted[kind]=(omitted[kind] or 0)+n end
+            for key in pairs(part.used or {}) do types.used[key]=true end
+            -- Calibrate the next guess from the bytes that actually reached the encoder.
+            -- Only the data lines count: part 1 also holds the explanations, later parts a short head.
+            local measured,data,body=rate(part,right)
+            local head=(not opening and body) and body+150 or 700
+            if measured>0 and data>0 and right<total then
+                local target=measured*(partLimit*0.97-head)/data
+                cap=math.floor(math.max(cap*0.6,math.min(cap*2,target)))
+            end
+            left=right+1
+            if async then async(0,nextPart) end
+        end
+        -- fallback: a smaller part 1 that already fits, kept if the measured larger one does not
+        try=function(right,fallback)
+            local first,tail=timeline[left],timeline[right]
+            local opening=#parts==0
+            local list={}
+            for i=left,right do list[#list+1]=timeline[i] end
+            local window={lo=first.at,hi=tail.at,fromSeq=first.seq,toSeq=tail.seq,cut=(opening and start>1) or nil,units=list}
             encode(window,function(part,err)
                 if not part then
-                    if err=="too-large" and last>left then
-                        budget=math.max(1,math.min(budget,(weights[last]-weights[left-1])*0.8))
-                        try(math.floor((left+last)/2))
+                    if fallback and err=="too-large" then accept(fallback.part,fallback.right,opening); return end
+                    if err=="too-large" and right>left then
+                        cap=math.max(1,math.min(cap,(weights[right]-weights[left-1])*0.8))
+                        try(math.floor((left+right)/2))
                         return
                     end
                     done(nil,err)
                     return
                 end
-                parts[#parts+1]=part
-                rows,skipped=rows+part.rows,skipped+part.skipped
-                for kind,n in pairs(part.counts) do counts[kind]=(counts[kind] or 0)+n end
-                for kind,n in pairs(part.omitted) do omitted[kind]=(omitted[kind] or 0)+n end
-                -- Calibrate the next guess from the bytes that actually reached the encoder.
-                local measured=weights[last]-weights[left-1]
-                if measured>0 and last<#timeline then
-                    local target=measured*(partLimit*0.94)/part.bytes
-                    budget=math.floor((budget+math.max(budget*0.6,math.min(budget*2,target)))/2)
+                -- part 1 comes from a first guess; with much room left it is measured once and filled up
+                if opening and not fallback and right<total and part.bytes<partLimit*0.85 then
+                    local measured,data,body=rate(part,right)
+                    if measured>0 and data>0 and body then
+                        local grown=math.floor(math.min(measured*(partLimit*0.97-body-6)/data,cap*3))
+                        local leftParts=wanted and wanted-#parts
+                        if leftParts then grown=math.min(grown,math.ceil((weights[total]-weights[left-1])/leftParts)) end
+                        local further=reach(grown)
+                        if further>right then try(further,{part=part,right=right}); return end
+                    end
                 end
-                left=last+1
-                if async then async(0,nextPart) end
-            end)
+                accept(part,right,opening)
+            end,{types=types,brief=not opening})
         end
         nextPart=function()
-            if left>#timeline then finishParts(); return end
-            local right=left
-            while right<#timeline and weights[right+1]-weights[left-1]<=budget do right=right+1 end
-            try(right)
+            if left>total then finishParts(); return end
+            local leftParts=wanted and wanted-#parts
+            if leftParts==0 and keepStart then finishParts(); return end
+            if leftParts==0 then
+                -- rows are left over: begin later by about that much, the newest rows must be in
+                attempt=attempt+1
+                local over=(weights[total]-weights[left-1])*(attempt>=3 and 1.5 or 1)
+                local old=start
+                start=start+1
+                while start<total and weights[start-1]-weights[old-1]<over do start=start+1 end
+                reset()
+                if async then async(0,nextPart) end
+                return
+            end
+            try(reach(evenBudget()))
         end
         if async then nextPart()
         else while X.fitting do nextPart() end end
-    end
-    local function better(a,b)
-        return not b or a.hi-a.lo>b.hi-b.lo or (a.hi-a.lo==b.hi-b.lo and a.hi>b.hi)
     end
     local function search()
         local buckets={}
@@ -1089,7 +1483,7 @@ function X.prepare(now,onDone,limit,optimize,multipart)
             if event.bytes>0 then
                 local last=buckets[#buckets]
                 if not last or last.at~=event.at then
-                    last={at=event.at,bytes=0}
+                    last={at=event.at,bytes=0,session=event.session}
                     buckets[#buckets+1]=last
                 end
                 last.bytes=last.bytes+event.bytes
@@ -1097,6 +1491,33 @@ function X.prepare(now,onDone,limit,optimize,multipart)
         end
         local n=#buckets
         if n==0 then done(nil,"too-large"); return end
+        -- R4-152: the measure is play time, not clock time. A window across a logout once won with half a
+        -- minute before it and one second after it, because the ten offline hours counted as "longest".
+        -- Pauses inside a session count up to five minutes, time between sessions not at all.
+        local played,first,last={[1]=0},{},{}
+        for k=2,n do
+            local a,b=buckets[k-1],buckets[k]
+            played[k]=played[k-1]+((a.session==b.session) and math.min(b.at-a.at,300) or 0)
+        end
+        for k=1,n do
+            local s=buckets[k].session
+            first[s]=first[s] or k
+            last[s]=k
+        end
+        local logins={[1]=1}
+        for k=2,n do logins[k]=logins[k-1]+((buckets[k].session==buckets[k-1].session) and 0 or 1) end
+        -- play time in steps of about ten percent: nearly equal windows count as equal, then the one with fewer
+        -- logins wins (no half minute on the other side of a logout), then the latest
+        local function span(w) return math.floor(math.log(played[w.j]-played[w.i]+1)/math.log(1.1)) end
+        local function better(a,b)
+            if not b then return true end
+            local x,y=span(a),span(b)
+            if x~=y then return x>y end
+            local u,v=logins[a.j]-logins[a.i],logins[b.j]-logins[b.i]
+            if u~=v then return u<v end
+            if a.hi~=b.hi then return a.hi>b.hi end
+            return a.lo<b.lo
+        end
         local exhaustive=n<=24
         local choices,seen={},{}
         local function add(i,j)
@@ -1119,7 +1540,7 @@ function X.prepare(now,onDone,limit,optimize,multipart)
                     while left<right and bytes>budget do bytes=bytes-buckets[left].bytes; left=left+1 end
                     local part=math.min(8,math.floor((right-1)*8/n)+1)
                     local prior=best[part]
-                    if not prior or bucket.at-buckets[left].at>=buckets[prior[2]].at-buckets[prior[1]].at then
+                    if not prior or played[right]-played[left]>=played[prior[2]]-played[prior[1]] then
                         best[part]={left,right}
                     end
                 end
@@ -1131,7 +1552,7 @@ function X.prepare(now,onDone,limit,optimize,multipart)
         local best,index=nil,0
         local function refine(side,low,high)
             if low>high then
-                if side=="left" then refine("right",best.j+1,n) else done(best) end
+                if side=="left" then refine("right",best.j+1,only and n or last[buckets[best.j].session] or n) else done(best) end
                 return
             end
             local index=math.floor((low+high)/2)
@@ -1148,7 +1569,8 @@ function X.prepare(now,onDone,limit,optimize,multipart)
             index=index+1
             local candidate=choices[index]
             if not candidate then
-                if best then refine("left",1,best.i-1) else done(nil,"too-large") end
+                -- chosen sessions may be combined; without a choice the window stays in the sessions it touches
+                if best then refine("left",only and 1 or first[buckets[best.i].session] or 1,best.i-1) else done(nil,"too-large") end
                 return
             end
             encode(candidate,function(fit,err)
@@ -1184,9 +1606,16 @@ function X.prepare(now,onDone,limit,optimize,multipart)
                     local at=row.observedAt
                     if at and at<=to then
                         local isSetting=row.type=="journal.recording@1"
-                        local event={at=at,seq=i,coverage=isSetting}
+                        local event={at=at,seq=i,coverage=isSetting,session=row.session}
                         if isSetting then settings[#settings+1]=event end
-                        if (not from or at>=from) and selected[K.kind(row.type)] then
+                        local kind=K.kind(row.type)
+                        if (not from or at>=from) and not selected[kind] and (not only or only[row.session]) and not isSetting then
+                            local e=inventory[kind]
+                            if not e then e={n=0,b=0}; inventory[kind]=e end
+                            e.n=e.n+1
+                            e.b=e.b+rowSize(store,row,pseudo)
+                        end
+                        if (not from or at>=from) and selected[kind] and (not only or only[row.session]) then
                             if optimize or multipart then event.bytes=weight(row) end
                             timeline[#timeline+1]=event
                         end
@@ -1222,11 +1651,16 @@ function X.queueJob(now)
     local s=X.settings()
     OmniViewDB.exportJobs=type(OmniViewDB.exportJobs)=="table" and OmniViewDB.exportJobs or {}
     local include={}
-    for kind in pairs(X.selection(s.profile,now)) do include[#include+1]=kind end
+    for kind in pairs(X.selection()) do include[#include+1]=kind end
     table.sort(include)
     local from,to=X.period()
-    local job={id=tostring(now),created=now,format=X.FORMAT,profile=s.profile,
-        types=include,fromAt=from,toAt=to or now,pseudonymize=s.pseudonymize==true,state="open"}
+    local job={id=tostring(now),created=now,format=X.FORMAT,profile=X.profile(),
+        types=include,fromAt=from,toAt=to or now,pseudonymize=s.pseudonymize==true,state="open",
+        sessions=nil}
+    if type(s.sessions)=="table" then
+        job.sessions={}
+        for i,id in ipairs(s.sessions) do job.sessions[i]=id end
+    end
     local jobs=OmniViewDB.exportJobs
     local ids={}
     for _,old in ipairs(jobs) do ids[old.id]=true end

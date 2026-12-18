@@ -1,5 +1,5 @@
 # OmniView Component Specification
-Local addon: 0.2.65. Online reference: https://github.com/GreenTOASTY/OmniView/blob/main/AI_SPEC.md
+Local addon: 0.2.66. Online reference: https://github.com/GreenTOASTY/OmniView/blob/main/AI_SPEC.md
 If you can browse, use the reference for details. If it describes another version, use this prompt and schemas confirmed in the player's in-game library. An inaccessible link or missing recorded data is not evidence that a feature is unsupported.
 I play World of Warcraft and use the add-on OmniView, which displays my game data. Build me a display element for it as JSON. The format is below, my wish at the very end.
 ## Output and validation
@@ -153,7 +153,7 @@ Canvas: time series above, categories in a table below, and a scalar formula wit
 {"omniview":"component/2","id":"gold-canvas","title":"Gold","view":"canvas","canvas":{"items":[{"type":"chart","x":0,"y":0,"w":1000,"h":400,"query":{"source":"money","group":"day","measure":{"agg":"sum","field":"income"}}},{"type":"table","x":0,"y":420,"w":1000,"h":380,"query":{"source":"money","group":"cause","measure":{"agg":"sum","field":"income"}},"columns":[{"show":"key"},{"show":"value"}]},{"type":"value","x":0,"y":820,"w":1000,"h":180,"unit":"copper","formula":{"query":{"source":"money","joins":[{"source":"kills","left":"killSeq","right":"seq"}],"measure":{"agg":"sum","field":"income"}}}}]}}
 ## Registered raw schemas
 raw:combat.presence*: int map sighting; number x y; text guid stage
-raw:player.cast*: int anchor ms spell; text cast state
+raw:player.cast*: int anchor ms spell; text bar by cast state
 raw:st.GetMoney*: int index; number result; text reason unit
 raw:achievement.criteria*: int achievement
 raw:achievement.earned*: int id points; text name; bool again
@@ -178,6 +178,8 @@ raw:client.moment*: int id; text kind
 raw:client.setting*: text name value
 raw:client.settings*: int part parts
 raw:collection.unlock*: int appearance category id item; text guid kind name; bool removed
+raw:combat.auraevent*: int anchor count epoch n skipped start; text data event reason
+raw:combat.damagemeter*: int n; text name reason
 raw:combat.feedback*: int school; int(copper) amount; text action flag unit
 raw:combat.kill*: int map npc unit; number x y; text guid killer name signal; bool tapDenied
 raw:combat.killer*: int kill; text guid name realm
@@ -185,10 +187,12 @@ raw:combat.message*: int(copper) amount; text kind message name
 raw:combat.meter*: int(seconds) seconds; text source
 raw:combat.model*: int model npc; text guid token
 raw:combat.player*: int class level map reaction; number x y; text faction guid guild name race realm token
+raw:combat.spellevent*: int anchor count epoch n skipped start; text data event reason
 raw:combat.state*: int map; text state
 raw:combat.target*: int npc unit; text guid kind
 raw:combat.threat*: int raw scaled status value; text mob unit; bool tanking
 raw:combat.unit*: int level map maxHealth npc reaction; number x y; text classification creatureType family guid name token; bool dead tapDenied
+raw:combat.vitals*: int anchor count epoch n skipped start; text data event reason
 raw:combatlog.state*: int anchor epoch ms; text action detail mode; bool active remember
 raw:cooldown.start*: int duration id remaining slot; text kind
 raw:coverage.gap*: int lastSeen previous; text reason
@@ -259,15 +263,17 @@ raw:item.weaponenchant*: int mainCharges mainId mainMs offCharges offId offMs; b
 raw:journal.offload*: int pinned removed segment through; text archive reason state
 raw:journal.recording*: text reason; bool all
 raw:journal.removed*: int hours pinned removed through; text reason
-raw:loot.message*: int count itemID roll rollID; text item kind player
+raw:loot.message*: int count itemID line roll rollID; text guid item kind player rest text; bool itemFirst
 raw:loot.roll*: int count itemID quality roll; int(seconds) seconds; text item; bool bop greed need
 raw:loot.rollresult*: int itemID; text item key source winner; bool done
 raw:mail.pending*: bool new
 raw:merchant.offer*: int npc; text merchant
+raw:meter.event*: int anchor count epoch n skipped start; text data event reason
 raw:minimap.tracking*: 
 raw:movement.block*: int anchor instance map samples start; text data reason
 raw:movement.edge*: int anchor facing flags instance map ms mx my wx wy z; text state
 raw:movement.flutter*: int anchor count from to
+raw:notice.chatevent*: int anchor count epoch n skipped start; text data event reason
 raw:npc.gossip*: int npc; text name text
 raw:pet.stable*: 
 raw:pet.state*: int happiness level; text family name trigger; bool present

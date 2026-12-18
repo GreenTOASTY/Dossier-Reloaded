@@ -253,11 +253,8 @@ function F.steady(model)
     if r.mode=="days" then return model.bytesPerDay*r.days end
     return (r.mode=="events" and r.events or F.DEFAULT_KEEP)*perEvent
 end
--- R4-04 (13.12.2026) "Occupied space in the game file": the larger of the share of the client's load
--- limit (StorageGuard, distinct values) and the share of a provisional size ceiling of the journal.
--- Packed older segments count as one value each, so without the Companion the file mostly grows in
--- bytes; SIZE_LIMIT is a cautious ceiling until a measurement in the game says more (PERFORMANCE V1:
--- 12 and 30 MB load equally fast).
+-- R4-04 (13.12.2026), changed by R4-159 (18.12.2026): the occupied space is the share of the client's load
+-- limit of distinct values; the size is shown as a note. SIZE_LIMIT is only kept for old callers.
 F.SIZE_LIMIT=100*1048576
 F.TRIM_AT={0.75,0.85,0.9}
 F.TRIM_DEFAULT=0.85
@@ -287,7 +284,11 @@ function F.lastAccountBytes()
         return m.accountBytes
     end
 end
+-- R4-157 (owner 18.12.2026, "90% used … erst 7% der einträge"): store.bytes estimates every row as if it
+-- were unpacked (89.8 MB for a 64.7 MB file); packed segments count with their real length now.
 function F.fileBytes()
+    local real=F.eventBytes()
+    if real then return real end
     local J=ns.ReloadedJournal
     local store=J and J.store
     return store and tonumber(store.bytes) or 0
@@ -322,7 +323,21 @@ function F.week(at,pattern)
     end
     return out
 end
-function F.sizeShare() return F.fileBytes()/F.SIZE_LIMIT end
+-- R4-159 (owner 18.12.2026, "Diese 100MB sind dann denke ich echt kacke. es sollte einfach stattdessen nur auf
+-- die werte geachtet werden"): only the client's load limit of distinct values counts. Bytes turn into a share of
+-- that limit through the values the file holds per byte right now (packing keeps this low).
+F.DEFAULT_BYTES_PER_VALUE=5000
+local function valueLimit() return ns.StorageGuard and ns.StorageGuard.LIMIT or 262143 end
+function F.valuesPerByte()
+    local G=ns.StorageGuard
+    local count=G and G.estimate and G.estimate()
+    local bytes=F.fileBytes()
+    if type(count)=="number" and count>0 and bytes>0 then return count/bytes end
+    return 1/F.DEFAULT_BYTES_PER_VALUE
+end
+function F.shareOfBytes(bytes) return math.max(tonumber(bytes) or 0,0)*F.valuesPerByte()/valueLimit() end
+function F.bytesForShare(share) return math.max(share,0)*valueLimit()/F.valuesPerByte() end
+function F.sizeShare() return F.shareOfBytes(F.fileBytes()) end
 -- Mode without Companion: "keep" (default, nothing is deleted, recording steps down, then pauses) or
 -- "oldest" (from trimAt on the oldest segments leave the file for good).
 function F.trimAt()
@@ -346,7 +361,7 @@ end
 -- Play hours <-> occupied space, from the personal growth per hour (defaults while data is scarce).
 function F.sharePerHour(model)
     model=model or F.model()
-    return math.max(tonumber(model.bytesPerHour) or F.DEFAULT_BYTES_PER_HOUR,1)/F.SIZE_LIMIT
+    return F.shareOfBytes(math.max(tonumber(model.bytesPerHour) or F.DEFAULT_BYTES_PER_HOUR,1))
 end
 function F.hoursFor(share,model) return math.max(share,0)/F.sharePerHour(model) end
 function F.hoursUntil(share,target,model) return math.max(target-share,0)/F.sharePerHour(model) end

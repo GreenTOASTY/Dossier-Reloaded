@@ -10,9 +10,14 @@ ns.PlayerJournal=P
 
 local function define(kind,fields) assert(J:RegisterType(kind.."@1","omniview.player",fields)) end
 local function emit(kind,f)
-    if J.active and not J.loggingOut then return J:Emit(kind.."@1",f,int(read(time))) end
+    if not kind:find("@",1,true) then kind=kind.."@1" end
+    if J.active and not J.loggingOut then return J:Emit(kind,f,int(read(time))) end
 end
 define("player.cast",{"state:text","spell:int?","cast:text?","ms:int?","anchor:ref?"})
+-- Block 30 (measured 18.12.2026 on the copy: every own cast event carries a cast bar ID, interrupts also who
+-- interrupted): @2 keeps both, so the event is complete here and not written a second time by EventStream.
+assert(J:RegisterType("player.cast@2","omniview.player",{"state:text","spell:int?","cast:text?","ms:int?","anchor:ref?",
+    "bar:text?","by:text?"}))
 define("player.message",{"kind:text","code:int?","message:text?","ms:int?"})
 define("player.xp",{"trigger:text","level:int?","xp:int?","max:int?","rested:int?"})
 define("player.casttarget",{"cast:text?","spell:int?","target:text"})
@@ -34,17 +39,21 @@ local CASTS={UNIT_SPELLCAST_START="start",UNIT_SPELLCAST_STOP="stop",UNIT_SPELLC
     UNIT_SPELLCAST_FAILED="failed",UNIT_SPELLCAST_FAILED_QUIET="failed-quiet",UNIT_SPELLCAST_INTERRUPTED="interrupted",
     UNIT_SPELLCAST_DELAYED="delayed",UNIT_SPELLCAST_CHANNEL_START="channel-start",
     UNIT_SPELLCAST_CHANNEL_STOP="channel-stop",UNIT_SPELLCAST_CHANNEL_UPDATE="channel-update"}
+-- events whose fourth value says who interrupted (the cast bar ID follows as fifth)
+P.INTERRUPTS={UNIT_SPELLCAST_INTERRUPTED=true,UNIT_SPELLCAST_CHANNEL_STOP=true}
 for event,state in pairs(CASTS) do
-    E.on(event,function(unit,cast,spell)
+    E.on(event,function(unit,cast,spell,a,b)
         if text(unit)~="player" then return end
         local ms,anchor=stamp()
-        emit("player.cast",{state=state,spell=int(spell),cast=text(cast),ms=ms,anchor=anchor})
+        local by,bar
+        if P.INTERRUPTS[event] then by,bar=a,b else bar=a end
+        emit("player.cast@2",{state=state,spell=int(spell),cast=text(cast),ms=ms,anchor=anchor,bar=text(bar),by=text(by)})
     end)
 end
 E.on("UNIT_SPELLCAST_SENT",function(unit,target,cast,spell)
     if text(unit)~="player" then return end
     local ms,anchor=stamp()
-    emit("player.cast",{state="sent",spell=int(spell),cast=text(cast),ms=ms,anchor=anchor})
+    emit("player.cast@2",{state="sent",spell=int(spell),cast=text(cast),ms=ms,anchor=anchor})
     target=text(target)
     if target and target~="" then emit("player.casttarget",{cast=text(cast),spell=int(spell),target=target}) end
 end)

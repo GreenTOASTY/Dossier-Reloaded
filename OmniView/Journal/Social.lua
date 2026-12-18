@@ -23,6 +23,13 @@ define("loot.message",{"kind:text","player:text?","item:text?","itemID:int?","ro
 -- P5.29: @1 stored the loot history number of "|HlootHistory:%d|h" lines as roll. @2 keeps it as rollID.
 assert(J:RegisterType("loot.message@2","omniview.social",{"kind:text","player:text?","item:text?","itemID:int?",
     "roll:int?","count:int?","rollID:int?"}))
+-- Block 30 (owner 18.12.2026: "nix redundant, alles klar zugeordnet und nichts verloren"): @3 keeps every loot line
+-- completely, also lines no pattern explains (kind "other"), so the generic recorder writes none of them again.
+-- Each value is stored once: the line text only when kind and the parts do not give it back exactly (S.lootText),
+-- the item ID not at all (it is part of the item link), the line number and GUID as fields and every other value
+-- of the event in rest ("\31"-joined like event rows; "\30" = the value stands in a field of this row).
+assert(J:RegisterType("loot.message@3","omniview.social",{"kind:text","player:text?","item:text?","roll:int?","count:int?",
+    "rollID:int?","itemFirst:bool?","text:text?","line:int?","guid:text?","rest:text?"}))
 
 local function num(v)
     if E.restricted(v) or type(v)~="number" or v~=v then return nil end
@@ -139,24 +146,76 @@ local function lootPatterns()
     return patterns
 end
 S.lootPatterns=function() patterns=nil; return lootPatterns() end
-E.on("CHAT_MSG_LOOT",function(message)
-    message=text(message)
-    if not message then return end
+-- The specifiers of a format in the order they appear ("s" or "d"), positional ones included.
+local function slots(format)
+    local out={}
+    for spec in format:gmatch("%%%d?%$?([sd])") do out[#out+1]=spec end
+    return out
+end
+-- The line a loot.message@3 row stands for: its text, or the client format of its kind filled with its parts
+-- in the order of the line (numbers: loot history number, then roll or count; texts: player and item).
+function S.lootText(f)
+    if f.text then return f.text end
+    local format=_G[f.kind]
+    if type(format)~="string" then return nil end
+    local nums,texts={},{}
+    if f.rollID then nums[#nums+1]=f.rollID end
+    if f.roll then nums[#nums+1]=f.roll end
+    if f.count then nums[#nums+1]=f.count end
+    if f.itemFirst then texts={f.item,f.player} else texts={f.player,f.item} end
+    local ni,ti=0,0
+    local ok=true
+    local line=format:gsub("%%%d?%$?([sd])",function(spec)
+        local v
+        if spec=="d" then ni=ni+1; v=nums[ni] else
+            repeat ti=ti+1; v=texts[ti] until v~=nil or ti>=2
+        end
+        if v==nil then ok=false; return "" end
+        return tostring(v)
+    end)
+    return ok and line or nil
+end
+local function argText(v)
+    if E.restricted(v) then return "<secret>" end
+    if v==nil then return "<nil>" end
+    return tostring(v)
+end
+S.LOOT_LINE,S.LOOT_GUID=11,12   -- positions of lineID and guid in CHAT_MSG_LOOT
+S.lastLoot=nil                  -- the event values the last loot.message@3 row keeps (checked by EventStream)
+E.on("CHAT_MSG_LOOT",function(...)
+    local n=select("#",...)
+    local message=...
+    S.lastLoot=nil
+    if type(message)~="string" or E.restricted(message) then return end
+    for i=2,n do if E.restricted((select(i,...))) then return end end
+    local f={kind="other"}
     for _,p in ipairs(lootPatterns()) do
         local caps={message:match(p.pattern)}
         if #caps>0 then
-            local f={kind=p.kind}
+            f.kind=p.kind
+            local firstText
             for _,c in ipairs(caps) do
-                if c:find("|H") then f.item=c; f.itemID=tonumber(c:match("|H%a+:(%d+)"))
+                if c:find("|H") then f.item=c; firstText=firstText or "item"
                 elseif tonumber(c) then
                     if p.history and not f.rollID then f.rollID=tonumber(c)
                     elseif p.kind:find("MULTIPLE") then f.count=tonumber(c) else f.roll=tonumber(c) end
-                elseif not f.player then f.player=c end
+                elseif not f.player then f.player=c; firstText=firstText or "player" end
             end
-            emit("loot.message@2",f)
-            return
+            if f.item and f.player and firstText=="item" then f.itemFirst=true end
+            break
         end
     end
+    if S.lootText(f)~=message then f.text=message end
+    local rest={}
+    for i=2,n do
+        local v=select(i,...)
+        if i==S.LOOT_LINE and int(v) and tostring(int(v))==tostring(v) then f.line=int(v); v="\30"
+        elseif i==S.LOOT_GUID and type(v)=="string" and v~="" then f.guid=v; v="\30"
+        elseif i==2 and f.player and v==f.player then v="\30" end
+        rest[#rest+1]=v=="\30" and v or argText(v)
+    end
+    if #rest>0 then f.rest=table.concat(rest,"\31") end
+    if emit("loot.message@3",f) then S.lastLoot=message end
 end)
 
 local pending={}

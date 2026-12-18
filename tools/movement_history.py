@@ -93,7 +93,7 @@ def player_summary(records):
     xp, diag = [], []
     for r in records:
         f = r.f
-        if r.kind == "player.cast@1":
+        if r.kind in ("player.cast@1", "player.cast@2"):
             casts[f["state"]] += 1
             if f["state"] == "succeeded" and f.get("spell"):
                 spells[f["spell"]] += 1

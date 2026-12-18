@@ -269,6 +269,8 @@ HELP = {
            "@type <Kürzel> <Typ> <Name> : <Feld>(<Einheit>) … beschreibt die Spalten eines Kürzels.",
            "Ereigniszeile: <Kürzel> TAB <+Sekunden seit dem vorigen Ereignis> TAB <Feld 1> TAB <Feld 2> …",
            "@time setzt die absolute Zeit, @session und @actor wechseln Sitzung und Charakter.",
+           "@actor im Kopf nennt die eigene, aufzeichnende Figur des Nutzers („ich“) mit Nummer, Name, Realm, Fraktion und Spieler-ID. Alle Zeilen nach „@actor <Nummer>“ stammen von dieser Figur.",
+           "@sessioninfo nennt jede Sitzung (ein Einloggen): Figur, Einloggzeit und erste und letzte exportierte Zeile. Zwischen zwei Sitzungen war der Nutzer ausgeloggt oder auf einer anderen Figur. Diese Zeit fehlt nicht, es gab nichts aufzuzeichnen. Werte nur die Zeit innerhalb der Sitzungen als Spielzeit.",
            "Werte: leer = nicht vorhanden, T/F = ja/nein, [a,b] = Liste, $n=Text definiert eine Abkürzung, $n verwendet sie, ¦ trennt Werte in Rohmeldungen.",
            "Kupferbeträge: 10000 Kupfer = 1 Gold. <item:123> = Item-ID, <spell:123> = Zauber-ID.",
            "@coverage nennt ab dieser Zeit gewählte Datentypen, die der Spieler nicht aufzeichnet (off leer = alle aufgezeichnet): fehlende Ereignisse dieser Typen bedeuten nichts.",
@@ -280,6 +282,8 @@ HELP = {
            "@type <alias> <type> <name> : <field>(<unit>) … describes the columns of an alias.",
            "Event line: <alias> TAB <+seconds since the previous event> TAB <field 1> TAB <field 2> …",
            "@time sets the absolute time, @session and @actor switch session and character.",
+           "@actor in the header names the user's own recording character (\"I\") with number, name, realm, faction and player GUID. All rows after \"@actor <number>\" were recorded by that character.",
+           "@sessioninfo lists each session (one login): character, login time, first and last exported row. Between two sessions the user was logged out or on another character. That time is not missing data, there was nothing to record. Count only time inside sessions as play time.",
            "Values: empty = not present, T/F = yes/no, [a,b] = list, $n=text defines an abbreviation, $n uses it, ¦ separates values in raw messages.",
            "Copper amounts: 10000 copper = 1 gold. <item:123> = item ID, <spell:123> = spell ID.",
            "@coverage names, from that time on, selected data types the player does not record (off empty = all recorded): missing events of those types mean nothing.",
@@ -357,7 +361,7 @@ def iso(at):
 
 
 def ai_export(catalog, rows, include=None, period=(None, None), pseudonymize=False, lang="de", game=None,
-              created=None, archived=0, window=None):
+              created=None, archived=0, window=None, sessions=None):
     """Journal rows (complete, archive included) -> OMNIVIEW-AI/1 text and info.
     window: optional (from, to) in epoch seconds, narrower than the day period (error reports)."""
     types, fields = load_catalog(game)
@@ -368,9 +372,18 @@ def ai_export(catalog, rows, include=None, period=(None, None), pseudonymize=Fal
     aliases, type_lines, body, coverage = {}, [], [], []
     session = actor = last = first = last_at = None
     count = 0
+    # R4-152/R4-153: who "I" am, every login, and only the chosen logins
+    actors, logins, seen = {}, {}, {}
+    only = set(sessions) if sessions else None
     names = {k: [spec.split(":")[0] for spec in v["fields"]] for k, v in catalog.items()}
     for e in decoded:
+        if e.kind == "identity.actor@1":
+            actors[e.seq] = e.f
+        elif e.kind == "session.started@1":
+            logins[e.seq] = e.time
         inside = e.time is not None and (not lo or day(e.time) >= lo) and (not hi or day(e.time) <= hi)
+        if inside and only is not None and e.session not in only:
+            inside = False
         if inside and window:
             inside = window[0] <= e.time <= window[1]
         if e.kind == "journal.recording@1" and e.time is not None:
@@ -395,13 +408,16 @@ def ai_export(catalog, rows, include=None, period=(None, None), pseudonymize=Fal
                 meta = field_meta(fields, key, n)
                 spec.append(n + (f"({meta[0] if lang == 'de' else meta[1]})" if meta else ""))
             type_lines.append(f"@type {aliases[key]} {key} {label} : {' '.join(spec)}")
-        if e.session != session:
+        new_session = e.session != session
+        if new_session:
             session = e.session
             body.append(f"@session {session}")
         if e.actor != actor:
             actor = e.actor
             body.append(f"@actor {actor}")
-        if last_at is None or e.time < last_at or e.time - last_at > 3600:
+        info = seen.setdefault(session, {"actor": actor, "first": e.time})
+        info["last"], info["actor"] = e.time, actor
+        if new_session or last_at is None or e.time < last_at or e.time - last_at > 3600:
             body.append(f"@time {iso(e.time)}")
             last_at = e.time
         values = {n: e.f.get(n) for n in cols}
@@ -428,6 +444,24 @@ def ai_export(catalog, rows, include=None, period=(None, None), pseudonymize=Fal
     if archived:
         head.append(f"@archived {archived} " + ("archivierte Ereignisse sind enthalten" if lang == "de"
                                                  else "archived events are included"))
+    if seen:
+        head.append("# @actor: Nummer, Name, Realm, Fraktion, Spieler-ID der eigenen Figur." if lang == "de"
+                    else "# @actor: number, name, realm, faction, player GUID of the own character.")
+        for number_ in dict.fromkeys(info["actor"] for info in seen.values()):
+            f = dict(actors.get(number_) or {})
+            name, realm, guid = f.get("name"), f.get("realm"), f.get("guid")
+            if clean:
+                name = clean.names.get(name, name) if name else None
+                realm = clean.realm(realm) if realm else None
+                guid = clean(guid, "guid") if guid else None
+            head.append("\t".join(["@actor", str(number_), escape(markup(str(name or "?"))), escape(markup(str(realm or ""))),
+                                   escape(markup(str(f.get("faction") or ""))), escape(markup(str(guid or "")))]))
+        head.append("# @sessioninfo: Sitzung, Figur, Einloggzeit, erste und letzte exportierte Zeile." if lang == "de"
+                    else "# @sessioninfo: session, character, login time, first and last exported row.")
+        for sid, info in seen.items():
+            login = logins.get(sid)
+            head.append("\t".join(["@sessioninfo", str(sid), str(info["actor"]), iso(login) if login else "?",
+                                   iso(info["first"]), iso(info["last"])]))
     said = None
     for at, off in coverage:
         if off != said:
@@ -600,8 +634,10 @@ def run_jobs(game, out=None, state_path=None, archive=None, lang="de", *, snapsh
                 if type(start) is not int or type(end) is not int or start > end:
                     raise ValueError("Invalid time window in the export order")
                 window = (start, end)
+            chosen = job.get("sessions")
+            chosen = [s for s in as_list(chosen) if type(s) is int] if chosen else None
             text, info = ai_export(catalog, rows, include, (job.get("from"), job.get("to")),
-                                   bool(job.get("pseudonymize")), lang, game, window=window)
+                                   bool(job.get("pseudonymize")), lang, game, window=window, sessions=chosen or None)
             out_dir = Path(out)
             out_dir.mkdir(parents=True, exist_ok=True)
             job_id = str(job.get("id"))

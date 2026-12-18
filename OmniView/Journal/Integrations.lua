@@ -76,7 +76,17 @@ adapter("SilverDragon",function() return type(SilverDragon)=="table" and type(Si
 end)
 
 -- Details!: totals of the segment that just ended (all actors of the group, up to 40).
+-- R4-159 (owner 18.12.2026: "redundante daten sind der tod"): add-ons cannot read the combat log in Forever, so
+-- Details shows what the built-in damage meter computed, which OmniView records itself (combat.damagemeter).
+-- Details is read only where the game offers no built-in damage meter.
+function I.builtinMeter()
+    local M=rawget(_G,"C_DamageMeter")
+    if type(M)~="table" or type(M.IsDamageMeterAvailable)~="function" then return false end
+    local ok,available=pcall(M.IsDamageMeterAvailable)
+    return ok and available==true
+end
 function I.details()
+    if I.builtinMeter() then return end
     if type(Details)~="table" or type(Details.GetCurrentCombat)~="function" then return end
     local combat=read(Details.GetCurrentCombat,Details)
     if type(combat)~="table" or type(combat.GetActorList)~="function" then return end
