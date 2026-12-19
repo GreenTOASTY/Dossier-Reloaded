@@ -5,11 +5,15 @@ Then:  python -B companion/build.py   ->  dist/OmniViewCompanion/OmniViewCompani
 The add-on's Catalog.lua is bundled so the Companion works without the repository. Unsigned (decision of the
 owner, 11.12.2026); publish only through the release gate with checksums.
 """
+import os
 from pathlib import Path
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+# R4-168 (19.12.2026): the owner's Companion may run straight from dist/OmniViewCompanion; a build there deletes its
+# files while it runs. OMNIVIEW_COMPANION_DIST builds (and tools/companion_release.py packs) from another folder.
+DIST = Path(os.environ.get("OMNIVIEW_COMPANION_DIST") or ROOT / "dist")
 
 
 def main():
@@ -20,7 +24,7 @@ def main():
             "--add-data", f"{ROOT / 'companion/Wordmark.png'}{sep}.", "--paths", str(ROOT / "tools"), "--paths", str(ROOT / "companion"),
             "--add-data", f"{ROOT / 'OmniView/Journal/Catalog.lua'}{sep}OmniView/Journal",
             "--add-data", f"{ROOT / 'OmniView/Journal/ClientFields.lua'}{sep}OmniView/Journal",
-            "--distpath", str(ROOT / "dist"), "--workpath", str(ROOT / "build"), str(ROOT / "companion/app.py")]
+            "--distpath", str(DIST), "--workpath", str(ROOT / "build"), str(ROOT / "companion/app.py")]
     return subprocess.call(args)
 
 
