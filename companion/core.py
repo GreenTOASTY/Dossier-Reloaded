@@ -752,7 +752,7 @@ def combatlog_vault(game, vault=None, progress=None, delete_days=None):
 
 
 def live_combat(game, seen=None, vault=None):
-    """R4-89 (switch, off by default): while WoW runs, the results of the running session for the game. Reads the
+    """R4-89, R4-177 (switch, on by default since 19.12.2026): while WoW runs, the results of the running session for the game. Reads the
     log, writes only OmniView's own data add-ons; they become visible after /reload. seen: (name, size) of the
     last run; returns the new pair and the result, or None when there is nothing to do."""
     import combatlog_ingame as G
@@ -1000,7 +1000,7 @@ def pack_sqlite(source):
     return destination
 
 
-def relieve(game, archive=None, *, backup_progress=None):
+def relieve(game, archive=None, *, backup_progress=None, upgrade_progress=None):
     """Lossless relief of the save file (journal_offload); refuses while WoW runs."""
     import journal_offload
     state = load_state()
@@ -1008,6 +1008,7 @@ def relieve(game, archive=None, *, backup_progress=None):
     return journal_offload.main(Path(game), backup_paths.journal_archive(backup) if archive is None else archive,
                                 vault=backup / "history.sqlite", exports=output_folder("exports", state),
                                 combat_cache=cache_folder(state), backup_progress=backup_progress,
+                                upgrade_progress=upgrade_progress,
                                 places=storage_places(state))
 
 

@@ -20,7 +20,8 @@ import tempfile
 import time
 
 import combatlog_vault as V
-from journal_archive import (CONTEXT, REMOVED, REMOVED_SOURCE, chain, compile_catalog, increments, packed, require, safe_output, sha)
+from journal_archive import (CONTEXT, PACKED, REMOVED, REMOVED_SOURCE, chain, compile_catalog, increments, packed, read_part, require,
+                             safe_output, sha, write_part)
 
 KEEP_DAYS = 30
 FOLDER = "Removed data"          # in the backup folder and in the combat log archive
@@ -108,12 +109,13 @@ def _same_file(source, target):
         shutil.copyfile(source, target)
 
 
-def _build(stage, stream, catalog, rows, replace, edit, progress=None):
+def _build(stage, stream, catalog, rows, replace, edit, progress=None, *, placeholders=True):
     """One increment with every row of `rows`; replace(seq, row) gives the row to write."""
     folder = stage / "000001"
     folder.mkdir(parents=True)
     catalog = dict(catalog)
-    catalog.setdefault(REMOVED, {"source": REMOVED_SOURCE, "fields": []})
+    if placeholders:
+        catalog.setdefault(REMOVED, {"source": REMOVED_SOURCE, "fields": []})
     parts, changed = [], 0
     for i, (first, count, path, checksum) in enumerate(rows.parts, 1):
         if progress:
@@ -124,11 +126,11 @@ def _build(stage, stream, catalog, rows, replace, edit, progress=None):
         name = f"part-{i:06}.json"
         if differs:
             raw = packed(new)
-            (folder / name).write_bytes(raw)
+            write_part(folder, name, raw)
             size, checksum, changed = len(raw), sha(raw), changed + differs
         else:
-            _same_file(path, folder / name)
-            size = (folder / name).stat().st_size
+            size = len(read_part(path))
+            _same_file(path, folder / (name + PACKED if path.suffix == PACKED else name))
         parts.append(dict(name=name, first=first + 1, count=count, bytes=size, sha256=checksum))
     manifest = dict(format=1, schema=1, rules=1, stream=stream, catalog=catalog, first=1, last=len(rows), parent=None,
                     parts=parts)

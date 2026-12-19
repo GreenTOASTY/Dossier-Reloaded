@@ -257,15 +257,21 @@ def _offload_guard(core):
     journal_offload.closed = lambda: require(core.wow_running() is False, "WoW is running.")
 
 
-def relieve(game, *, backup_progress=None):
+def relieve(game, *, backup_progress=None, upgrade_progress=None):
     """Archive and receipt (journal_offload); refuses while WoW runs."""
     core = _core()
     if core.wow_running() is not False:
         return dict(refused="wow_open")
     _offload_guard(core)
-    results = core.relieve(Path(game), backup_progress=backup_progress)
+    results = core.relieve(Path(game), backup_progress=backup_progress, upgrade_progress=upgrade_progress)
     out = dict(archived=sum(r.get("archived", 0) for r in results), events=sum(r.get("events", 0) for r in results),
                release_through=max([r.get("release_through", 0) for r in results] or [0]), accounts=len(results))
+    done = [r["upgraded"] for r in results if r.get("upgraded")]
+    if done:   # R4-176: what the archive form of this version saved, in bytes of the archive files
+        out["upgraded"] = dict(files=sum(u["files"] for u in done), before=sum(u["before"] for u in done),
+                               after=sum(u["after"] for u in done),
+                               rows=sum((u["converted"] or {}).get("rows", 0) for u in done))
+        log.info("archive upgraded files=%(files)d before=%(before)d after=%(after)d rows=%(rows)d", out["upgraded"])
     log.info("relieve accounts=%d events=%d release_through=%d", out["accounts"], out["events"], out["release_through"])
     if core.removals():   # QA-010: safety copies end after 30 days
         try:
@@ -494,7 +500,11 @@ def after_game(game, lang="de", archive=True, *, progress=None, sqlite="manual",
             else:
                 progress("backup", completed, len(stages), done, total)
 
-        return relieve(game, backup_progress=backup_progress if progress else None)
+        def upgrade_progress(done, total):
+            progress("upgrade", completed, len(stages), done, total)
+
+        return relieve(game, backup_progress=backup_progress if progress else None,
+                       upgrade_progress=upgrade_progress if progress else None)
 
     if archive:
         stages.append(("relieve", archive_game))
@@ -578,8 +588,21 @@ TASKS = dict(overview=overview, orders=orders, full_export=full_export, database
              update_addon=update_addon, merge_find=merge_find, merge_journals=merge_journals, undo_merge=undo_merge)
 
 
+def step_back():
+    """R4-175: the work processes give way to the game (and everything else): lower priority, same result."""
+    try:
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel.SetPriorityClass.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+        return bool(kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x4000))  # BELOW_NORMAL_PRIORITY_CLASS
+    except (OSError, AttributeError):
+        return False
+
+
 def child_main(conn, name, kwargs, logs=None):
     applog.setup("worker", logs)
+    step_back()
     started = time.monotonic()
     log.info("task %s start", name)
     try:

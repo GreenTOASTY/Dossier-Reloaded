@@ -105,6 +105,7 @@ local function count(signal,us)
     if not m then m={calls=0,totalUs=0,maxUs=0}; metrics[signal]=m end
     m.calls,m.totalUs,m.maxUs=m.calls+1,m.totalUs+us,math.max(m.maxUs,us)
 end
+E.tally=count       -- R4-175: a part of a step that is already measured (not added to the frame again)
 local frameAt,frameUs
 function E.closeFrame()
     if frameUs then

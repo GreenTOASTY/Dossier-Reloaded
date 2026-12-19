@@ -12,6 +12,7 @@ because a finished log never changes.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import lzma
@@ -118,7 +119,16 @@ class Summary:
         row[2] += int(r.get("crit") == 1)
 
     def read(self, lines):
-        self.sessions.append(self.session())
+        return self.feed(lines).finish()
+
+    def finish(self):
+        self.pets()
+        self.sessions = [s for s in self.sessions if s["start"] is not None]
+        return self
+
+    def feed(self, lines):
+        if not self.sessions:
+            self.sessions.append(self.session())
         for r in records(lines):
             t, ev = r["t_ms"], r["event"]
             for side in ("src", "dst"):
@@ -165,9 +175,19 @@ class Summary:
                                         amount=hit and hit["amount"] or None, overkill=hit and hit["overkill"] or None,
                                         own=self.me))
                 self.last = None
-        self.pets()
-        self.sessions = [s for s in self.sessions if s["start"] is not None]
         return self
+
+    def state(self):
+        """Everything needed to go on with feed() later (R4-177: the log of the running game is read once)."""
+        return dict(self.dump(), me=self.me, last=self.last, owners=self.owners, names=self.names,
+                    waiting=[[*k, *v] for k, v in self.waiting.items()])
+
+    @classmethod
+    def resume(cls, data):
+        out = cls.load(data)
+        out.me, out.last, out.owners, out.names = (data[k] for k in ("me", "last", "owners", "names"))
+        out.waiting = {tuple(r[:4]): r[4:] for r in data["waiting"]}
+        return out
 
     def dump(self):
         return dict(version=self.VERSION, sessions=self.sessions, deaths=self.deaths,
@@ -390,11 +410,53 @@ def complete_lines(path):
                 yield line
 
 
+LIVE = "Combat log live.json"     # cache: how far the running log is read, and what was found up to there
+
+
+def live_summary(log, cache=None):
+    """Result of a log the game is still writing. With a cache folder only the lines added since the last run are
+    read; a different or shorter file starts again. The unfinished last line waits for the next run."""
+    log, note = Path(log), Path(cache) / LIVE if cache else None
+    summary, at = Summary(), 0
+    with open(log, "rb") as file:
+        head = file.readline(4096)
+        known = dict(name=log.name, head=hashlib.sha256(head).hexdigest())
+        if note:
+            try:
+                old = json.loads(note.read_text(encoding="utf-8"))
+                if all(old[k] == v for k, v in known.items()) and 0 < old["at"] <= os.fstat(file.fileno()).st_size:
+                    file.seek(old["at"] - 1)
+                    if file.read(1) == b"\n":
+                        summary, at = Summary.resume(old["state"]), old["at"]
+            except (OSError, ValueError, KeyError, TypeError, IndexError):
+                summary, at = Summary(), 0
+        file.seek(at)
+
+        def added():
+            nonlocal at
+            for raw in file:
+                if not raw.endswith(b"\n"):
+                    return
+                at += len(raw)
+                yield raw.decode("utf-8", "replace")
+        summary.feed(added())
+    if note and at:
+        try:
+            note.parent.mkdir(parents=True, exist_ok=True)
+            tmp = note.with_name("." + note.name + ".tmp")
+            tmp.write_text(json.dumps(dict(known, at=at, state=summary.state()), ensure_ascii=False, separators=(",", ":")),
+                           encoding="utf-8")
+            os.replace(tmp, note)
+        except OSError:
+            pass  # only slower the next time
+    return summary.finish()
+
+
 def prepare_live(addons, vault, log, *, cache=None, still_playing=None):
     """R4-89: results of the running session (minutes, deaths, abilities, group), visible after /reload.
     Single events of the day follow after playing, with the checked copy of the log."""
     import combat_damage
-    total = collect(vault, cache, extra=[(Path(log).name, summarise(complete_lines(log)))])
+    total = collect(vault, cache, extra=[(Path(log).name, live_summary(log, cache))])
     if still_playing is not None and not still_playing():
         return None
     result = write(addons, total, known_days(addons))

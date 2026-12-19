@@ -396,7 +396,9 @@ def build(ev, db, combatlog_lines=None, cooldowns=(), price_source="auto", group
             db.executemany("INSERT INTO events VALUES(?,?,?,?,?,?)", batch)
             batch.clear()
         views.add(e)
-        if e.kind in ("combat.damagemeter@1", "combat.damagemeter@2"):
+        # before 0.2.66 the damage meter was recorded among the other state answers
+        if e.kind in ("combat.damagemeter@1", "combat.damagemeter@2") or (
+                e.kind == "state.raw@1" and str(f.get("name")).startswith("C_DamageMeter.")):
             db.executemany("INSERT INTO damage_meter VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", meter_rows(meter, e))
         elif e.kind == "time.anchor@1":
             anchors[e.seq] = (f.get("epoch") or e.time, f["clock"])

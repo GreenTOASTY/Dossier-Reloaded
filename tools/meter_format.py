@@ -73,7 +73,7 @@ def list_text(entries):
 
 
 class State:
-    __slots__ = ("head", "head_values", "keys", "values", "order", "seconds")
+    __slots__ = ("head", "head_values", "keys", "values", "order", "seconds", "content", "clock")
 
 
 def read(f, old=None, get=None):
@@ -144,6 +144,136 @@ def text_of(s):
     return filled(plain, values).replace("\3", list_text(entries))
 
 
+# Writing (R4-176, tools/journal_upgrade.py): the same form as OmniView/Journal/MeterFormat.lua, M.state and M.fields.
+def near(a, b, limit):
+    return abs(a - b) <= limit * abs(a)
+
+
+def packed_values(names, values, seconds):
+    at = names.index("totalAmount") if "totalAmount" in names else None
+    whole = values[at] if at is not None else ""
+    amount, out = numeric(whole), [whole]
+    for i, (name, value) in enumerate(zip(names, values)):
+        if i == at:
+            continue
+        if name == "amountPerSecond":
+            rate = numeric(value)
+            if amount is not None and (rate == 0 and amount == 0 or seconds and near(rate, amount / seconds, 2e-6)):
+                value = ""
+        elif name == "amount":
+            value = "" if value == whole else value
+        elif value == "0":
+            value = ""
+        out.append(value)
+    return ",".join(out).rstrip(",")
+
+
+def usual(values):
+    return sorted(range(1, len(values) + 1), key=lambda i: (-(numeric(values[i].split(",")[0]) or 0), i))
+
+
+def state_of(text, old=None):
+    """Answer text -> State with `content` and `clock`; None when the answer has another shape."""
+    found = parse(text)
+    if not found:
+        return None
+    front, entries, back = found
+    s = State()
+    s.head, head_names, head_values = apart(front + MARK + "L" + back)
+    if old is not None and old.head != s.head:
+        old = None
+    s.seconds, s.keys, s.values, s.order = None, list(old.keys) if old else [], dict(old.values) if old else {}, []
+    index = {}
+    for i, key in enumerate(s.keys, 1):
+        index.setdefault(key, []).append(i)
+    used, parts, best = {}, [], 0
+    for body in entries:
+        key, names, values = apart(body)
+        if filled(key, values) != body:
+            return None
+        n = used[key] = used.get(key, 0) + 1
+        places = index.setdefault(key, [])
+        if len(places) < n:
+            s.keys.append(key)
+            places.append(len(s.keys))
+        s.order.append(places[n - 1])
+        parts.append((names, values))
+        facts = dict(zip(names, values))
+        amount, rate = numeric(facts.get("totalAmount")), numeric(facts.get("amountPerSecond"))
+        if amount and rate and rate > 0 and amount > best:
+            best, s.seconds = amount, f"{amount / rate:.9g}"
+    if filled(s.head.replace(MARK + "L", "\3"), head_values).replace("\3", list_text(entries)) != text:
+        return None
+    seconds = numeric(s.seconds)
+    for i, (names, values) in zip(s.order, parts):
+        s.values[i] = packed_values(names, values, seconds)
+    totals = [numeric(s.values[i].split(",")[0]) or 0 for i in s.order]
+    default = {"maxAmount": number(max([0, *totals])), "totalAmount": number(sum(totals)),
+               "durationSeconds": number(numeric(s.seconds) // 1) if s.seconds else "0"}
+    around, s.clock = [], s.seconds
+    for name, value in zip(head_names, head_values):
+        around.append("" if value == default.get(name, "0") else value)
+        if name == "durationSeconds" and not s.seconds:
+            s.clock = value
+    s.head_values = ",".join(around).rstrip(",")
+    s.content = (s.head, ",".join("" if n == "durationSeconds" else v for n, v in zip(head_names, around)),
+                 tuple((s.keys[i - 1], s.values[i]) for i in s.order))
+    return s
+
+
+def fields(s, old=None, known=None):
+    """Fields of combat.damagemeter@2 for state s as a change of state `old`; None when one would be too long."""
+    if old is not None and old.head != s.head:
+        old = None
+    f = {"seconds": s.seconds}
+    if old is None:
+        f["head"] = s.head
+    first = len(old.keys) if old else 0
+    data = ["0:" + s.head_values] if s.head_values else []
+    keys, rows, place = [], [], {}
+    for key in s.keys[first:]:
+        at = known.get(key) if known and len(key.encode("utf-8", "surrogateescape")) > 12 else None
+        if at:
+            if at[0] not in place:
+                rows.append(at[0])
+                place[at[0]] = len(rows)
+            key = f"{POINT}{place[at[0]]}.{at[1]}"
+        keys.append(key)
+    data += [f"{i}:{s.values[i]}" for i in range(1, len(s.keys) + 1) if i > first or old.values[i] != s.values[i]]
+    if rows:
+        f["from"] = rows
+    if keys:
+        f["keys"] = keys
+    if data:
+        f["data"] = ";".join(data)
+    if s.order != usual(s.values):
+        f["order"] = ",".join(map(str, s.order)) or "-"
+    size = lambda text: len(text.encode("utf-8", "surrogateescape"))
+    if len(keys) > 500 or len(rows) > 500 or any(size(t) > 8000 for t in (*keys, f.get("data", ""), f.get("order", ""), s.head)):
+        return None
+    return f
+
+
+def same_answer(a, b):
+    """Every character equal; a rate the client gives with seven digits may differ behind them."""
+    if a == b:
+        return True
+    (fa, na, va), (fb, nb, vb) = apart(a), apart(b)
+    return fa == fb and na == nb and all(
+        x == y or n == "amountPerSecond" and near(float(x), float(y), 3e-6) for n, x, y in zip(na, va, vb))
+
+
+def whole(values):
+    """One answer from its stored texts; None when it has more than one value."""
+    parts = [values[0]]
+    for text in values[1:]:
+        m = re.match("\x1e1\x1e", text)
+        if not m:
+            return None
+        parts.append(text[m.end():])
+    return "".join(parts)
+
+
 class Meter:
     """Takes the rows of both versions in journal order; gives every answer as text and what was new in it."""
 
@@ -171,7 +301,9 @@ class Meter:
         else:
             values = f.get("values")
             if values:
-                text = values[0]
+                text = whole(values)
+                if text is None:
+                    return None
             else:
                 # "same:<query>@<row>": the latest earlier answer of that query (the row number is not used, a merge
                 # of two journals before 19.12.2026 did not move it)

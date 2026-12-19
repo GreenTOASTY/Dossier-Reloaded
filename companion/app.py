@@ -287,11 +287,14 @@ TEXT = {
         after_step="%d von %d Schritten abgeschlossen",
         phase_orders="Journal und Exportaufträge werden gelesen", phase_checks="Gespeicherte Daten werden geprüft",
         phase_backup="Rohdateien werden gesichert", after_backup="Rohdateien gelesen: %d %%",
+        phase_upgrade="Ältere Daten werden platzsparend umgebaut", after_upgrade="Fertig: %d %%",
         phase_database_export="Kampflog wird verarbeitet und die Datenbank erstellt", phase_relieve="Historie wird archiviert",
         ready="Bereit", running_for="läuft seit %d s", wait_busy="Bitte warten, bis die laufende Arbeit fertig ist.",
         res_files="%d Datei(en) erstellt.", res_nojobs="Keine wartenden Exportwünsche gefunden.",
         res_reports="%d Fehlerbericht(e) erstellt.", res_noreports="Keine wartenden Fehlerberichte gefunden.",
         res_relieved="%s Ereignisse im Archiv gesichert. Beim nächsten Einloggen lädt OmniView weniger.",
+        res_upgraded="Ältere Daten platzsparend umgebaut: Archiv vorher %s, jetzt %s. Jeder Wert wurde verglichen, nichts ging verloren.",
+        res_converted="%s ältere Ereignisse in die neue, kleinere Form gebracht. Jeder Wert wurde verglichen, nichts ging verloren.",
         res_refused="WoW läuft. Bitte erst das Spiel beenden.", res_checks="Selbstprüfung: %s", checks_ok="alles in Ordnung.",
         checks_bad="%d Fehler im Add-on in den letzten 7 Tagen. Du musst nichts tun; Einzelheiten unter „Fehler & Prüfung“.",
         checks_state_ok="Alles in Ordnung: In den letzten 7 Tagen hat das Add-on keinen Fehler bemerkt. Die Selbstprüfung misst außerdem Speicher und Ladezeiten; diese Messwerte sind für die Entwicklung gedacht, du musst damit nichts tun.",
@@ -315,7 +318,7 @@ TEXT = {
         c_size_running="Sobald WoW ganz beendet ist, wird sie automatisch verkleinert. Nach dem Schließen speichert WoW oft noch bis zu einer halben Minute im Hintergrund.",
         c_relief_ready_sub="%s Ereignisse sind gesichert. OmniView lagert sie beim nächsten Einloggen aus.",
         c_ready="Bereit: Du kannst WoW starten",
-        c_ready_relief_sub="Alles ist gesichert. Beim nächsten Einloggen nimmt OmniView %s ältere Ereignisse aus der "
+        c_ready_relief_sub="Alles ist fertig und gesichert. Beim Einloggen räumt das Add-on selbst %s schon gesicherte Ereignisse aus der "
                            "Spieldatei, damit sie klein bleibt. Du musst nichts tun.",
         c_wow_running="● WoW läuft – OmniView zeichnet auf", c_wow_closed="○ WoW ist geschlossen",
         c_jobs="%d Export(e) warten", c_jobs_sub="Wünsche aus dem KI-Export im Spiel. Ein Klick erstellt die Dateien.",
@@ -348,7 +351,7 @@ TEXT = {
         path_choose="Ordner wählen", path_default="Standard", path_restart="Protokollordner gilt ab dem nächsten Start.",
         b_log="Protokoll öffnen", b_folder="Exportordner", b_advanced="Erweitert ›", b_simple="‹ Einfache Ansicht",
         live_title="Kampfdaten schon während des Spielens",
-        live_text="Alle zwei Minuten liest der Companion das laufende Kampflog und legt Schaden, Heilung und Tode für "
+        live_text="Jede Minute liest der Companion die neuen Zeilen des laufenden Kampflogs und legt Schaden, Heilung und Tode für "
                   "das Add-on bereit. Im Spiel erscheinen sie nach /reload. WoW muss dafür mitschreiben (/combatlog). "
                   "Ohne diesen Schalter kommen die Werte nach dem Spielen.",
         vault_title="Kampflog verlustfrei sichern",
@@ -685,11 +688,14 @@ TEXT = {
         after_step="%d of %d steps complete",
         phase_orders="Reading the journal and export orders", phase_checks="Checking the saved data",
         phase_backup="Backing up the raw files", after_backup="Raw files read: %d %%",
+        phase_upgrade="Rebuilding older data to save space", after_upgrade="Done: %d %%",
         phase_database_export="Processing the combat log and building the database", phase_relieve="Archiving the history",
         ready="Ready", running_for="running for %d s", wait_busy="Please wait until the current work is done.",
         res_files="%d file(s) created.", res_nojobs="No waiting export orders found.",
         res_reports="%d error report(s) created.", res_noreports="No waiting error reports found.",
         res_relieved="%s events saved in the archive. OmniView loads less at the next login.",
+        res_upgraded="Older data rebuilt to save space: archive before %s, now %s. Every value was compared, nothing was lost.",
+        res_converted="%s older events brought into the new, smaller form. Every value was compared, nothing was lost.",
         res_refused="WoW is running. Please close the game first.", res_checks="Self-check: %s", checks_ok="all fine.",
         checks_bad="%d add-on error(s) in the last 7 days. Nothing to do for you; details under \"Errors & checks\".",
         checks_state_ok="All fine: the add-on noticed no error in the last 7 days. The self-check also measures memory and loading times; these measurements are meant for development, nothing to do for you.",
@@ -712,7 +718,7 @@ TEXT = {
         c_size_running="It is shrunk automatically once WoW has fully closed. After you close it, WoW often keeps saving in the background for up to half a minute.",
         c_relief_ready_sub="%s events are archived. OmniView will offload them the next time you log in.",
         c_ready="Ready: you can start WoW",
-        c_ready_relief_sub="Everything is backed up. At the next login OmniView takes %s older events out of the "
+        c_ready_relief_sub="Everything is done and backed up. At login the add-on itself clears %s already saved events out of the "
                            "game file to keep it small. You do not need to do anything.",
         c_wow_running="● WoW is running – OmniView is recording", c_wow_closed="○ WoW is closed",
         c_jobs="%d export(s) waiting", c_jobs_sub="Orders from the AI export in the game. One click creates the files.",
@@ -745,7 +751,7 @@ TEXT = {
         path_choose="Choose folder", path_default="Default", path_restart="The log folder takes effect next time the Companion starts.",
         b_log="Open log", b_folder="Export folder", b_advanced="Advanced ›", b_simple="‹ Simple view",
         live_title="Combat data while you are still playing",
-        live_text="Every two minutes the Companion reads the running combat log and prepares damage, healing and deaths "
+        live_text="Every minute the Companion reads the new lines of the running combat log and prepares damage, healing and deaths "
                   "for the add-on. They appear in the game after /reload. WoW must be writing the log (/combatlog). "
                   "Without this switch the values arrive after you play.",
         vault_title="Back up the combat log losslessly",
@@ -1214,8 +1220,8 @@ class App:
         phase, completed, total, *meter = self.after_progress
         headline = self.t("phase_" + phase)
         sub = self.t("after_step") % (completed, total)
-        if phase == "backup" and meter[1]:
-            sub += " · " + self.t("after_backup") % (meter[0] * 100 // meter[1])
+        if phase in ("backup", "upgrade") and meter[1]:
+            sub += " · " + self.t("after_" + phase) % (meter[0] * 100 // meter[1])
         return headline, sub
 
     def compact_state(self):
@@ -1674,7 +1680,7 @@ class App:
         holder = []
         holder.append(self.switch(auto, self.t("vault_title"), self.t("vault_text"),
                                   self.state.get("combatlog_vault", True), lambda v: self.set_vault(v, holder[0])))
-        self.switch(auto, self.t("live_title"), self.t("live_text"), self.state.get("live_combat", False), self.set_live)
+        self.switch(auto, self.t("live_title"), self.t("live_text"), self.state.get("live_combat", True), self.set_live)
         # stage 2: deleting originals after a chosen period (owner's decision 12.12.2026; default never)
         del_row = self.tk.Frame(auto, bg=C["card"])
         del_row.pack(fill="x", pady=(self.px(8), 0))
@@ -3218,7 +3224,12 @@ class App:
         elif r.get("error"):
             self.result("relieve", "error", self.t("res_error") % r["error"])
         else:
-            self.result("relieve", "ok", self.t("res_relieved") % number(r["archived"], self.lang()))
+            text, u = self.t("res_relieved") % number(r["archived"], self.lang()), r.get("upgraded")
+            if u and u["files"]:
+                text += " " + self.t("res_upgraded") % (size_text(u["before"], self.lang()), size_text(u["after"], self.lang()))
+            elif u and u["rows"]:
+                text += " " + self.t("res_converted") % number(u["rows"], self.lang())
+            self.result("relieve", "ok", text)
 
     def verdict(self, f):
         """R4-122 (owner 14.12.2026: English line in the German window): worded here, in the window's language."""
@@ -3275,7 +3286,7 @@ class App:
         self.schedule_live(1000)
 
     # R4-89: a runner of its own, so the buttons of the window stay free while the log is read
-    LIVE_EVERY = 120_000
+    LIVE_EVERY = 60_000      # R4-177: only the new lines of the log are read
 
     # Owner 18.12.2026: "ein export müsste doch auch schon durch einen /reload angestoßen werden, sodass er
     # nicht zwangsläufig wow schließen muss". WoW writes the save files at /reload; once they are written and
@@ -3313,12 +3324,12 @@ class App:
         if self.live_timer is not None:
             self.root.after_cancel(self.live_timer)
             self.live_timer = None
-        if self.running is True and self.state.get("live_combat", False):
+        if self.running is True and self.state.get("live_combat", True):
             self.live_timer = self.root.after(delay or self.LIVE_EVERY, self.run_live)
 
     def run_live(self):
         self.live_timer = None
-        if self.running is True and self.game and self.state.get("live_combat", False):
+        if self.running is True and self.game and self.state.get("live_combat", True):
             self.live_runner.start("live_combat", game=str(self.game), seen=self.live_seen)
 
     def finish_live(self, status, payload):

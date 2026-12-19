@@ -38,6 +38,14 @@ S.ACTION_SLOTS=120  -- action slots asked for action bar queries
 -- The number says nothing about the game and is left out of the stored answer.
 S.NOISE={dataInstanceID=true}
 S.FRAME_MS=1         -- 14.12.2026: at most this much time per frame, so a pass never causes a stutter
+-- R4-175 (owner 19.12.2026, stutter at a colleague's fast computer): 1 ms is nothing at 30 frames per second, but
+-- a seventh of every frame at 144. The time is a share of the running frame now, between these two limits.
+S.FRAME_SHARE=0.04
+S.FRAME_MIN=0.2
+function S.budget(elapsed)
+    if type(elapsed)~="number" or elapsed<=0 then return S.FRAME_MS end
+    return math.max(S.FRAME_MIN,math.min(S.FRAME_MS,elapsed*1000*S.FRAME_SHARE))
+end
 
 local function resolve(name)
     local space,fn=name:match("^([%w_]+)%.([%w_]+)$")
@@ -104,7 +112,17 @@ function flat(v,depth)
         for i=1,count do out[i+1]=flat(v[i],depth+1) end
         return "{"..table.concat(out,",").."}"
     end
-    table.sort(keys,function(a,b) return tostring(a)<tostring(b) end)
+    -- R4-175: the names once as text instead of twice per comparison; same order as before
+    local names,byName={},{}
+    for i=1,count do
+        local name=tostring(keys[i])
+        if byName[name]~=nil then byName=nil; break end     -- 1 and "1" in one table
+        names[i],byName[name]=name,keys[i]
+    end
+    if byName then
+        table.sort(names)
+        for i=1,count do keys[i]=byName[names[i]] end
+    else table.sort(keys,function(a,b) return tostring(a)<tostring(b) end) end
     for i,k in ipairs(keys) do
         local text=flat(v[k],depth+1)
         out[i]=tostring(k)..(text:sub(1,1)=="{" and type(v[k])=="table" and "." or "=")..text
@@ -158,6 +176,7 @@ local sameAs={}      -- R4-159: fingerprint -> {name, check} of the query that w
 S.SAME_MIN=200       -- answers shorter than this are cheaper written out
 -- IDs met by the recording per kind (mode 7 and the id: sources of mode 13); declared before both use them
 local seenId,idQueue,idCount={},{},0
+local idHead,idNext,idTail=1,1,0     -- R4-175: first waiting ID and the query it goes on with
 -- R4-79 (owner 16.12.2026: proof that everything is recorded): how each query ended this session, so a silent
 -- one can be told from one that was never asked. 4 = a value, 3 = asked but empty, 2 = protected, 1 = error.
 local outcome={}
@@ -203,22 +222,44 @@ function S.packMemory()
     m.packed=table.concat(parts,"\30")
     m.keys=nil
 end
+-- R4-175: the same numbers as before (they are stored), without a table per 64 bytes, and a long text pauses
+-- between its parts like everything else in a pass. Short answers ("<nil>", "false", …) come from a list.
+local byte=string.byte
+local short,shortCount={},0
 local function fingerprint(text)
-    local h=5381
-    for i=1,#text,64 do
-        local bytes={text:byte(i,math.min(i+63,#text))}
-        for j=1,#bytes do h=(h*33+bytes[j])%4294967296 end
+    local known=short[text]
+    if known then return known end
+    local h,n=5381,#text
+    local i,stop=1,n-n%8
+    while i<=stop do
+        local a,b,c,d,e,f,g,k=byte(text,i,i+7)
+        h=((((h*33+a)*33+b)*33+c)*33+d)%4294967296
+        h=((((h*33+e)*33+f)*33+g)*33+k)%4294967296
+        i=i+8
+        if i%4096==1 and pause then pause() end
     end
-    return #text..":"..h
+    for j=stop+1,n do h=(h*33+byte(text,j))%4294967296 end
+    local key=n..":"..string.format("%.0f",h)
+    if n<=32 then
+        if shortCount>=4000 then short,shortCount={},0 end
+        short[text]=key; shortCount=shortCount+1
+    end
+    return key
 end
 S.fingerprint=fingerprint
 -- a second hash with other constants, only to confirm a "same:" reference
 function S.fingerprint2(text)
-    local h=0
-    for i=1,#text,64 do
-        local bytes={text:byte(i,math.min(i+63,#text))}
-        for j=1,#bytes do h=(bytes[j]+h*65599)%4294967296 end  -- sdbm (Lua 5.1 has no ~)
+    local h,n=0,#text
+    local stop=n-n%4
+    for i=1,stop,4 do
+        local a,b,c,d=byte(text,i,i+3)
+        h=(a+h*65599)%4294967296       -- sdbm (Lua 5.1 has no ~)
+        h=(b+h*65599)%4294967296
+        h=(c+h*65599)%4294967296
+        h=(d+h*65599)%4294967296
+        if i%4096==1 and pause then pause() end
     end
+    for j=stop+1,n do h=(byte(text,j)+h*65599)%4294967296 end
     return h
 end
 -- 14.12.2026 (real session, 18,092 Lua errors): a protected value (secret) must not even be compared; it
@@ -237,17 +278,35 @@ end
 -- action slots). Inside a pass every entry runs as a coroutine and pauses here once the frame's time is used,
 -- so no single entry takes more than about FRAME_MS per frame.
 local passCo,deadline,clockFn
+S.clock=function() return (rawget(_G,"GetTime") or os.time)() end
 function pause()
     if passCo and deadline and coroutine.running()==passCo and clockFn()>=deadline then
         coroutine.yield()
     end
 end
 if ns.MeterFormat then ns.MeterFormat.breathe=pause end
+-- R4-175: a single question to the client cannot be interrupted. One that takes SLOW_MS or longer is counted under
+-- its own name ("query:<name>" in economy.performance), so a stutter names its cause. From REST_MS on it is
+-- asked again only after REST_SECONDS while its answer stays the same; a changed answer ends the rest.
+S.SLOW_MS,S.REST_MS,S.REST_SECONDS=1,4,300
+local slowAt,changedAt,slowOnce={},{},{}
+local function timed(start)
+    local now=E.read(debugprofilestop)
+    if type(now)~="number" or not current then return end
+    local ms=now-start
+    if ms>=S.SLOW_MS and E.tally then E.tally("query:"..current,math.floor(ms*1000)) end
+    -- the game's memory cleaning can fall into any question: only one that is slow twice running rests
+    if ms<S.REST_MS then slowOnce[current]=nil
+    elseif slowOnce[current] then slowAt[current]=S.clock()
+    else slowOnce[current]=true end
+end
 local function answer(f,...)
     pause()
+    local start=clockFn and clockFn()
     S.inCall=true
     local ok,n,values=pack(pcall(f,...))
     S.inCall=false
+    if start then timed(start) end
     if not ok then ended(1); return false end
     if E.restricted then
         for i=1,n do if E.restricted(values[i]) then ended(2); return false end end
@@ -408,6 +467,7 @@ local function write(name,key,out,n,reason,any)
         end
     end
     last[name]=key
+    if current then changedAt[current]=S.clock() end
     if not (J.active and J.inWorld) or J.loggingOut then return end
     reason=first and reason~="census" and "first" or (reason or "change")
     local rtype=rowType(name)
@@ -569,7 +629,6 @@ end
 -- The last queries asked, for the diagnosis when the client refuses one of OmniView's calls.
 local recent,recentAt={},0
 local onceDone,everyAt={},{}
-S.clock=function() return (rawget(_G,"GetTime") or os.time)() end
 -- After S.FUSE refusals only queries go on that were already asked in this session without one (R4-145: an update
 -- may lock some functions; the others keep recording, and the next session gets past the refused ones).
 local proven={}
@@ -655,6 +714,8 @@ function S.ask(entry,reason)
         if everyAt[name] and t-everyAt[name]<entry.every then return end
         everyAt[name]=t
     end
+    local slow=reason~="event" and slowAt[name]
+    if slow and (changedAt[name] or 0)<slow and S.clock()-slow<S.REST_SECONDS then return end
     current=name
     recentAt=recentAt%8+1
     recent[recentAt]=name
@@ -747,7 +808,11 @@ local function privateCvar(name)
     for p in S.PRIVATE_CVAR:gmatch("[^|]+") do if name:find(p) then return true end end
     return false
 end
+-- R4-175: the list of settings is 2,000 tables from the client. Its names are kept for CVAR_LIST_SECONDS.
+S.CVAR_LIST_SECONDS=600
+local cvarNames,cvarAt
 local function cvars()
+    if cvarNames and S.clock()-cvarAt<S.CVAR_LIST_SECONDS then return cvarNames end
     local out={}
     -- the client documents it without namespace (ConsoleGetAllCommands); 0.2.44 asked C_Console and got nothing
     local C=rawget(_G,"C_Console")
@@ -756,12 +821,14 @@ local function cvars()
     if get then ok,all=pcall(get) end
     if not ok then all=nil end
     local cvarType=Enum and Enum.ConsoleCommandType and Enum.ConsoleCommandType.Cvar or 0
-    for _,c in ipairs(type(all)=="table" and all or {}) do
+    for i,c in ipairs(type(all)=="table" and all or {}) do
+        if i%64==0 then pause() end
         if type(c)=="table" and c.commandType==cvarType and type(c.command)=="string" and not privateCvar(c.command) then
             out[#out+1]=c.command
         end
     end
     table.sort(out)
+    if #out>0 then cvarNames,cvarAt=out,S.clock() end
     return out
 end
 S.cvars=cvars
@@ -961,7 +1028,7 @@ function S.see(kind,value)
     seen[id]=true
     kindCount[kind]=(kindCount[kind] or 0)+1
     idCount=idCount+1
-    idQueue[#idQueue+1]={kind,id}
+    idTail=idTail+1; idQueue[idTail]={kind,id}
 end
 -- Kind of ID a field name stands for: the known ones, or "<thing>ID" as the kind "thing" (recipeID, widgetID, …).
 local kindCache={}
@@ -1036,17 +1103,26 @@ function S.resume(entry,...)
     end
     return true
 end
+-- R4-175: an ID is asked up to 60 queries. They are spread like the rest (before: one whole ID per frame at least,
+-- noticeable with a new installation, where every spell and item is new).
 local function askIds(clock,begin)
-    while #idQueue>0 do
-        local job=table.remove(idQueue,1)
-        for _,name in ipairs(idEntries(job[1]) or {}) do
+    while idQueue[idHead] do
+        local job=idQueue[idHead]
+        local list=idEntries(job[1]) or {}
+        while idNext<=#list do
+            local name=list[idNext]
+            idNext=idNext+1
             if not stopped(name) and not broken[name] and not halted[name] and not S.crashed()[name] then
                 local f=resolve(name)
                 current=name
                 if f and not pcall(askArgs,f,name.."{"..job[2].."}",nil,job[2]) then broken[name]=true end
+                if begin and clock()-begin>=(S.frameMs or S.FRAME_MS) and idNext<=#list then return end
             end
         end
-        if begin and clock()-begin>=S.FRAME_MS then return end
+        idQueue[idHead]=nil
+        idHead,idNext=idHead+1,1
+        if not idQueue[idHead] then idQueue,idHead,idTail={},1,0 end
+        if begin and clock()-begin>=(S.frameMs or S.FRAME_MS) then return end
     end
 end
 S.askIds=function() askIds() end
@@ -1056,10 +1132,11 @@ function S.step(count,now)
     local list=ns.ClientGetters
     if not started or type(list)~="table" or #list==0 then return end
     if S.censusDue and S.census then S.censusDue=false; pcall(S.census) end
-    if #idQueue>0 then
+    if idQueue[idHead] then
         local clock=type(debugprofilestop)=="function" and debugprofilestop
+        clockFn=clock
         askIds(clock,clock and clock())
-        if #idQueue>0 then return end
+        if idQueue[idHead] then return end
     end
     now=now or (read(GetTime) or 0)
     if not cursor then
@@ -1068,7 +1145,7 @@ function S.step(count,now)
     end
     local clock=not count and type(debugprofilestop)=="function" and debugprofilestop
     local begin=clock and clock()
-    clockFn,deadline=clock,begin and begin+S.FRAME_MS
+    clockFn,deadline=clock,begin and begin+(S.frameMs or S.FRAME_MS)
     if passCo then
         -- the entry paused in an earlier frame goes on
         if not S.resume(list[cursor]) then return end
@@ -1086,7 +1163,7 @@ function S.step(count,now)
         end
         prove(entry)
         cursor=cursor+1
-        if begin and clock()-begin>=S.FRAME_MS then break end
+        if begin and clock()-begin>=(S.frameMs or S.FRAME_MS) then break end
     end
     if cursor>#list then cursor=nil; return true end
 end
@@ -1105,6 +1182,7 @@ end
 function S.stop() meterStop(last); S.flush("stop"); started=false end
 S.reset=function()
     broken,indexed,seenId,idQueue,idCount,idQueries,crashed={},{},{},{},0,nil,nil
+    idHead,idNext,idTail,slowAt,changedAt,cvarNames=1,1,0,{},{},nil
     kindCount={}
     outcome,current={},nil
     S.flush("reset")
@@ -1117,19 +1195,35 @@ end
 S.broken=function(name) return broken[name]==true end
 
 -- Entries asked when their event comes (on=EVENT), e.g. the details of a loss of control.
+-- R4-175: entries with again={events} rarely change and are asked every N seconds (every=N); one of their events
+-- makes them due in the next pass, as before. The index is built once per list.
+local byEvent,byEventOf
+local function eventIndex()
+    local list=ns.ClientGetters or {}
+    if byEventOf~=list then
+        byEvent,byEventOf={},list
+        for _,entry in ipairs(list) do
+            for _,event in ipairs(entry.again or {entry.on}) do
+                local at=byEvent[event]
+                if not at then at={}; byEvent[event]=at end
+                at[#at+1]=entry
+            end
+        end
+    end
+    return byEvent
+end
+S.eventIndex=eventIndex
 function S.onEvent(event)
     if not started then return end
-    for _,entry in ipairs(ns.ClientGetters or {}) do
-        if entry.on==event then S.safeAsk(entry,"event") end
+    for _,entry in ipairs(eventIndex()[event] or {}) do
+        if entry.on==event then S.safeAsk(entry,"event") else everyAt[entry[1]]=nil end
     end
 end
 if type(CreateFrame)=="function" then
     local frame=CreateFrame("Frame")
     if frame and frame.RegisterEvent then
         E.on("OMNIVIEW_SESSION_STARTED",function()
-            local wanted={}
-            for _,entry in ipairs(ns.ClientGetters or {}) do if entry.on then wanted[entry.on]=true end end
-            for event in pairs(wanted) do pcall(frame.RegisterEvent,frame,event) end
+            for event in pairs(eventIndex()) do pcall(frame.RegisterEvent,frame,event) end
         end)
         frame:SetScript("OnEvent",function(_,event) if J.active and J.inWorld and not J.loggingOut then E.measure("state-trigger",S.onEvent,event) end end)
     end
@@ -1137,11 +1231,12 @@ if type(CreateFrame)=="function" then
         -- QA-054: in a frame that is already busy (a crowd of nameplates, a burst of events) the background
         -- pass waits. Nothing is left out, it only runs a little later; after MAX_YIELD frames it runs anyway.
         local yielded=0
-        frame:SetScript("OnUpdate",function()
+        frame:SetScript("OnUpdate",function(_,elapsed)
             if not (J.active and J.inWorld) or J.loggingOut then return end
             local waiting=ns.CombatJournal and ns.CombatJournal.sightingQueue and ns.CombatJournal.sightingQueue()>0
             if yielded<S.MAX_YIELD and (waiting or E.frameLoad()>=S.BUSY_US) then yielded=yielded+1; return end
             yielded=0
+            S.frameMs=S.budget(elapsed)
             E.measure("state-queries",S.step)
         end)
     end
@@ -1206,6 +1301,7 @@ end
 E.on("OMNIVIEW_SESSION_STARTED",function()
     outcome={}
     broken,indexed,seenId,idQueue,idCount,idQueries,crashed={},{},{},{},0,nil,nil
+    idHead,idNext,idTail,slowAt,changedAt,cvarNames=1,1,0,{},{},nil
     kindCount={}
     halted,current,S.fused,S.refusals={},nil,nil,0
     for name in pairs(proven) do proven[name]=nil end

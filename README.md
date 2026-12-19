@@ -40,7 +40,7 @@ The game limits how much an addon can store. The OmniView Companion runs outside
 - adds damage, healing and deaths from the game's combat log (`/combatlog`),
 - writes large exports and keeps backups.
 
-It works after WoW is closed. An optional switch (off by default) refreshes the combat results every two minutes while you play; they show up after `/reload`. Bug reports and suggestions are sent only when you send them yourself.
+It works after WoW is closed. While you play it also refreshes the combat results every minute (a switch turns this off); they show up after `/reload`. Bug reports and suggestions are sent only when you send them yourself.
 
 - Download: [OmniViewCompanion-windows.zip](https://github.com/GreenTOASTY/OmniView/releases/latest/download/OmniViewCompanion-windows.zip) (all versions: [Releases](https://github.com/GreenTOASTY/OmniView/releases))
 - Unzip and start `OmniViewCompanion/OmniViewCompanion.exe`. The program is not signed, so Windows shows "Windows protected your PC" on first start: choose "More info", then "Run anyway".

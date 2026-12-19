@@ -260,10 +260,41 @@ function X.sessionList(max)
             else e.from,e.to=math.min(e.from,span[1]),math.max(e.to,span[2]) end
         end
     end
-    table.sort(list,function(a,b) return a.from>b.from end)
-    while max and #list>max do list[#list]=nil end
     local J=ns.ReloadedJournal
     local store=J and J.store
+    local base=store and store.base or 0
+    -- R4-174 (owner 19.12.2026): "wo sind meine ganzen sessions hin?" The statistics start anew with a merged journal
+    -- and know only what is in the save file. The login rows of archived sessions stay pinned in the store; their
+    -- first and last time come with the Companion's receipt (ns.ArchivedSessions, Companion 81).
+    local stream=store and store.data and store.data.stream
+    local receipt=ns.ArchiveReceipt
+    local known=type(ns.ArchivedSessions)=="table" and ns.ArchivedSessions.stream==stream and ns.ArchivedSessions.spans or nil
+    local archive=type(receipt)=="table" and receipt.stream==stream
+    for seq,kind in pairs(store and store.contextKinds or {}) do
+        if kind=="session.started@1" and not byId[seq] and (seq>base or archive) then
+            local row=store:Get(seq)
+            if row and row.observedAt then
+                local e={id=seq,from=row.observedAt}
+                byId[seq]=e; list[#list+1]=e
+            end
+        end
+    end
+    for i=#list,1,-1 do
+        local e=list[i]
+        e.archived=e.id<=base
+        local span=e.archived and type(known)=="table" and known[e.id]
+        if type(span)=="table" and type(span[1])=="number" and type(span[2])=="number" then
+            e.from,e.to=math.min(e.from,span[1]),math.max(e.to or span[2],span[2])
+        elseif type(known)=="table" and e.id<=(ns.ArchivedSessions.through or 0) and not e.to then
+            table.remove(list,i) -- removed from the archive by the player
+        end
+    end
+    table.sort(list,function(a,b) if a.from~=b.from then return a.from>b.from end return a.id>b.id end)
+    for i,e in ipairs(list) do
+        -- end not known yet: it lies before the next login, enough for the period of an order
+        if not e.to then e.guess,e.to=true,math.max(e.from,list[i-1] and list[i-1].from or e.from+86400) end
+    end
+    while max and #list>max do list[#list]=nil end
     for _,e in ipairs(list) do
         local ok,row=pcall(function() return store and store:Get(e.id) end)
         if ok and row and row.type=="session.started@1" then
@@ -282,6 +313,80 @@ function X.sessions()
     local set={}
     for _,id in ipairs(ids) do if type(id)=="number" then set[id]=true end end
     return next(set) and set or nil
+end
+
+-- R4-174: chosen sessions whose rows have (partly) left the save file.
+function X.archivedChosen()
+    local store=ns.ReloadedJournal and ns.ReloadedJournal.store
+    local archived,all=0,0
+    for id in pairs(X.sessions() or {}) do
+        all=all+1
+        if store and id<=store.base then archived=archived+1 end
+    end
+    return archived,all
+end
+
+-- R4-174 (owner 19.12.2026): "die sollen alle aufgeführt werden ... mit der info dass sie aus dem archiv geladen
+-- werden müssen". A view of the store that also reads the rows of chosen archived sessions from the local history
+-- add-on (Workspace/History.lua). Without such a choice it is the store itself. Rows the history no longer holds
+-- are counted and named, never left out silently.
+local archiveView
+X.ARCHIVE_CACHE=16 -- opened archive segments while an export is made
+function X.reader(store,fresh)
+    local H=ns.WorkspaceHistory
+    local base=store.base or 0
+    if base==0 or not H or not H.through or X.archivedChosen()==0 then archiveView=nil; return store end
+    local key=tostring(store)..":"..base..":"..selectionRevision
+    if archiveView and archiveView.key==key and not fresh then return archiveView end
+    archiveView=nil
+    local through=H.through(store.data and store.data.stream)
+    if not through then return store end
+    local spans=type(ns.ArchivedSessions)=="table" and ns.ArchivedSessions.stream==store.data.stream and ns.ArchivedSessions.spans or {}
+    local starts={}
+    for seq,kind in pairs(store.contextKinds) do if kind=="session.started@1" then starts[#starts+1]=seq end end
+    table.sort(starts)
+    local ranges={}
+    for i,id in ipairs(starts) do
+        if X.sessions()[id] then
+            local last=type(spans[id])=="table" and type(spans[id][3])=="number" and spans[id][3] or (starts[i+1] or base+1)-1
+            ranges[#ranges+1]={id,math.min(last,base)}
+        end
+    end
+    local at=1
+    local view={key=key,archive=true,lost=0}
+    local seen,tries={},{}
+    -- asked with rising numbers, so the last range is nearly always the right one
+    local lowest,highest=ranges[1] and ranges[1][1] or 0,ranges[1] and ranges[#ranges][2] or -1
+    function view.holds(seq)
+        if seq<lowest or seq>highest or store.pinned[seq] then return false end
+        local r=ranges[at]
+        if r and seq>=r[1] and seq<=r[2] then return true end
+        for i,e in ipairs(ranges) do if seq>=e[1] and seq<=e[2] then at=i; return true end end
+        return false
+    end
+    function view:NeedsDecode(seq)
+        if not view.holds(seq) then return store:NeedsDecode(seq) end
+        if seq>through or (tries[seq] or 0)>2 then return false end
+        return H.NeedsDecode(seq,true)
+    end
+    function view:Prefetch(seq,pause)
+        if not view.holds(seq) then return store:Prefetch(seq,pause) end
+        tries[seq]=(tries[seq] or 0)+1
+        return H.Prefetch(seq,pause,true)
+    end
+    function view:Get(seq)
+        if not view.holds(seq) then return store:Get(seq) end
+        local row=seq<=through and H.Get(seq) or nil
+        if row and store.schemas[row.type] then return row end
+        if not seen[seq] then seen[seq]=true; view.lost=view.lost+1 end
+        return nil
+    end
+    archiveView=setmetatable(view,{__index=store})
+    return archiveView
+end
+function X.archiveReady()
+    local store=ns.ReloadedJournal and ns.ReloadedJournal.store
+    return store~=nil and X.reader(store).archive==true
 end
 
 -- ids: chosen sessions (nil or empty = all). The period follows the chosen sessions.
@@ -318,7 +423,8 @@ function X.previewKey()
     local store=ns.ReloadedJournal and ns.ReloadedJournal.store
     local stats=ns.JournalStats
     return table.concat({tostring(store),store and store.size or 0,store and store.base or 0,
-        selectionRevision,tostring(stats and stats.ready),ns.Locale and ns.Locale.lang() or "de"},":")
+        selectionRevision,tostring(X.archivedChosen()>0 and type(InCombatLockdown)=="function" and InCombatLockdown() or false),
+        tostring(stats and stats.ready),ns.Locale and ns.Locale.lang() or "de"},":")
 end
 
 function X.setMultipart(on)
@@ -831,10 +937,15 @@ local function segmentGate(store,async)
         end
         deadline=clock()+X.FRAME_MS
         local ok,err=coroutine.resume(opener)
-        if not ok then opener=nil; error(err,0) end
+        if not ok then
+            opener=nil
+            if store.archive then return true end -- a damaged archive segment: its rows count as missing
+            error(err,0)
+        end
         if coroutine.status(opener)~="dead" then return false end
         opener=nil
-        return true
+        -- an archived row may need a second segment (the bulky part of raw rows)
+        return not (store.archive and store:NeedsDecode(seq))
     end
 end
 
@@ -845,6 +956,7 @@ function X.run(options)
     local J=ns.ReloadedJournal
     local store=J and J.store
     if not store then return nil,"journal" end
+    store=X.reader(store)
     if X.running or (X.fitting and not options.window) then return nil,"running" end
     local s=X.settings()
     local lang=options.lang or (ns.Locale and ns.Locale.lang()) or "de"
@@ -882,7 +994,7 @@ function X.run(options)
     local bodyBytes=0
     X.running=true
 
-    local function visible(n) return n>store.base or store.pinned[n] end
+    local function visible(n) return n>store.base or store.pinned[n] or (store.archive and store.holds(n)) end
     local function inRange(at,index)
         if not at or at>hi or (at==hi and toSeq and index>toSeq) then return false end
         return not lo or at>lo or (at==lo and (not fromSeq or index>=fromSeq))
@@ -1064,6 +1176,11 @@ function X.run(options)
                 and "ältere Ereignisse sind vom Companion archiviert und nur über dessen Export enthalten"
                 or "older events are archived by the Companion and only included in its export")
         end
+        if store.archive then
+            head[#head+1]="@archive missing="..store.lost.." "..(lang=="de"
+                and "gewählte Sitzungen aus dem Archiv im Spiel geladen. Laufwege können dort weniger Punkte haben und ohne Blickrichtung, Leben und Energie sein. missing = Einträge dieser Sitzungen, die nur noch der Companion hat."
+                or "chosen sessions were loaded from the archive in the game. Movement there may have fewer points and no facing, health and power. missing = records of these sessions that only the Companion still has.")
+        end
         local left,skipped={},0
         for kind,n in pairs(omitted) do
             left[#left+1]=kind.."="..n
@@ -1212,8 +1329,11 @@ end
 -- Check the whole selection first. Only the explicit optimize action searches subperiods.
 function X.prepare(now,onDone,limit,optimize,multipart)
     if X.running or X.fitting then return nil,"running" end
-    local store=ns.ReloadedJournal and ns.ReloadedJournal.store
-    if not store then return nil,"journal" end
+    local live=ns.ReloadedJournal and ns.ReloadedJournal.store
+    if not live then return nil,"journal" end
+    -- data add-ons must not be opened in combat
+    if X.archivedChosen()>0 and type(InCombatLockdown)=="function" and InCombatLockdown() then return nil,"combat" end
+    local store=X.reader(live,true)
     now=now or time()
     local s=X.settings()
     X.lastFit=nil
@@ -1246,15 +1366,24 @@ function X.prepare(now,onDone,limit,optimize,multipart)
     local ready=segmentGate(store,async)
     local result,reason
     X.fitting=true
+    if store.archive then
+        store.oldCache,ns.WorkspaceHistory.CACHE=ns.WorkspaceHistory.CACHE,X.ARCHIVE_CACHE
+    end
 
     local function done(window,err)
+        if store.archive then
+            local H=ns.WorkspaceHistory
+            H.CACHE=store.oldCache or H.CACHE
+            H.forget()
+            if window then window.archive,window.lost=true,store.lost end
+        end
         X.fitting=false
         X.lastFit=window
         result,reason=window,err
         if onDone then onDone(window,err) end
     end
     local function changed()
-        return not ns.ReloadedJournal or ns.ReloadedJournal.store~=store or store.base~=base or store.size<stop
+        return not ns.ReloadedJournal or ns.ReloadedJournal.store~=live or live.base~=base or live.size<stop
             or (ns.JournalStats and ns.JournalStats.ready)~=statsReady
             or selectionRevision~=revision or X.profile()~=profile or s.pseudonymize~=pseudo or (ns.Locale and ns.Locale.lang()~=lang)
     end
@@ -1603,7 +1732,7 @@ function X.prepare(now,onDone,limit,optimize,multipart)
         local more=frameBudget(async)
         while seq<stop and more() do
             local i=seq+1
-            if i>base or store.pinned[i] then
+            if i>base or store.pinned[i] or (store.archive and store.holds(i)) then
                 if not ready(i) then return false end
                 local row=store:Get(i)
                 if row then

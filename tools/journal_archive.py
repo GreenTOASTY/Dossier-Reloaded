@@ -2,7 +2,9 @@
 import argparse
 import hashlib
 import json
+import lzma
 import math
+import os
 import re
 import sys
 import tempfile
@@ -127,6 +129,44 @@ def scalar(kind, value, previous):
     return kind=="ref" and integer(value) and 1<=value<=previous
 
 
+# R4-176: a part lies on the disk as part-NNNNNN.json.xz (a tenth of the size). The manifest keeps length and checksum
+# of the content itself, so a packed and an unpacked archive have the same id.
+PACKED = ".xz"
+PART_LIMIT = 512 * 1024**2
+
+
+def part_file(folder, name):
+    """The stored file of a part. An interrupted packing can leave both; then the unpacked one counts."""
+    path = Path(folder) / name
+    return path if path.is_file() else path.with_name(name + PACKED)
+
+
+def read_part(path):
+    raw = sv.bounded(path)
+    if Path(path).suffix != PACKED:
+        return raw
+    try:
+        unpacker = lzma.LZMADecompressor()
+        out = unpacker.decompress(raw, PART_LIMIT)
+        require(unpacker.eof and not unpacker.unused_data, "Part checksum")
+        return out
+    except lzma.LZMAError as error:
+        raise Invalid("Part checksum") from error
+
+
+def write_part(folder, name, raw):
+    """Writes a part packed and reads it back before it counts. Returns the path."""
+    final = Path(folder) / (name + PACKED)
+    temp = final.with_name(final.name + ".tmp")
+    with open(temp, "wb") as handle:
+        handle.write(lzma.compress(raw, preset=6))
+        handle.flush()
+        os.fsync(handle.fileno())
+    require(lzma.decompress(temp.read_bytes()) == raw, "Part checksum")
+    os.replace(temp, final)
+    return final
+
+
 class Rows:
     """Rows of the archive, read part by part on demand (PLAN block 3: an archive of several years does not fit
     into memory), with the live rows of the save file behind them. Read only; behaves like a list of rows."""
@@ -148,7 +188,7 @@ class Rows:
         rows = self.cache.get(at)
         if rows is None:
             _, count, path, checksum = self.parts[at]
-            raw = sv.bounded(path)
+            raw = read_part(path)
             require(sha(raw) == checksum, "Part checksum")
             rows = decode(raw)
             require(isinstance(rows, list) and len(rows) == count, "Teilinhalt")
@@ -455,8 +495,10 @@ def chain(paths, *, verified_prefix=None, trust=False):
                     and part["name"]==name and integer(part["first"]) and part["first"]==total+1, "Teilreihenfolge")
             require(integer(part["count"]) and 1<=part["count"]<=SEGMENT
                     and total+part["count"]<=m["last"], "Teilanzahl")
-            require(integer(part["bytes"]) and (folder/name).stat().st_size==part["bytes"], "Part checksum")
-            parts.append((total,part["count"],folder/name,part["sha256"]))
+            stored=part_file(folder,name)
+            size=stored.stat().st_size
+            require(integer(part["bytes"]) and (stored.suffix==PACKED or size==part["bytes"]), "Part checksum")
+            parts.append((total,part["count"],stored,part["sha256"]))
             total+=part["count"]
         require(total==m["last"], "Incomplete archive")
         if seen:
@@ -486,7 +528,7 @@ def export(source, dest, parents=(), stats=None):
             batch=rows[offset:offset+SEGMENT]
             raw=packed(batch)
             name=f"part-{i:06}.json"
-            (stage/name).write_bytes(raw)
+            write_part(stage,name,raw)
             parts.append(dict(name=name,first=offset+1,count=len(batch),bytes=len(raw),sha256=sha(raw)))
         manifest=dict(format=1,schema=1,rules=1,stream=stream,catalog=catalog,
                       first=start+1,last=len(rows),parent=parent_id,parts=parts)

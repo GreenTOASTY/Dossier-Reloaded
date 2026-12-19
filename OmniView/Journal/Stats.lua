@@ -111,6 +111,9 @@ end
 
 -- Live: called by Runtime:Emit after each successful append.
 function S.add(seq,kind,fields,at,session,actor)
+    -- R4-174: while attach() still catches up, it also reaches this row. Counting it here moved `upto` past every
+    -- row not counted yet, and they were left out for good (about 50,000 of them in the owner's merged journal).
+    if S.ready==false then return end
     local d=data()
     if d then count(d,seq,kind,fields,at,session,actor) end
 end
@@ -119,6 +122,12 @@ end
 function S.attach(store)
     local d=data()
     if not d or not store then return end
+    -- R4-174: repairs statistics with such a gap, as long as every row they cover is still in the save file
+    if d.since and d.since>store.base and d.upto-d.since>1000 then
+        local counted=0
+        for _,bucket in pairs(d.days) do for _,t in pairs(bucket.types) do counted=counted+t[1] end end
+        if counted<(d.upto-d.since+1)*0.9 then d.days,d.upto,d.since,d.last={},store.base,nil,nil end
+    end
     if d.upto<store.base then
         d.since=d.since or (store.base+1)
         d.upto=store.base

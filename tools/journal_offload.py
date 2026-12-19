@@ -20,7 +20,7 @@ import time
 from backup_paths import OLD_NAME, closed, game_folder
 from economy_audit import stable_copies
 from journal_archive import (ARCHIVE_ROOT, REMOVED, SEGMENT, Rows, chain, increments, kept_contract, packed, parse_saved, publish_new, require,
-                             root_journal, safe_output, sha, with_removed)
+                             root_journal, safe_output, sha, with_removed, write_part)
 from savedvariables import Reader, bounded, read
 
 GAME = game_folder()
@@ -99,6 +99,29 @@ def paths_lua(paths):
     return "ns.StoragePaths={" + ",".join(fields) + "}\n" if fields else ""
 
 
+def session_spans(rows, through):
+    """R4-174: first time, last time and last row number of every session that began in rows 1..through, for the session list in the game."""
+    spans = {}
+    for seq, row in enumerate(rows, 1):
+        at, session = row[1], row[2]
+        if type(at) is not int or type(session) is not int or not 0 < session <= through or row[0] == REMOVED:
+            continue
+        span = spans.get(session)
+        if span is None:
+            spans[session] = [at, at, seq]
+        else:
+            span[0], span[1], span[2] = min(span[0], at), max(span[1], at), seq
+    return spans
+
+
+def sessions_lua(receipt):
+    if receipt.get("sessions") is None:
+        return ""
+    spans = ",".join(f"[{int(s)}]={{{int(a)},{int(b)},{int(n)}}}" for s, (a, b, n) in sorted(receipt["sessions"].items()))
+    return (f"ns.ArchivedSessions={{stream={lua_string(receipt['stream'])},through={int(receipt['through'])},"
+            f"spans={{{spans}}}}}\n")
+
+
 def receipt_lua(receipt):
     checks = ",".join(f"[{g}]={lua_string(v)}" for g, v in sorted(receipt["checks"].items()))
     measurement = receipt.get("storage")
@@ -109,7 +132,8 @@ def receipt_lua(receipt):
         fields = f"ns.StorageReceipt={{version=1,{values}}}\n"
     return ("local _,ns=...\n-- Local receipt of tools/journal_offload.py, data only (P5.32).\n"
             f"ns.ArchiveReceipt={{version=1,stream={lua_string(receipt['stream'])},through={receipt['through']},"
-            f"archive={lua_string(receipt['archive'])},checks={{{checks}}}}}\n" + fields + paths_lua(receipt.get("paths")))
+            f"archive={lua_string(receipt['archive'])},checks={{{checks}}}}}\n" + fields + paths_lua(receipt.get("paths"))
+            + sessions_lua(receipt))
 
 
 def shared_receipt_lua(receipt):
@@ -117,7 +141,8 @@ def shared_receipt_lua(receipt):
     body = receipt_lua(receipt).split("\n", 2)[2]
     parts = []
     for line in body.splitlines():
-        for key, name in (("ns.ArchiveReceipt=", "archive"), ("ns.StorageReceipt=", "storage"), ("ns.StoragePaths=", "paths")):
+        for key, name in (("ns.ArchiveReceipt=", "archive"), ("ns.StorageReceipt=", "storage"), ("ns.StoragePaths=", "paths"),
+                          ("ns.ArchivedSessions=", "sessions")):
             if line.startswith(key):
                 parts.append(name + "=" + line[len(key):])
     return ("-- Written by the OmniView Companion (P5.32, R4-168): archive receipt, data only.\n"
@@ -168,7 +193,7 @@ def write_receipt(addons, receipt):
 def archive_stamps(parts):
     stamps = []
     for folder in parts:
-        for path in [folder / "manifest.json", *sorted(folder.glob("part-*.json"))]:
+        for path in [folder / "manifest.json", *sorted(folder.glob("part-*"))]:
             info = path.stat()
             stamps.append((path, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino))
     return stamps
@@ -221,7 +246,7 @@ def archive_rows(stream, catalog, rows, archive, *, snapshot=None):
             for i, offset in enumerate(range(start, len(rows), SEGMENT), 1):
                 raw = packed(rows[offset:offset + SEGMENT])
                 part = f"part-{i:06}.json"
-                (stage / part).write_bytes(raw)
+                write_part(stage, part, raw)
                 manifest_parts.append(dict(name=part, first=offset + 1, count=len(rows[offset:offset + SEGMENT]),
                                            bytes=len(raw), sha256=sha(raw)))
             manifest = dict(format=1, schema=1, rules=1, stream=stream, catalog=catalog, first=start + 1,
@@ -540,7 +565,7 @@ def seed_removed(stream, catalog, base, pinned, rows, archive):
     return base
 
 
-def offload(account_file, addons, archive=ARCHIVE_ROOT, keep=KEEP, *, storage=None, paths=None, vault=None):
+def offload(account_file, addons, archive=ARCHIVE_ROOT, keep=KEEP, *, storage=None, paths=None, vault=None, progress=None):
     """One account file copy -> archive increment, verified chain, receipt. Returns a summary."""
     roots = read(account_file)
     db = roots.get("OmniViewDB")
@@ -554,6 +579,9 @@ def offload(account_file, addons, archive=ARCHIVE_ROOT, keep=KEEP, *, storage=No
     if seeded is None:
         placeholders = seed_removed(stream, parsed[1], base, parsed[3], parsed[4], archive)
         seeded = dict(snapshot=None, events=0, placeholders=placeholders) if placeholders else None
+    # R4-176: older archives take the form of this version: packed files, older row formats. Nothing is lost by it.
+    import journal_upgrade
+    upgraded = journal_upgrade.run(archive, stream, base, catalog, progress=progress)
     snapshot = archive_snapshot(stream, archive)
     _, catalog, rows = from_saved(db["reloaded"], archive, parsed=parsed, verified_prefix=snapshot[1])
     aid, parts = archive_rows(stream, catalog, rows, archive, snapshot=snapshot)
@@ -567,14 +595,15 @@ def offload(account_file, addons, archive=ARCHIVE_ROOT, keep=KEEP, *, storage=No
         receipt["storage"] = dict(storage(stream), accountBytes=Path(account_file).stat().st_size,
                                   accountThrough=len(rows))
     receipt["paths"] = paths
+    receipt["sessions"] = session_spans(rows, receipt["through"])
     write_receipt(addons, receipt)
     return dict(stream=stream[:12], events=len(rows), archived=len(rows), increments=parts, in_file_from=base + 1,
-                seeded=seeded,
+                seeded=seeded, upgraded=upgraded,
                 release_through=receipt["through"], segments=len(receipt["checks"]), receipt=RECEIPT.as_posix(),
                 history=history and history["bytes"])
 
 
-def main(game=GAME, archive=None, keep=KEEP, *, vault=None, exports=None, combat_cache=None, backup_progress=None, places=None):
+def main(game=GAME, archive=None, keep=KEEP, *, vault=None, exports=None, combat_cache=None, backup_progress=None, places=None, upgrade_progress=None):
     closed()
     from backup_paths import backup_folder, journal_archive
     from history_vault import backup
@@ -601,7 +630,8 @@ def main(game=GAME, archive=None, keep=KEEP, *, vault=None, exports=None, combat
         # QA-061: the storage page in the game names the folders, without the Windows user name
         shown = dict(archive=shown_path(Path(vault).resolve().parent),
                      exports=shown_path(Path(exports).resolve()) if exports is not None else None)
-        results = [offload(copy, game / "Interface/AddOns", archive, keep, storage=storage, paths=shown, vault=vault)
+        results = [offload(copy, game / "Interface/AddOns", archive, keep, storage=storage, paths=shown, vault=vault,
+                           progress=upgrade_progress)
                    for copy in journals]
     for r in results:
         r["vault_snapshot"] = snapshot

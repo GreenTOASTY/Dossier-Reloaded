@@ -62,6 +62,13 @@ local TEXT={
         EX_PART_LAST="Wenn du diesen letzten Teil gesendet hast, stelle im Chat deine Frage zum gesamten Export.",
         EX_PART_TOO_LARGE="Ein Teil passt nicht in eine Nachricht. Wähle weniger Quellen oder nutze den erweiterten Export.",
         EX_ARCHIVE="Für archivierte Daten, einzelne Kampflog-Treffer und große Dateien gibt es den erweiterten Export mit dem Companion.",
+        EX_SESSIONS_ARCHIVE="Archiv",EX_SESSIONS_PAGE="%d–%d von %d",EX_SESSIONS_NEWER="Neuere",EX_SESSIONS_OLDER="Ältere",
+        EX_SESSIONS_PAGE_TIP="Blättert durch alle Sitzungen seit der Installation. Das Mausrad geht auch.",
+        EX_SESSIONS_NOTE="„Archiv“: wird erst aus dem Archiv geladen. Dabei kann es kurz ruckeln.",
+        EX_ARCHIVE_LOADING="Sitzungen werden aus dem Archiv geladen. Dabei kann es kurz ruckeln …",
+        EX_ARCHIVE_COMBAT="Archivierte Sitzungen werden erst nach dem Kampf geladen.",
+        EX_ARCHIVE_NONE="Das Archiv fehlt im Spiel. Über „%s“ exportiert der Companion diese Sitzungen.",
+        EX_ARCHIVE_LOST="%s Einträge dieser Sitzungen hat nur noch der Companion („%s“).",
         DLG_TITLE="Erweiterter Export mit dem OmniView Companion",
         DLG_TEXT="Größere Exporte, archivierte Daten und Dateien erstellt der OmniView Companion (Windows) außerhalb des Spiels. Add-ons dürfen keine Webseiten öffnen: Der Link unten ist markiert, mit Strg+C kopieren und im Browser einfügen.\n\nWähle Text (für den Chat mit einer KI) oder SQLite-Datenbank (eine Datei mit allen Einzelheiten des Zeitraums). Das Spiel speichert den Auftrag beim Neuladen der Oberfläche; ein laufender Companion erledigt ihn dann von selbst, ohne dass du WoW schließen musst.",
         DLG_RETRY="Jetzt Oberfläche neu laden",DLG_CLOSE="Schließen",
@@ -125,6 +132,13 @@ local TEXT={
         EX_PART_LAST="After sending this last part, ask your question about the whole export.",
         EX_PART_TOO_LARGE="A part cannot fit into one message. Choose fewer sources or use the extended export.",
         EX_ARCHIVE="Use the extended Companion export for archived data, individual combat log hits and large files.",
+        EX_SESSIONS_ARCHIVE="Archive",EX_SESSIONS_PAGE="%d–%d of %d",EX_SESSIONS_NEWER="Newer",EX_SESSIONS_OLDER="Older",
+        EX_SESSIONS_PAGE_TIP="Turns the pages of all sessions since the installation. The mouse wheel works too.",
+        EX_SESSIONS_NOTE="\"Archive\": has to be loaded from the archive first. The game may stutter briefly.",
+        EX_ARCHIVE_LOADING="Loading sessions from the archive. The game may stutter briefly …",
+        EX_ARCHIVE_COMBAT="Archived sessions are loaded after combat.",
+        EX_ARCHIVE_NONE="The archive is missing in the game. With \"%s\" the Companion exports these sessions.",
+        EX_ARCHIVE_LOST="Only the Companion still has %s records of these sessions (\"%s\").",
         DLG_TITLE="Extended export with the OmniView Companion",
         DLG_TEXT="Larger exports, archived data and files are created by the OmniView Companion (Windows) outside the game. Add-ons may not open web pages: the link below is selected, copy it with Ctrl+C and paste it into your browser.\n\nChoose text (for a chat with an AI) or SQLite database (one file with every detail of the period). The game saves the order when the interface reloads; a running Companion then does it on its own, without closing WoW.",
         DLG_RETRY="Reload interface now",DLG_CLOSE="Close",
@@ -227,7 +241,8 @@ local function build(view)
         return h>0 and ("%d h %02d min"):format(h,m) or ("%d min"):format(math.max(m,seconds>0 and 1 or 0))
     end
     local function openSessions(anchor)
-        local list=X.sessionList(20)
+        local list=X.sessionList()
+        local PAGE=14
         local spans={}
         for _,e in ipairs(list) do spans[e.id]=e end
         local panel=sessionPanel
@@ -245,14 +260,25 @@ local function build(view)
                 if S.ClosePopup then S.ClosePopup() end
                 panel:Hide()
             end)
+            -- R4-174: every session since the installation, page by page (buttons or mouse wheel)
+            panel.newer=Theme.CreateButton(panel,T("EX_SESSIONS_NEWER"),80,22,"default",function() panel.turn(-1) end)
+            panel.older=Theme.CreateButton(panel,T("EX_SESSIONS_OLDER"),80,22,"default",function() panel.turn(1) end)
+            panel.newer:SetTip(T("EX_SESSIONS_PAGE_TIP")); panel.older:SetTip(T("EX_SESSIONS_PAGE_TIP"))
+            panel.page=Theme.CreateText(panel,"GameFontNormalSmall","muted")
+            panel.note=Theme.CreateText(panel,"GameFontNormalSmall","muted")
+            panel:EnableMouseWheel(true)
+            panel:SetScript("OnMouseWheel",function(_,delta) panel.turn(delta>0 and -1 or 1) end)
             sessionPanel=panel
         end
+        local offset,archived=0,false
+        for _,e in ipairs(list) do archived=archived or e.archived end
         panel.title:SetText(#list>0 and T("EX_SESSIONS_TITLE") or T("EX_SESSIONS_NONE"))
         local format=date or os.date
         panel.fill=function()
             local chosen=X.sessions() or {}
             for _,row in ipairs(panel.rows) do row:Hide() end
-            for i,e in ipairs(list) do
+            for i=1,math.min(PAGE,#list-offset) do
+                local e=list[offset+i]
                 local box=panel.rows[i]
                 if not box then
                     box=Theme.CreateCheckbox(panel,"",function(self)
@@ -267,16 +293,38 @@ local function build(view)
                     panel.rows[i]=box
                 end
                 box.id,box.spans=e.id,spans
-                local text=format(dateFormat,e.from).." – "..format("%H:%M",e.to).." · "..(e.name or "?").." · "..duration(e.to-e.from)
+                local text=format(dateFormat,e.from)
+                if not e.guess then text=text.." – "..format("%H:%M",e.to) end
+                text=text.." · "..(e.name or "?")
+                if not e.guess then text=text.." · "..duration(e.to-e.from) end
+                if e.archived then text=text.." · "..T("EX_SESSIONS_ARCHIVE") end
                 if box.label and box.label.SetText then box.label:SetText(text) end
                 box:SetHitRectInsets(0,-400,-3,-3)
                 box:SetChecked(chosen[e.id]==true)
                 box:Show()
             end
+            panel.page:SetText(#list>PAGE and T("EX_SESSIONS_PAGE",offset+1,math.min(offset+PAGE,#list),#list) or "")
+            panel.newer:SetEnabled(offset>0)
+            panel.older:SetEnabled(offset+PAGE<#list)
+        end
+        panel.turn=function(step)
+            local last=math.max(0,math.floor((#list-1)/PAGE)*PAGE)
+            local at=math.max(0,math.min(last,offset+step*PAGE))
+            if at~=offset then offset=at; panel.fill() end
         end
         panel.fill()
-        local height=8+(#list+1)*22+36
-        panel:SetSize(440,height)
+        local paged=#list>PAGE
+        local bottom=36
+        panel.newer:SetShown(paged); panel.older:SetShown(paged)
+        panel.newer:ClearAllPoints(); panel.newer:SetPoint("BOTTOMLEFT",10,bottom+4)
+        panel.older:ClearAllPoints(); panel.older:SetPoint("LEFT",panel.newer,"RIGHT",6,0)
+        panel.page:ClearAllPoints(); panel.page:SetPoint("LEFT",panel.older,"RIGHT",12,0)
+        if paged then bottom=bottom+30 end
+        panel.note:SetText(archived and T("EX_SESSIONS_NOTE") or "")
+        panel.note:ClearAllPoints(); panel.note:SetPoint("BOTTOMLEFT",10,bottom+4)
+        if archived then bottom=bottom+20 end
+        local height=8+(math.min(PAGE,#list)+1)*22+bottom
+        panel:SetSize(480,height)
         panel.all:ClearAllPoints(); panel.all:SetPoint("BOTTOMLEFT",10,8)
         panel.done:ClearAllPoints(); panel.done:SetPoint("BOTTOMRIGHT",-10,8)
         panel:ClearAllPoints()
@@ -616,6 +664,14 @@ local function build(view)
         elseif issue=="too-large" and optimizing then message:SetText(T("EX_NO_OPTIMUM"))
         elseif issue then message:SetText(T(errors[issue] or "EX_FAILED",tostring(issue)))
         else message:SetText("") end
+        if X.archivedChosen()>0 then
+            if issue=="combat" then message:SetText(T("EX_ARCHIVE_COMBAT"))
+            elseif not X.archiveReady() then message:SetText(T("EX_ARCHIVE_NONE",T("EX_EXTENDED")))
+            elseif pending and not optimizing then message:SetText(T("EX_ARCHIVE_LOADING"))
+            elseif preview and (preview.lost or 0)>0 then
+                message:SetText((message:GetText() or "").." "..T("EX_ARCHIVE_LOST",L.number(preview.lost),T("EX_EXTENDED")))
+            end
+        end
         run:SetEnabled(not busy and preview~=nil)
         optimize:SetEnabled(not busy and issue=="too-large" and not settings.multipart)
         extended:SetEnabled(on>0)
@@ -649,6 +705,12 @@ local function build(view)
             if not ok and err and request==current then
                 pending,issue,checkedKey=false,err,key
                 refresh(false)
+                -- R4-174: archived sessions wait for the end of combat
+                local function again()
+                    if request~=current or not view:IsShown() then return end
+                    if InCombatLockdown() then after(1,again) else checkPeriod(fitPeriod) end
+                end
+                if err=="combat" and after then after(1,again) end
             end
         end
         refresh(false)

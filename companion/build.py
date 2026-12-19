@@ -25,7 +25,10 @@ def main():
             "--add-data", f"{ROOT / 'OmniView/Journal/Catalog.lua'}{sep}OmniView/Journal",
             "--add-data", f"{ROOT / 'OmniView/Journal/ClientFields.lua'}{sep}OmniView/Journal",
             "--distpath", str(DIST), "--workpath", str(ROOT / "build"), str(ROOT / "companion/app.py")]
-    return subprocess.call(args)
+    code = subprocess.call(args)
+    # R4-173: PyInstaller leaves an incomplete exe (without python3xx.dll) here, and Windows search offered it
+    (ROOT / "build" / "OmniViewCompanion" / "OmniViewCompanion.exe").unlink(missing_ok=True)
+    return code
 
 
 if __name__ == "__main__":
