@@ -12,7 +12,7 @@ INTERFACE = 16001
 READS_V6 = "H.READS=6"
 DATA, RESULTS = "OmniView_History", "OmniView_CombatLog"
 SETS = {
-    DATA: (("Data", "Daten"), ("Safety.lua", "History.lua")),
+    DATA: (("Data", "Daten"), ("Safety.lua", "History.lua", "Receipt.lua")),
     RESULTS: (("Results", "Auswertungen"), ("CombatLog.lua", "Damage.lua", "FarmValues.lua")),
 }
 

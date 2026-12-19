@@ -369,7 +369,7 @@ for _,event in ipairs({"TRAIT_CONFIG_UPDATED","TRAIT_CONFIG_LIST_UPDATED","TRAIT
     E.on(event,function() later("traits",C.traits) end)
 end
 E.on("PLAYER_EQUIPMENT_CHANGED",function() later("equipment",C.equipment); later("stats",C.stats) end)
-for _,event in ipairs({"SPELLS_CHANGED","LEARNED_SPELL_IN_TAB"}) do E.on(event,function() later("spells",C.spells) end) end
+for _,event in ipairs({"SPELLS_CHANGED","LEARNED_SPELL_IN_TAB","LEARNED_SPELL_IN_SKILL_LINE"}) do E.on(event,function() later("spells",C.spells) end) end
 for _,event in ipairs({"UNIT_STATS","UNIT_ATTACK_POWER","UNIT_RANGED_ATTACK_POWER","UNIT_RESISTANCES","UNIT_DAMAGE",
         "UNIT_ATTACK_SPEED","UNIT_RANGEDDAMAGE","UNIT_MAXHEALTH","UNIT_MAXPOWER"}) do
     E.on(event,function(unit) if unit==nil or text(unit)=="player" then later("stats",C.stats,1) end end)

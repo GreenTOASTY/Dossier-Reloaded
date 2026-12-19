@@ -88,6 +88,14 @@ S.CONFIRMED={
         if So and So.lastLoot~=nil and So.lastLoot==message then So.lastLoot=nil; return true end
         return false
     end,
+    -- Extended.lua: spell.learned keeps spell ID and skill line; the guild perk flag only when it is not set
+    LEARNED_SPELL_IN_SKILL_LINE=function(spell,line,perk,...)
+        local X=ns.ExtendedJournal
+        local ok=X and X.lastLearned~=nil and X.lastLearned==spell and not perk and select("#",...)==0
+            and (line==nil or type(line)=="number" and line==math.floor(line))
+        if X then X.lastLearned=nil end
+        return ok and true or false
+    end,
 }
 -- Own auras: the values of an added aura that player.aura holds unchanged for its instance (spell, stacks, duration,
 -- harmful) are left out of the UNIT_AURA row; the aura entry says so with kept="player.aura". Everything else of the

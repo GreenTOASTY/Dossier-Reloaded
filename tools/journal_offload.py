@@ -25,6 +25,11 @@ from savedvariables import Reader, bounded, read
 
 GAME = game_folder()
 RECEIPT = Path("OmniView/Journal/ArchiveReceipt.lua")
+# R4-168 (19.12.2026): every add-on update replaced the receipt above with the empty published file, so the prepared
+# relief was lost and the save file kept growing. The same receipt now also lies in the Companion's own data add-on
+# OmniView_History (Receipt.lua, global OmniViewReceipt), which no add-on update touches.
+SHARED_RECEIPT = "Receipt.lua"
+SHARED_HEAD = b"-- Written by the OmniView Companion"
 STORAGE_KEYS = ("measuredAt", "saves", "combat", "archiveBytes", "historyBytes", "vault", "sqlite", "zipBytes", "combatCache", "diskBytes", "accountBytes", "accountThrough", "pcRam", "pcRamAvailable",
                 "combatArchive", "textBytes", "reportBytes", "backupBytes", "programBytes")
 # 50,000 since 11.12.2026: about 1.75 distinct values per event keep the game file well below the client's
@@ -107,6 +112,41 @@ def receipt_lua(receipt):
             f"archive={lua_string(receipt['archive'])},checks={{{checks}}}}}\n" + fields + paths_lua(receipt.get("paths")))
 
 
+def shared_receipt_lua(receipt):
+    """R4-168: the receipt for the data add-on: one global table, data only."""
+    body = receipt_lua(receipt).split("\n", 2)[2]
+    parts = []
+    for line in body.splitlines():
+        for key, name in (("ns.ArchiveReceipt=", "archive"), ("ns.StorageReceipt=", "storage"), ("ns.StoragePaths=", "paths")):
+            if line.startswith(key):
+                parts.append(name + "=" + line[len(key):])
+    return ("-- Written by the OmniView Companion (P5.32, R4-168): archive receipt, data only.\n"
+            "OmniViewReceipt={" + ",".join(parts) + "}\n")
+
+
+def write_shared_receipt(addons, receipt):
+    """R4-168: the receipt in OmniView_History, where add-on updates do not reach. Only for an add-on that reads it
+    there (shared data add-on); never over a file the Companion did not write."""
+    import game_data
+    addons = Path(addons)
+    if not game_data.shared(addons):
+        return None
+    folder = addons / game_data.DATA
+    if folder.is_symlink() or folder.is_junction():
+        raise ValueError("The data folder is a link")
+    folder.mkdir(exist_ok=True)
+    target, tmp = folder / SHARED_RECEIPT, folder / ("." + SHARED_RECEIPT + ".tmp")
+    if target.exists() and not target.read_bytes()[:200].startswith(SHARED_HEAD):
+        raise ValueError("Unknown receipt file in the data folder")
+    try:
+        tmp.write_bytes(shared_receipt_lua(receipt).encode("utf-8"))
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+    game_data.refresh(addons, game_data.DATA)
+    return target
+
+
 def write_receipt(addons, receipt):
     """Replace only the add-on's receipt file, atomically. The add-on folder must already exist."""
     addons = Path(addons).resolve()
@@ -121,6 +161,7 @@ def write_receipt(addons, receipt):
         os.replace(tmp, target)
     finally:
         tmp.unlink(missing_ok=True)
+    write_shared_receipt(addons, receipt)
     return target
 
 
@@ -207,9 +248,18 @@ def plan(stream, base, rows, aid, keep=KEEP):
 def pending_release(addons, stream, base, rows, archive=ARCHIVE_ROOT):
     """Count still-present rows covered by a receipt for this exact saved journal."""
     try:
-        text = bounded(Path(addons) / RECEIPT, 1024 * 1024).decode("utf-8-sig")
-        line = next(line for line in text.splitlines() if line.startswith("ns.ArchiveReceipt="))
-        receipt = Reader(line.removeprefix("ns.")).roots()["ArchiveReceipt"]
+        receipt = None
+        try:  # R4-168: the copy in the data add-on survives add-on updates
+            import game_data
+            text = bounded(Path(addons) / game_data.DATA / SHARED_RECEIPT, 1024 * 1024).decode("utf-8-sig")
+            line = next(line for line in text.splitlines() if line.startswith("OmniViewReceipt="))
+            receipt = (Reader(line).roots()["OmniViewReceipt"] or {}).get("archive")
+        except (OSError, ValueError, StopIteration, KeyError, TypeError, AttributeError):
+            receipt = None
+        if receipt is None:
+            text = bounded(Path(addons) / RECEIPT, 1024 * 1024).decode("utf-8-sig")
+            line = next(line for line in text.splitlines() if line.startswith("ns.ArchiveReceipt="))
+            receipt = Reader(line.removeprefix("ns.")).roots()["ArchiveReceipt"]
         if not isinstance(receipt, dict) or type(receipt.get("version")) is not int or receipt["version"] != 1:
             return 0
         if receipt.get("stream") != stream or not isinstance(stream, str) or not re.fullmatch(r"[A-Za-z0-9_:-]+", stream):

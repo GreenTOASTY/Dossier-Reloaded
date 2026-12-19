@@ -55,7 +55,7 @@ def overview(game):
     from savedvariables import read
     game = Path(game)
     state = core.load_state()
-    out = dict(accounts=0, jobs=0, reports=0, in_file=0, offloaded=0, keep=KEEP, size=0, warnings=0, errors=0,
+    out = dict(accounts=0, jobs=0, reports=0, in_file=0, largest=0, offloaded=0, keep=KEEP, size=0, warnings=0, errors=0,
                checks=0, pending_relief=0, relief_ready=False, read_at=datetime.now().strftime("%H:%M"))
     if not (game / "WTF" / "Account").is_dir():  # installed, but never logged in
         return out
@@ -70,6 +70,8 @@ def overview(game):
             stream, _, base, _, rows = parse_saved(db["reloaded"])
             out["accounts"] += 1
             out["in_file"] += len(rows)
+            # R4-168: WoW loads one account's file at a time; the warning goes by the largest file, not the sum
+            out["largest"] = max(out["largest"], len(rows))
             out["offloaded"] += base
             out["size"] += path.stat().st_size
             out["keep"] = keep_for(db, rows)

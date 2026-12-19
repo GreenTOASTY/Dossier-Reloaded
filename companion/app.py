@@ -2564,10 +2564,11 @@ class App:
     def big(o):
         """Clearly above the retention: between two games the file is normally a little above it, the next
         relief brings it back."""
-        return o["in_file"] > o["keep"] * 1.5 or o["in_file"] >= LIMIT * 0.8
+        n = o.get("largest", o["in_file"])  # R4-168: per file, several accounts are not added up
+        return n > o["keep"] * 1.5 or n >= LIMIT * 0.8
 
     def load_color(self, o):
-        if o["in_file"] >= LIMIT * 0.8:
+        if o.get("largest", o["in_file"]) >= LIMIT * 0.8:
             return C["danger"]
         return C["warning"] if self.big(o) else C["text"]
 
@@ -2580,7 +2581,7 @@ class App:
             return
         self.gauge_value.configure(text=number(o["in_file"], lang), fg=self.load_color(o))
         self.gauge_legend.configure(text=self.t("gauge_legend") % number(o["keep"], lang))
-        state = "gauge_limit" if o["in_file"] >= LIMIT * 0.8 else ("gauge_over" if self.big(o) else "gauge_ok")
+        state = "gauge_limit" if o.get("largest", o["in_file"]) >= LIMIT * 0.8 else ("gauge_over" if self.big(o) else "gauge_ok")
         if o.get("relief_ready"):
             self.gauge_state.configure(text=self.t("c_relief_ready_sub") % number(o["pending_relief"], lang), fg=C["accent"])
         else:

@@ -23,7 +23,8 @@ end
 -- Names that did not work before the update either.
 local function known()
     local h=saved()
-    return set(N.missingEvents,set(N.missing,set(h and h.known)))
+    -- R4-167: plus what failed at run time on the reviewed client, so a fresh install does not blame the update
+    return set(N.failed,set(N.missingEvents,set(N.missing,set(h and h.known))))
 end
 local function exists(choice)
     for name in choice:gmatch("[^|]+") do
@@ -144,7 +145,7 @@ function H.remember()
     for _,part in ipairs({m.calls,m.events,m.queries,m.failing}) do for name in pairs(part) do all[name]=true end end
     -- what answered in this session works after all
     for name in pairs(all) do if ns.StateStream.answered(name) then all[name]=nil end end
-    local shipped=set(N.missingEvents,set(N.missing))
+    local shipped=set(N.failed,set(N.missingEvents,set(N.missing)))
     for name in pairs(shipped) do all[name]=nil end
     h.build,h.known=J.detectedBuild,table.concat(sorted(all)," ")
 end

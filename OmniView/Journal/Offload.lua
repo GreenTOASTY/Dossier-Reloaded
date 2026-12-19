@@ -70,6 +70,23 @@ local function step()
     finish({state="done",through=r.through,removed=removed,pinned=pinned,archive=r.archive})
 end
 
+-- R4-168 (19.12.2026): an add-on update replaced Journal/ArchiveReceipt.lua with the empty published file, so the
+-- relief the Companion had prepared was lost and the file kept growing. The Companion now also writes the receipt
+-- into its data add-on OmniView_History (global OmniViewReceipt), which updates leave alone. That copy wins.
+function O.adopt()
+    local g=rawget(_G,"OmniViewReceipt")
+    if type(g)~="table" then
+        local load=(C_AddOns and C_AddOns.LoadAddOn) or rawget(_G,"LoadAddOn")
+        if type(load)=="function" then pcall(load,"OmniView_History") end
+        g=rawget(_G,"OmniViewReceipt")
+    end
+    if type(g)~="table" then return false end
+    if type(g.archive)=="table" then ns.ArchiveReceipt=g.archive end
+    if type(g.storage)=="table" then ns.StorageReceipt=g.storage end
+    if type(g.paths)=="table" then ns.StoragePaths=g.paths end
+    return true
+end
+
 function O.start()
     if running or J.status~="ready" or not J.store or not J.active or J.loggingOut then return end
     local receipt=ns.ArchiveReceipt
@@ -122,5 +139,6 @@ function O.trim(through,reason,hours)
 end
 
 E.on("OMNIVIEW_SESSION_STARTED",function()
+    pcall(O.adopt)
     if C_Timer and C_Timer.After then C_Timer.After(O.DELAY,O.start) end
 end)

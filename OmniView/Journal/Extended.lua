@@ -221,12 +221,23 @@ end
 E.on("PARTY_LOOT_METHOD_CHANGED",X.lootRules)
 
 -- G13 newly learned spells -----------------------------------------------------------------------------------
+-- R4-167 (19.12.2026): Forever has neither LEARNED_SPELL_IN_TAB nor GetSpellInfo; it reports a new spell with
+-- LEARNED_SPELL_IN_SKILL_LINE(spellID, skillLineIndex, isGuildPerkSpell) and names it through C_Spell.GetSpellInfo.
+-- Both ways are kept, so other clients still work. tab = spellbook tab or skill line index.
 define("spell.learned",{"spell:int?","tab:int?","name:text?"})
-E.on("LEARNED_SPELL_IN_TAB",function(spell,tab)
+local function learned(spell,tab,perk)
     local f={spell=int(spell),tab=int(tab)}
-    if f.spell and type(GetSpellInfo)=="function" then f.name=text(read(GetSpellInfo,f.spell)) end
-    emit("spell.learned",f)
-end)
+    if f.spell then
+        local info=C_Spell and type(C_Spell.GetSpellInfo)=="function" and read(C_Spell.GetSpellInfo,f.spell)
+        if type(info)=="table" then f.name=text(info.name) end
+        if not f.name and type(GetSpellInfo)=="function" then f.name=text(read(GetSpellInfo,f.spell)) end
+    end
+    X.lastLearned=nil
+    -- the event recorder leaves out what this row holds completely (not a guild perk flag, which it keeps)
+    if emit("spell.learned",f) and f.spell and not perk then X.lastLearned=f.spell end
+end
+E.on("LEARNED_SPELL_IN_TAB",learned)
+E.on("LEARNED_SPELL_IN_SKILL_LINE",learned)
 
 -- G14 loss of control (stun, fear, ...) -----------------------------------------------------------------------
 define("player.cc",{"kind:text?","spell:int?","name:text?","ms:int?","school:int?"})

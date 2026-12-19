@@ -34,6 +34,16 @@ PET_TALENT_UPDATE PLAYERBANKBAGSLOTS_CHANGED PLAYER_TARGET_SET_ATTACKING PREVIEW
 PREVIEW_TALENT_PRIMARY_TREE_CHANGED QUEST_CHOICE_CLOSE QUEST_CHOICE_UPDATE RUNE_UPDATED SUPER_TRACKED_QUEST_CHANGED TALENT_GROUP_ROLE_CHANGED 
 TRADE_SKILL_FILTER_UPDATE TRADE_SKILL_UPDATE UNIQUE_QUEST_CHOICE_UPDATE UNIT_HEALTH_FREQUENT UPDATE_TRADESKILL_RECAST 
 VIEWED_TRANSMOG_OUTFIT_SLOT_WEAPON_OPTION_CHANGED]],
+failed=[[COMBO_POINTS C_Container.GetContainerItemPurchaseCurrency C_Container.GetContainerItemPurchaseItem C_QuestInfoSystem.GetQuestRewardSpellInfo 
+C_TransmogCollection.GetCategoryAppearances C_TransmogOutfitInfo.GetSecondarySlotState C_UnitAuras.GetAuraDataByIndex C_UnitAuras.GetBuffDataByIndex 
+C_UnitAuras.GetDebuffDataByIndex ERR_TRADE_CANCELLED ERR_TRADE_COMPLETE GetAddOnInfo GetAddOnMetadata GetArtifactInfoByRace 
+GetCategoryAchievementPoints GetContainerNumFreeSlots GetContainerNumSlots GetFunctionCPUUsage GetGuildAchievementMemberInfo GetIgnoreName 
+GetInventoryItemsForSlot GetInviteConfirmationInfo GetKeysArray GetLFDLockInfo GetLFDRoleLockInfo GetLFGDungeonShortageRewardInfo 
+GetLFGRoleShortageRewards GetLootMethod GetMasterLootCandidate GetNumAddOns GetNumIgnores GetNumQuestLogEntries GetPartyAssignment GetPetHappiness 
+GetQuestObjectiveInfo GetSpecialization GetSpecializationInfo GetSpellInfo GetStablePetInfo GetSummonConfirmAreaName GetSummonConfirmSummoner 
+GetTalentInfo GetTrainerServiceAbilityReq GetTrainerServiceTypeFilter GetValuesArray HONOR_CURRENCY_UPDATE HasInboxItem IsAddOnLoaded 
+LEARNED_SPELL_IN_TAB LOOT_MONEY_SPLIT LOOT_MONEY_SPLIT_GUILD MULTIPLE NEW_TITLE_EARNED OLD_TITLE_LOST UPDATE_WORLD_STATES YOU_LOOT_MONEY 
+YOU_LOOT_MONEY_GUILD]],
 types={
     ["achievement.criteria"]={calls="GetAchievementCategory GetAchievementCriteriaInfo GetAchievementInfo GetAchievementNumCriteria GetCategoryList GetCategoryNumAchievements GetStatistic GetStatisticsCategoryList NotifyInspect",events="ACHIEVEMENT_EARNED CRITERIA_EARNED CRITERIA_UPDATE PLAYER_ENTERING_WORLD"},
     ["achievement.earned"]={calls="GetAchievementInfo GetTotalAchievementPoints",events="ACHIEVEMENT_EARNED"},
@@ -47,7 +57,7 @@ types={
     ["character.equipset"]={calls="",events="EQUIPMENT_SETS_CHANGED EQUIPMENT_SWAP_FINISHED PLAYER_ENTERING_WORLD PLAYER_EQUIPMENT_CHANGED"},
     ["character.itemlevels"]={calls="C_Item.GetDetailedItemLevelInfo|GetDetailedItemLevelInfo GetAverageItemLevel GetInventoryItemLink",events="PLAYER_ENTERING_WORLD PLAYER_EQUIPMENT_CHANGED"},
     ["character.macros"]={calls="GetMacroInfo GetNumMacros",events="PLAYER_ENTERING_WORLD UPDATE_MACROS"},
-    ["character.spells"]={calls="C_SpellBook.GetNumSpellBookSkillLines C_SpellBook.GetSpellBookItemInfo|GetSpellBookItemInfo C_SpellBook.GetSpellBookSkillLineInfo",events="ACTIVE_TALENT_GROUP_CHANGED LEARNED_SPELL_IN_TAB PLAYER_ENTERING_WORLD PLAYER_LEVEL_UP PLAYER_SPECIALIZATION_CHANGED PLAYER_TALENT_UPDATE SPELLS_CHANGED TRAIT_CONFIG_LIST_UPDATED TRAIT_CONFIG_UPDATED TRAIT_TREE_CHANGED"},
+    ["character.spells"]={calls="C_SpellBook.GetNumSpellBookSkillLines C_SpellBook.GetSpellBookItemInfo|GetSpellBookItemInfo C_SpellBook.GetSpellBookSkillLineInfo",events="ACTIVE_TALENT_GROUP_CHANGED LEARNED_SPELL_IN_SKILL_LINE LEARNED_SPELL_IN_TAB PLAYER_ENTERING_WORLD PLAYER_LEVEL_UP PLAYER_SPECIALIZATION_CHANGED PLAYER_TALENT_UPDATE SPELLS_CHANGED TRAIT_CONFIG_LIST_UPDATED TRAIT_CONFIG_UPDATED TRAIT_TREE_CHANGED"},
     ["character.stats"]={calls="GetBlockChance GetCritChance GetDodgeChance GetManaRegen GetParryChance GetRangedCritChance GetSpellCritChance GetUnitSpeed UnitArmor UnitAttackPower UnitAttackSpeed UnitDamage UnitHealthMax UnitPowerMax UnitRangedAttackPower UnitRangedDamage UnitResistance UnitStat",events="PLAYER_ENTERING_WORLD PLAYER_EQUIPMENT_CHANGED PLAYER_LEVEL_UP UNIT_ATTACK_POWER UNIT_ATTACK_SPEED UNIT_DAMAGE UNIT_MAXHEALTH UNIT_MAXPOWER UNIT_RANGEDDAMAGE UNIT_RANGED_ATTACK_POWER UNIT_RESISTANCES UNIT_STATS"},
     ["character.talents"]={calls="GetTalentInfo",events="CHARACTER_POINTS_CHANGED PLAYER_ENTERING_WORLD PLAYER_LEVEL_UP PLAYER_TALENT_UPDATE"},
     ["character.traits"]={calls="C_Spell.GetSpellName C_SpellBook.GetNumSpellBookSkillLines C_SpellBook.GetSpellBookItemInfo|GetSpellBookItemInfo C_SpellBook.GetSpellBookSkillLineInfo GetSpecialization GetSpecializationInfo",events="ACTIVE_TALENT_GROUP_CHANGED PLAYER_ENTERING_WORLD PLAYER_SPECIALIZATION_CHANGED PLAYER_TALENT_UPDATE TRAIT_CONFIG_LIST_UPDATED TRAIT_CONFIG_UPDATED TRAIT_TREE_CHANGED"},
@@ -171,7 +181,7 @@ types={
     ["quest.text"]={calls="GetNumQuestChoices GetQuestID GetQuestItemInfo GetQuestLogQuestText GetTitleText UnitGUID UnitName",events="QUEST_ACCEPTED QUEST_FINISHED"},
     ["raid.marker"]={calls="GetRaidTargetIndex UnitGUID UnitName",events="PLAYER_TARGET_CHANGED RAID_TARGET_UPDATE"},
     ["social.request"]={calls="GetSummonConfirmAreaName GetSummonConfirmSummoner",events="CONFIRM_SUMMON GUILD_INVITE_REQUEST PARTY_INVITE_REQUEST RESURRECT_REQUEST TRADE_REQUEST"},
-    ["spell.learned"]={calls="GetSpellInfo",events="LEARNED_SPELL_IN_TAB"},
+    ["spell.learned"]={calls="C_Spell.GetSpellInfo|GetSpellInfo",events="LEARNED_SPELL_IN_SKILL_LINE LEARNED_SPELL_IN_TAB"},
     ["time.anchor"]={calls="",events="LOADING_SCREEN_DISABLED LOADING_SCREEN_ENABLED PLAYER_ENTERING_WORLD PLAYER_LEAVING_WORLD PLAYER_STARTED_MOVING PLAYER_STOPPED_MOVING"},
     ["trainer.offer"]={calls="GetNumTrainerServices GetTrainerServiceCost GetTrainerServiceInfo UnitGUID UnitName",events="TRAINER_SHOW TRAINER_UPDATE"},
     ["transmog.slots"]={calls="GetInventoryItemLink",events="PLAYER_ENTERING_WORLD PLAYER_EQUIPMENT_CHANGED TRANSMOGRIFY_SUCCESS TRANSMOGRIFY_UPDATE"},
