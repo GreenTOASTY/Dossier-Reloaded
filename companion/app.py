@@ -113,7 +113,7 @@ TEXT = {
         tile_jobs="Exportwünsche", tile_jobs_sub="aus dem KI-Export im Spiel",
         tile_file="Spieldatei", tile_file_sub="Ereignisse · %s MB", tile_reports="Fehlerberichte",
         tile_reports_sub="aus „Fehler melden“", tile_checks="Selbstprüfung", tile_checks_ok="in Ordnung",
-        tile_checks_warn="%d Hinweise", tile_checks_sub="%d Prüfungen im Spiel", tile_checks_none="noch keine", tile_checks_none_sub="kommt nach dem Spielen", waiting="%d warten", none_open="keine",
+        tile_checks_warn="%d Fehler", tile_checks_warn_sub="nichts zu tun · Rückmeldung hilft", tile_checks_sub="%d Prüfungen im Spiel", tile_checks_none="noch keine", tile_checks_none_sub="kommt nach dem Spielen", waiting="%d warten", none_open="keine",
         reading="wird gelesen …", read_at="Stand %s", refresh="Neu einlesen", unreadable="nicht lesbar",
         install_title="WoW-Installation",
         install_text="Der Companion sucht WoW von selbst. Fehlt deine Installation, wähle den Ordner der Spielversion "
@@ -293,7 +293,9 @@ TEXT = {
         res_reports="%d Fehlerbericht(e) erstellt.", res_noreports="Keine wartenden Fehlerberichte gefunden.",
         res_relieved="%s Ereignisse im Archiv gesichert. Beim nächsten Einloggen lädt OmniView weniger.",
         res_refused="WoW läuft. Bitte erst das Spiel beenden.", res_checks="Selbstprüfung: %s", checks_ok="alles in Ordnung.",
-        checks_bad="%d Prüfpunkt(e) mit Warnung, %d Fehler im Protokoll.",
+        checks_bad="%d Fehler im Add-on in den letzten 7 Tagen. Du musst nichts tun; Einzelheiten unter „Fehler & Prüfung“.",
+        checks_state_ok="Alles in Ordnung: In den letzten 7 Tagen hat das Add-on keinen Fehler bemerkt. Die Selbstprüfung misst außerdem Speicher und Ladezeiten; diese Messwerte sind für die Entwicklung gedacht, du musst damit nichts tun.",
+        checks_state_bad="In den letzten 7 Tagen hat das Add-on %s Fehler bei sich bemerkt. Das liegt nicht an dir und ist für deinen PC und dein Spiel nicht gefährlich; einzelne Einträge können in der Aufzeichnung fehlen. Du musst nichts tun. Wenn du helfen willst, schick oben rechts eine „Rückmeldung“; der technische Bericht geht automatisch mit, ohne Namen und Spieldaten.",
         res_nochecks="Keine Selbstprüfungen in der Spieldatei.",
         res_error="Das hat nicht geklappt: %s. Details stehen im Protokoll.",
         res_crash="Die Arbeit wurde unerwartet abgebrochen (Code %s). Der Companion läuft weiter; Details stehen im "
@@ -513,7 +515,7 @@ TEXT = {
         tile_jobs="Export orders", tile_jobs_sub="from the AI export in the game",
         tile_file="Save file", tile_file_sub="events · %s MB", tile_reports="Error reports",
         tile_reports_sub="from \"Report an error\"", tile_checks="Self-check", tile_checks_ok="all fine",
-        tile_checks_warn="%d notes", tile_checks_sub="%d checks in the game", tile_checks_none="none yet", tile_checks_none_sub="arrives after playing", waiting="%d waiting", none_open="none",
+        tile_checks_warn="%d errors", tile_checks_warn_sub="nothing to do · feedback helps", tile_checks_sub="%d checks in the game", tile_checks_none="none yet", tile_checks_none_sub="arrives after playing", waiting="%d waiting", none_open="none",
         reading="reading …", read_at="as of %s", refresh="Read again", unreadable="not readable",
         install_title="WoW installation",
         install_text="The Companion finds WoW by itself. If your installation is missing, choose the folder of the game "
@@ -689,7 +691,9 @@ TEXT = {
         res_reports="%d error report(s) created.", res_noreports="No waiting error reports found.",
         res_relieved="%s events saved in the archive. OmniView loads less at the next login.",
         res_refused="WoW is running. Please close the game first.", res_checks="Self-check: %s", checks_ok="all fine.",
-        checks_bad="%d check(s) with warnings, %d error(s) in the log.",
+        checks_bad="%d add-on error(s) in the last 7 days. Nothing to do for you; details under \"Errors & checks\".",
+        checks_state_ok="All fine: the add-on noticed no error in the last 7 days. The self-check also measures memory and loading times; these measurements are meant for development, nothing to do for you.",
+        checks_state_bad="In the last 7 days the add-on noticed %s error(s) of its own. This is not your fault and not dangerous for your PC or your game; single entries can be missing in the recording. Nothing to do for you. If you want to help, send \"Feedback\" at the top right; the technical report goes along automatically, without names or game data.",
         res_nochecks="No self-checks in the save file.",
         res_error="That did not work: %s. Details are in the log.",
         res_crash="The work stopped unexpectedly (code %s). The Companion keeps running; details are in the "
@@ -2046,6 +2050,8 @@ class App:
 
     def page_reports(self, p):
         self.head(p, self.t("rep_title"))
+        self.checks_state = self.Para(p, "", font=self.f_small)
+        self.checks_state.pack(fill="x", padx=self.px(28), pady=(0, self.px(6)))
         _, report = self.card(p, self.t("diagnostic_bundle"), self.t("diagnostic_intro"))
         row = self.actions(report)
         self.Button(row, self.t("diagnostic_bundle"), self.create_diagnostic, "primary", self.f_bold).pack(
@@ -2677,14 +2683,18 @@ class App:
                         fg=C["accent"] if o["reports"] else C["text"])
             s.configure(text=self.t("tile_reports_sub"))
             v, s = values["checks"]
-            notes = o["warnings"] + o["errors"]
+            # owner 19.12.2026: measurements are no hints for the player; only events the add-on could not save count
+            notes = o.get("lost", o["errors"])
             if not o["checks"] and not notes:
                 v.configure(text=self.t("tile_checks_none"), fg=C["muted"])
                 s.configure(text=self.t("tile_checks_none_sub"))
             else:
                 v.configure(text=self.t("tile_checks_warn") % notes if notes else self.t("tile_checks_ok"),
                             fg=C["warning"] if notes else C["text"])
-                s.configure(text=self.t("tile_checks_sub") % o["checks"])
+                s.configure(text=self.t("tile_checks_warn_sub") if notes else self.t("tile_checks_sub") % o["checks"])
+            if hasattr(self, "checks_state"):
+                self.checks_state.configure(text=self.t("checks_state_bad") % number(notes, lang) if notes
+                                            else self.t("checks_state_ok"), fg=C["warning"] if notes else C["muted"])
             self.read_label.configure(text=self.t("read_at") % o["read_at"])
         for page, count in (("exports", o and o["jobs"]), ("reports", o and o["reports"])):
             badge = self.nav[page][3]
@@ -3212,10 +3222,10 @@ class App:
 
     def verdict(self, f):
         """R4-122 (owner 14.12.2026: English line in the German window): worded here, in the window's language."""
-        w, e = f.get("warnings"), f.get("errors")
-        if not isinstance(w, int) or not isinstance(e, int):
+        lost = f.get("lost")
+        if not isinstance(lost, int):
             return f.get("verdict", "")
-        return self.t("checks_ok") if not w and not e else self.t("checks_bad") % (w, e)
+        return self.t("checks_ok") if not lost else self.t("checks_bad") % lost
 
     def done_self_checks(self, r, quiet=False):
         self.last_checks = r

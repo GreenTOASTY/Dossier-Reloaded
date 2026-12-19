@@ -62,10 +62,13 @@ local function remember(self, seq, kind, journal)
     end
 end
 
-local function fail(self, reason)
+local function fail(self, reason, kind, detail)
     self.errors = self.errors + 1
     self.lastError = reason
-    if ns.Diag and reason ~= "adapter-error" then ns.Diag.error("journal", tostring(reason)) end
+    if ns.Diag and reason ~= "adapter-error" then
+        ns.Diag.error("journal", "%s%s%s", tostring(reason), kind and (" " .. tostring(kind)) or "",
+            detail and (" " .. tostring(detail)) or "")
+    end
 end
 
 -- Modules may declare their type during TOC loading, before SavedVariables
@@ -101,13 +104,13 @@ function Runtime:Emit(kind, fields, at, session, actor)
     if filter and not filter.enabled(kind) then return nil, "recording-off" end
     if not restricted(session) and session == nil then session = self.active end
     if not restricted(actor) and actor == nil then actor = self.actor end
-    local seq, err = self.store:Append(kind,fields,at,session,actor)
+    local seq, err, detail = self.store:Append(kind,fields,at,session,actor)
     -- A row whose required context was not written because its type is switched off is filtered,
     -- not an error.
     if not seq and filter and (err == "required" or err == "context") and filter.filtering() then
         return nil, "recording-off"
     end
-    if not seq then fail(self,err); return nil, err end
+    if not seq then fail(self,err,kind,detail); return nil, err end
     if ns.JournalStats then pcall(ns.JournalStats.add,seq,kind,fields,at,session,actor) end
     if ns.WorkspaceProvider then pcall(ns.WorkspaceProvider.add,seq,kind,fields,at,session,actor) end
     if ns.StateStream then pcall(ns.StateStream.observe,kind,fields) end

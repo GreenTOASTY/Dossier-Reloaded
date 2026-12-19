@@ -1278,8 +1278,28 @@ CHECK_KEYS = ("size", "base", "values", "share", "stage", "guardDev", "bytes", "
               "forecastDev", "worst", "worstUs", "indexMs", "goldUnknown", "memoryKB", "errors")
 
 
-def self_check(roots):
-    """Summary of the add-on's own self-checks and log (OmniViewDB.diag): counts and measured values only."""
+RECENT_DAYS = 7   # owner 19.12.2026: only what is new concerns the player; older errors stay in the summary file
+
+
+REJECTED = re.compile(r"^(value|required|fields|restricted|time|context|unknown-type) ([a-z][a-z0-9_.]*@\d+)(?: (\w+:\w+=\w+))?$")
+
+
+def rejected_rows(entries):
+    """R4-170: which row types (and fields) the add-on could not save, with their number. Names of the add-on's own
+    types and fields only, never a value."""
+    out = {}
+    for e in entries:
+        hit = REJECTED.match(str(e.get("m", ""))) if e.get("s") == "journal" else None
+        if hit:
+            key = " ".join(part for part in hit.groups() if part)
+            out[key] = out.get(key, 0) + int(e.get("n") or 1)
+    return out
+
+
+def self_check(roots, now=None):
+    """Summary of the add-on's own self-checks and log (OmniViewDB.diag): counts and measured values only.
+    warnings are measurements for the developer (memory, timing, forecast …), never something the player must do;
+    recent_errors / recent_lost: error lines of the last RECENT_DAYS days and how often they happened."""
     diag = (roots.get("OmniViewDB") or {}).get("diag") or {}
     checks = [c for c in as_list(diag.get("checks")) if isinstance(c, dict)]
     entries = [e for e in as_list(diag.get("entries")) if isinstance(e, dict)]
@@ -1288,12 +1308,23 @@ def self_check(roots):
         for w in as_list(c.get("warn")):
             warnings[w] = warnings.get(w, 0) + 1
     errors = [e for e in entries if e.get("l") == "error"]
+    since = (time.time() if now is None else now) - RECENT_DAYS * 86400
+    # every error is an add-on fault; a Lua error or a failed handler need not have cost an event
+    recent = [e for e in errors if isinstance(e.get("t"), (int, float)) and e["t"] >= since]
+
+    def times(e):
+        try:
+            return max(1, int(e.get("n") or 1))
+        except (TypeError, ValueError):
+            return 1
     last = checks[-1] if checks else {}
     devs = [abs(c["guardDev"]) for c in checks if isinstance(c.get("guardDev"), (int, float))]
     fdevs = [abs(c["forecastDev"]) for c in checks if isinstance(c.get("forecastDev"), (int, float))]
     return dict(checks=len(checks), entries=len(entries), errors=len(errors), warnings=warnings,
+                recent_errors=len(recent), recent_lost=sum(times(e) for e in recent),
                 last={k: last.get(k) for k in CHECK_KEYS if last.get(k) is not None},
                 guard_dev_max=max(devs) if devs else None, forecast_dev_max=max(fdevs) if fdevs else None,
+                rejected=rejected_rows(errors),
                 error_lines=[str(e.get("m", ""))[:200] for e in errors[-10:]])
 
 
@@ -1310,9 +1341,10 @@ def self_check_text(summary, lang="de"):
         lines.append(f"@warn {w} x{n}")
     lines += [f"@error {m}" for m in summary["error_lines"]]
     lines.append("@end")
-    verdict = ("Alles in Ordnung." if de else "All fine.") if not summary["warnings"] and not summary["errors"] else (
-        f"{len(summary['warnings'])} Prüfpunkt(e) mit Warnung, {summary['errors']} Fehler im Protokoll." if de else
-        f"{len(summary['warnings'])} check(s) with warnings, {summary['errors']} error(s) in the log.")
+    lost = summary.get("recent_lost", 0)
+    verdict = ("Alles in Ordnung." if de else "All fine.") if not lost else (
+        f"{lost} Fehler im Add-on in den letzten {RECENT_DAYS} Tagen." if de else
+        f"{lost} add-on error(s) in the last {RECENT_DAYS} days.")
     return "\n".join(lines) + "\n", verdict
 
 
@@ -1332,7 +1364,7 @@ def run_self_checks(game, out=None, lang="de", *, snapshots=None):
         dest = out / f"{CHECK_NAMES[lang]}-{datetime.now():%Y%m%d-%H%M%S}-{len(written) + 1}.txt"
         dest.write_text(text, encoding="utf-8", newline="\n")
         # R4-122: the counts go along, so the window words the verdict in its current language
-        written.append((dest, verdict, len(summary["warnings"]), summary["errors"]))
+        written.append((dest, verdict, summary["recent_lost"], summary["recent_errors"]))
     return written
 
 

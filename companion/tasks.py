@@ -56,7 +56,7 @@ def overview(game):
     game = Path(game)
     state = core.load_state()
     out = dict(accounts=0, jobs=0, reports=0, in_file=0, largest=0, offloaded=0, keep=KEEP, size=0, warnings=0, errors=0,
-               checks=0, pending_relief=0, relief_ready=False, read_at=datetime.now().strftime("%H:%M"))
+               checks=0, lost=0, pending_relief=0, relief_ready=False, read_at=datetime.now().strftime("%H:%M"))
     if not (game / "WTF" / "Account").is_dir():  # installed, but never logged in
         return out
     with tempfile.TemporaryDirectory(prefix=".omniview-companion-") as tmp:
@@ -81,7 +81,8 @@ def overview(game):
             out["reports"] += len(core.open_reports(roots, state))
             summary = core.self_check(roots)
             out["warnings"] += len(summary["warnings"])
-            out["errors"] += summary["errors"]
+            out["errors"] += summary["recent_errors"]
+            out["lost"] += summary["recent_lost"]
             out["checks"] += summary["checks"]
     if out["accounts"] != 1:
         out["pending_relief"] = 0
@@ -342,7 +343,7 @@ def self_checks(game, lang="de", *, snapshots=None):
     core = _core()
     written = core.run_self_checks(Path(game), lang=lang, snapshots=snapshots)
     log.info("self-checks files=%d", len(written))
-    return dict(files=[dict(name=p.name, path=str(p), verdict=v, warnings=w, errors=e) for p, v, w, e in written],
+    return dict(files=[dict(name=p.name, path=str(p), verdict=v, lost=w, errors=e) for p, v, w, e in written],
                 folder=str(core.output_folder("checks")))
 
 
@@ -376,6 +377,7 @@ def diagnostic_data(game=None):
                     "last": {key: value for key, value in summary["last"].items()
                              if type(value) in (int, float, bool)},
                     "frames": addon_frames(summary["error_lines"]),
+                    "rejected": summary["rejected"],
                 })
             for report in core.open_reports(roots, state):
                 if len(reports) == 10:

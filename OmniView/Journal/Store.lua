@@ -282,7 +282,8 @@ function Store:Append(key, fields, observedAt, session, actor)
         elseif valueOK(f.kind, value, self.size) then
             row[i + 4] = copyValue(value)
         else
-            return nil, "value"
+            -- owner 19.12.2026: which field, so a report names the cause (no value, it may be private)
+            return nil, "value", f.name .. ":" .. f.kind .. "=" .. type(value)
         end
     end
     if self.size >= MAX_INT then return nil, "sequence" end

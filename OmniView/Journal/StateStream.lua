@@ -263,6 +263,10 @@ end
 S.BLOCK_ROWS=1000    -- rows per state.block
 S.BLOCK_SECONDS=300  -- a state.block is closed after this time
 S.BLOCK_BYTES=60000  -- … or with this much distinct text
+-- R4-170 (19.12.2026): the store takes at most 8192 bytes per text and 512 entries per list and refuses the whole
+-- row otherwise. A block above either limit was lost with all its answers, so it is closed before it gets there.
+S.BLOCK_DATA=8000
+S.BLOCK_LIST=500
 local block
 function S.flush(reason)
     local b=block
@@ -293,17 +297,22 @@ local function collect(name,out,n,reason)
     if #text>S.MAX_PART then return false end
     local now=int(read(time)) or 0
     local b=block
-    if b and (b.count>=S.BLOCK_ROWS or b.bytes>=S.BLOCK_BYTES or now-b.epoch>=S.BLOCK_SECONDS or now<b.last) then
-        S.flush((b.count>=S.BLOCK_ROWS or b.bytes>=S.BLOCK_BYTES) and "size" or "time"); b=nil
+    if b then
+        -- longest possible form of the next row: seconds, two list numbers, flag, argument, separators
+        local full=b.count>=S.BLOCK_ROWS or b.bytes>=S.BLOCK_BYTES or b.size+#arg+32>S.BLOCK_DATA
+            or #b.names>=S.BLOCK_LIST or #b.dict>=S.BLOCK_LIST
+        if full or now-b.epoch>=S.BLOCK_SECONDS or now<b.last then S.flush(full and "size" or "time"); b=nil end
     end
     if not b then
-        b={epoch=now,last=now,count=0,bytes=0,names={},dict={},nameIndex={},dictIndex={},rows={}}
+        b={epoch=now,last=now,count=0,bytes=0,size=0,names={},dict={},nameIndex={},dictIndex={},rows={}}
         block=b
     end
     local q=indexOf(b,b.names,b.nameIndex,base)
     local a=#out>0 and indexOf(b,b.dict,b.dictIndex,text) or 0
     b.count=b.count+1
-    b.rows[b.count]=(now-b.last).."."..q.."."..a..flag..arg
+    local row=(now-b.last).."."..q.."."..a..flag..arg
+    b.rows[b.count]=row
+    b.size=b.size+#row+1
     b.last=now
     S.observe("state.raw@1",{name=name,values=out})
     return true
