@@ -12,6 +12,7 @@ import random
 import re
 import time
 
+from state_topics import FIELDS as QUERY_FIELDS, KINDS as QUERIES
 from journal_archive import (CONTEXT, REMOVED, SEGMENT, Rows, compile_catalog, from_saved, packed, producer, require,
                              validate)
 
@@ -69,7 +70,9 @@ def ref_columns(catalog):
     return out
 
 
-ANSWERS = {"state.raw@1", "combat.damagemeter@1"}  # reason is their last field
+# column of the reason in the answers of state queries
+ANSWERS = {**dict.fromkeys(("state.raw@1", "combat.damagemeter@1"), 7),
+           **dict.fromkeys(QUERIES, 4 + [f.split(":")[0] for f in QUERY_FIELDS].index("reason"))}
 
 
 def shift(row, offset, refs, actors=None):
@@ -88,11 +91,12 @@ def shift(row, offset, refs, actors=None):
         if value is None:
             continue
         row[col] = [v + offset for v in value] if many else value + offset
-    if row[0] in ANSWERS and type(row[-1]) is str and row[-1].startswith("same:"):
+    at = ANSWERS.get(row[0])
+    if at and len(row) > at and type(row[at]) is str and row[at].startswith("same:"):
         # R4-171: the row number in "same:<query>@<row>" is part of a text; until 19.12.2026 it stayed behind
-        query, _, number = row[-1].rpartition("@")
+        query, _, number = row[at].rpartition("@")
         if number.isdigit() and int(number) + offset > 0:
-            row[-1] = f"{query}@{int(number) + offset}"
+            row[at] = f"{query}@{int(number) + offset}"
     return row
 
 

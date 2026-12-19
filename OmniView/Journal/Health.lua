@@ -114,13 +114,17 @@ function H.report(fresh)
             if t then t.lost=all>0 and all==gone; table.sort(t.calls); table.sort(t.events); table.sort(t.failing) end
         end
         for _,name in ipairs(sorted(m.queries)) do
-            if not old[name] then note("state.raw","queries",name); note("state.block","queries",name) end
+            if not old[name] then note(ns.Catalog.kind(ns.StateStream.rowType(name)),"queries",name) end
         end
         if not exists("C_EventUtils.IsEventValid") then
             note("event.raw","calls","C_EventUtils.IsEventValid"); note("event.block","calls","C_EventUtils.IsEventValid")
         end
         for _,event in ipairs(sorted(m.events)) do
-            if not old[event] then note("event.raw","events",event); note("event.block","events",event) end
+            if not old[event] then
+                local kind=ns.EventStream.familyOf(event)
+                if kind then note(ns.Catalog.kind(kind),"events",event)
+                else note("event.raw","events",event); note("event.block","events",event) end
+            end
         end
     end
     -- an error inside the add-on's own handlers counts on every client: rows may be missing

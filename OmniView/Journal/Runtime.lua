@@ -92,6 +92,8 @@ function Runtime:RegisterType(key, source, fields)
     return true
 end
 
+-- R4-171 step 32.4: a list that is word for word the same as an earlier one (see Store.lua, "SAME")
+assert(Runtime:RegisterType(Store.SAME,"omniview.core",{"of:ref"}))
 for _, spec in ipairs(schemas) do
     assert(Runtime:RegisterType(spec[1],"omniview.core",spec[2]))
 end

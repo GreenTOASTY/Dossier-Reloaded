@@ -209,21 +209,14 @@ Layout bearbeiten|Danach kannst du Karten verschieben und ihre Größe ändern.|
 Bedienelemente=Controls|Schalter, Auswahl, Zahl und Text, mit denen du Karten steuerst.|Switch, choice, number and text to steer cards.
 Neues Bedienelement|Legt einen Schalter, eine Auswahl oder ein Eingabefeld an.|Creates a switch, a choice or an input field.
 Beenden beim Verlassen des Gebiets|Die Stoppuhr hält an, sobald du das Gebiet verlässt.|The stopwatch stops when you leave the zone.
-Benutzerdefiniert|Deine eigene Auswahl.|Your own choice.
 Bericht kopieren|Zeigt einen Bericht ohne Namen, den du kopieren und weitergeben kannst.|Shows a report without names you can copy and pass on.
 Beschriftung|Der Text, der am Element steht.|The text shown on the element.
 Beute (aus Muster erschlossen)|Goldzuwachs, den OmniView aus dem Ablauf als Beute erkennt, obwohl das Spiel ihn nicht so meldet.|Money OmniView recognises as loot from the sequence, although the game does not report it as such.
 Checkliste*|Liste zum Abhaken.|List to tick off.
-Das Wichtigste|Zeichnet nur auf, was die fertigen Auswertungen brauchen. Spart Platz.|Records only what the ready-made evaluations need. Saves space.
 Daten bearbeiten=Edit data|Öffnet den Baukasten für die Daten dieser Karte.|Opens the creator for the data of this card.
 Daten übernehmen=Apply data|Übernimmt die gewählten Daten in die Karte.|Takes the chosen data into the card.
 Datenreihe ergänzen=Add series|Zeichnet eine zweite Linie in dasselbe Diagramm.|Draws a second line into the same chart.
 Tabellendaten wählen|Legt fest, welche Daten die Tabelle füllt.|Sets which data fills the table.
-Kompakt|Kurzer Export mit den Zusammenfassungen. Passt in jede KI.|Short export with the summaries. Fits into any AI.
-Detailliert|Zusätzlich die einzelnen Ereignisse der wichtigsten Themen.|Also the single events of the most important topics.
-Vollständig|Alles, was für den Zeitraum aufgezeichnet wurde. Kann sehr lang werden.|Everything recorded for the period. Can get very long.
-Vollständig: alles, auch andere Spieler=Complete: everything, other players too|Zeichnet auch in Städten alles auf. Braucht mehr Platz und kann im Gedränge ruckeln.|Records everything in cities as well. Needs more space and may stutter in crowds.
-Sparsam (empfohlen): flüssiger im Gedränge=Light (recommended): smoother in crowds|In Hauptstädten zeichnet OmniView weniger über fremde Spieler auf. Dein Gold und deine Beute bleiben vollständig.|In capitals OmniView records less about other players. Your money and loot stay complete.
 Experimentiermodus einschalten …=Turn on experiment mode …|Nur für die Entwicklung: fragt auch ungeprüfte Abfragen. Kann das Spiel abstürzen lassen. Braucht den Companion.|Development only: also asks unchecked queries. Can crash the game. Needs the Companion.
 Experimentiermodus ausschalten=Turn off experiment mode|Fragt wieder nur geprüfte Abfragen.|Asks checked queries only again.
 Vorheriger Teil=Previous part|Zeigt den vorigen Teil des Exports noch einmal.|Shows the previous part of the export again.
@@ -252,7 +245,6 @@ Eigene Zeitspannen (alle)|Alle Zeitspannen, die du selbst angelegt hast.|All tim
 Lektion beenden|Beendet diese Lektion. Was du schon gebaut hast, bleibt.|Ends this lesson. What you have built stays.
 Lektionen ansehen|Öffnet kurze Übungen zu jedem Diagramm und jeder wichtigen Funktion.|Opens short exercises for every chart and every important feature.
 Lektionen öffnen|Öffnet kurze Übungen zu jedem Diagramm und jeder wichtigen Funktion.|Opens short exercises for every chart and every important feature.
-Einrichtung abschließen|Übernimmt deine Auswahl. Alles lässt sich später unter „Optionen“ und „Aufzeichnung“ ändern.|Applies your choices. Everything can be changed later under "Options" and "Recording".
 Entsperren|Danach lässt sich die Anzeige wieder verschieben.|Lets you move the display again.
 Sperren|Hält die Anzeige an ihrem Platz fest.|Keeps the display in place.
 Fixieren|Hält die Anzeige fest und lässt Klicks ins Spiel durch.|Keeps the display in place and lets clicks through to the game.
@@ -263,7 +255,6 @@ SQLite-Auftrag und neu laden|Merkt eine SQLite-Datenbank des Zeitraums für den 
 KI-Export|Deine Daten als Text für ChatGPT, Claude, Gemini und andere.|Your data as text for ChatGPT, Claude, Gemini and others.
 KI-Export erstellen|Erstellt den Text aus deiner Auswahl. Danach kopierst du ihn mit Strg+C und fügst ihn bei deiner KI ein.|Creates the text from your selection. Then copy it with Ctrl+C and paste it into your AI.
 Namen pseudonymisieren|Ersetzt die Namen anderer Spieler durch Platzhalter. Empfohlen, bevor du den Text weitergibst.|Replaces the names of other players with placeholders. Recommended before you pass on the text.
-Nur Technik|Nur die technischen Angaben, ohne Spielinhalte.|Only technical information, no game content.
 Ziel*=Target: *|Wie lang der Text höchstens werden soll, damit deine KI ihn ganz lesen kann.|How long the text may get so your AI can read all of it.
 Farbe|Ändert die Farbe.|Changes the colour.
 Farbwähler|Öffnet den Farbkreis des Spiels.|Opens the game's colour wheel.
@@ -355,7 +346,6 @@ Name (für Filter und Formeln)|Unter diesem Namen findest du das Bedienelement b
 Nicht mehr fragen (Auswahl für diesen Charakter merken)=Do not ask again (remember the choice for this character)|Merkt sich deine Antwort für diesen Charakter. Unter „Optionen“ änderbar.|Remembers your answer for this character. Change it under "Options".
 Nicht starten=Do not start|Das Kampflog bleibt aus. Schaden und Heilung fehlen dann in der Auswertung.|The combat log stays off. Damage and healing are then missing from the evaluation.
 Starten=Start|Schaltet das Kampflog des Spiels ein. Der Companion liest es später aus.|Switches on the game's combat log. The Companion reads it later.
-Nichts|Nimmt nichts davon.|Takes nothing.
 Nur dann sichtbar=Visible only then|Das Teil erscheint nur, wenn die Bedingung stimmt.|The part appears only when the condition is true.
 Nur zeigen, wenn|Blendet das Teil abhängig von einem Bedienelement ein und aus.|Shows and hides the part depending on a control.
 Optionen|Sprache, Farben, Rundgang und weitere Einstellungen.|Language, colours, tour and more settings.

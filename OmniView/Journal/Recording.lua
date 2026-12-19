@@ -15,10 +15,32 @@ local function settings()
     if type(OmniViewDB)~="table" then return {version=R.VERSION,all=true,off={}} end
     local s=OmniViewDB.recording
     if type(s)~="table" or s.version~=R.VERSION then
-        s={version=R.VERSION,all=true,off={},profile="complete"}
+        s={version=R.VERSION,all=true,off={}}
         OmniViewDB.recording=s
     end
     if type(s.off)~="table" then s.off={} end
+    -- R4-181: choices of the former profiles; the switches they set stay as they are
+    if s.profile~=nil or s.levels~=nil then s.profile,s.levels=nil,nil end
+    -- R4-171 step 32.2: the state queries left state.raw for one type per topic. Who had switched them off keeps
+    -- them off.
+    if not s.topics then
+        s.topics=1
+        if s.off["state.raw"] then
+            for kind in pairs(K.types) do if kind:find("^query%.") then s.off[kind]=true end end
+        end
+    end
+    -- step 32.3: the same for the game events
+    if not s.eventTopics then
+        s.eventTopics=1
+        if s.off["event.raw"] and s.off["event.block"] then
+            for kind in pairs(K.types) do if kind:find("^event%.") then s.off[kind]=true end end
+        end
+    end
+    -- step 32.4: the crafting lines of other players left craft.seen
+    if not s.craftOthers then
+        s.craftOthers=1
+        if s.off["craft.seen"] then s.off["craft.others"]=true end
+    end
     return s
 end
 R.settings=settings
@@ -45,7 +67,7 @@ local function state(kind,s,seen)
     -- R3-21: at the hard limit nothing is written, necessary types included
     if R.guard==-1 then return false,"storage-halt" end
     if t and t.essential then return true,"essential" end
-    -- P6.3 storage guard: near the file limit only the compact profile (1) or nothing optional (0)
+    -- P6.3 storage guard: near the file limit only the basics (level 1) or nothing optional (0)
     local g=R.guard
     if g and t and (g==0 or (t.level or 3)>g) then return false,"storage-guard" end
     if s.all==false then return false,"global-off" end
@@ -134,7 +156,6 @@ function R.set(kinds,on)
         if t and not t.essential then s.off[kind]=(not on) or nil end
     end
     if on and s.all==false then s.all=true end
-    s.profile=nil
     local dependents={}
     local direct={}
     for _,kind in ipairs(kinds) do direct[kind]=true end
@@ -149,7 +170,6 @@ function R.setCategory(category,on) return R.set(R.typesOf(category),on) end
 function R.setAll(on)
     local s=settings()
     s.all=on and true or false
-    s.profile=nil
     if on then s.off={} end
     changed()
 end
@@ -172,7 +192,6 @@ function R.chatOn(key) return key==nil or not chatOff()[key] end
 function R.setChat(key,on)
     if type(key)~="string" or key=="" then return false end
     chatOff()[key]=(not on) or nil
-    settings().profile=nil
     changed()
     return true
 end
@@ -200,270 +219,53 @@ function R.setMovementInterval(ms)
     local s=settings()
     if R.movementInterval()==ms then return true end
     s.moveInterval=ms~=R.MOVE_DEFAULT and ms or nil
-    s.profile=nil
     local M=ns.MovementJournal
     if M and M.retime then M.retime() end
     return true
 end
--- QA-024: presets set all journal source switches, including raw data and diagnostics.
--- Saved recording settings keep their switches until a preset is explicitly applied.
-R.LEVELS={3,2,1,0}
-R.PROFILES={complete={move=100},detailed={move=200},compact={move=1000},minimal={move=10000}}
-R.PROFILE_ORDER={"complete","detailed","compact","minimal"}
-local detailedTechnical={["client.moment"]=true,["client.setting"]=true}
-local compactExtra={
-    ["movement.block"]=true,["player.cast"]=true,["quest.objective"]=true,["economy.item"]=true,
-    ["economy.stock"]=true,["item.lootposition"]=true,["item.lootkind"]=true,["combat.killer"]=true,
-    ["pvp.objective"]=true,["duel.state"]=true,["world.loading"]=true,["spell.learned"]=true,
-}
-local function profileOn(id,kind,t)
-    if t.essential or id=="complete" then return true end
-    if id=="detailed" then
-        if t.category=="system.diagnostics" then return detailedTechnical[kind] end
-        return kind~="craft.seen"
-    end
-    return id=="compact" and ((t.level or 3)<=1 or compactExtra[kind])
-end
-local function profileSettings(id)
-    local off={}
-    for kind,t in pairs(K.types) do
-        if not profileOn(id,kind,t) then off[kind]=true end
-    end
-    return {all=true,off=off}
-end
-
-function R.setCategoryLevel(category,level)
-    local off={}
-    local on={}
-    for _,kind in ipairs(R.typesOf(category)) do
-        local t=K.types[kind]
-        if t and not t.essential then
-            if (t.level or 3)<=level then on[#on+1]=kind else off[#off+1]=kind end
-        end
-    end
-    local s=settings()
-    if s.all==false and #on>0 then s.all=true end
-    for _,kind in ipairs(on) do s.off[kind]=nil end
-    for _,kind in ipairs(off) do s.off[kind]=true end
-    s.levels=type(s.levels)=="table" and s.levels or {}
-    s.levels[category]=level
-    return #on,#off
-end
-local function matches(s,category,level)
-    for _,kind in ipairs(R.typesOf(category)) do
-        local t=K.types[kind]
-        if t and not t.essential then
-            local on=s.all~=false and not s.off[kind]
-            if on~=((t.level or 3)<=level) then return false end
-        end
-    end
-    return true
-end
--- The level the category is set to, or nil when its switches were set by hand. Several levels can fit
--- (a category without detail types); the one chosen last wins.
-function R.categoryLevel(category)
-    local s=settings()
-    local chosen=type(s.levels)=="table" and s.levels[category]
-    if chosen and matches(s,category,chosen) then return chosen end
-    for _,level in ipairs(R.LEVELS) do
-        if matches(s,category,level) then return level end
-    end
-    return nil
-end
+-- R4-181 (owner 19.12.2026): no profiles and no levels any more. Everything is on; the user switches off single
+-- kinds of data by hand.
 -- measured at the default rate; "every frame" counted as twice the default
-local function kindRate(kind,ms)
+local function kindRate(kind)
     local rate=K.rate and K.rate(kind)
-    if rate and kind=="movement.block" then ms=ms or R.movementInterval(); rate=rate*(ms==0 and 2 or R.MOVE_DEFAULT/ms) end
+    if rate and kind=="movement.block" then
+        local ms=R.movementInterval()
+        rate=rate*(ms==0 and 2 or R.MOVE_DEFAULT/ms)
+    end
     return rate
 end
--- Forecast and application use the same switches, including dependencies and recording limits.
-function R.estimate(id)
-    local p=R.PROFILES[id]
-    local s=p and profileSettings(id) or settings()
+-- Measured bytes per hour of play with the present switches.
+function R.estimate()
     local sum,seen=0,false
     for kind in pairs(K.types) do
-        local rate=state(kind,s) and kindRate(kind,p and p.move)
-        if rate then sum=sum+rate; seen=true end
-    end
-    return seen and sum or nil
-end
-
--- measured need of a category when it is set to this level
-function R.levelRate(category,level)
-    local sum,seen=0,false
-    for _,kind in ipairs(R.typesOf(category)) do
-        local t=K.types[kind]
-        local rate=t and (t.essential or (t.level or 3)<=level) and kindRate(kind)
-        if rate then sum=sum+rate; seen=true end
-    end
-    return seen and sum or nil
-end
--- The levels that differ: without types of level 2, "detailed" and "essentials" would be the same choice.
-function R.levelsOf(category)
-    local has={}
-    for _,kind in ipairs(R.typesOf(category)) do
-        local t=K.types[kind]
-        if t and not t.essential then has[t.level or 3]=true end
-    end
-    local out,first={},true
-    for level=3,1,-1 do
-        if has[level] then out[#out+1]=first and 3 or level; first=false end
-    end
-    out[#out+1]=0
-    return out
-end
-
-function R.categoryRate(category)
-    local sum,seen=0,false
-    for _,kind in ipairs(R.typesOf(category)) do
         local rate=R.state(kind) and kindRate(kind)
         if rate then sum=sum+rate; seen=true end
     end
     return seen and sum or nil
 end
-
 function R.movementRate()
     if not R.state("movement.block") then return 0 end
     return kindRate("movement.block")
 end
-
-function R.applyProfile(id)
-    local p=R.PROFILES[id]
-    if not p then return false end
-    local s=settings()
-    s.all=true
-    s.off=profileSettings(id).off
-    s.levels=nil
-    R.setMovementInterval(p.move)
-    s.profile=id
-    changed()
-    return true
+-- How many kinds of data and chat channels the user has switched off.
+function R.offCount()
+    local s,n=settings(),0
+    for kind,t in pairs(K.types) do if not t.essential and (s.all==false or s.off[kind]) then n=n+1 end end
+    for _,off in pairs(chatOff()) do if off then n=n+1 end end
+    return n
 end
-function R.profile()
-    local s=settings()
-    local id=s.profile
-    local p=R.PROFILES[id]
-    if not p or s.all==false or R.movementInterval()~=p.move then return nil end
-    for kind,t in pairs(K.types) do
-        if not t.essential and (not s.off[kind])~=(profileOn(id,kind,t) and true or false) then return nil end
-    end
-    return id
-end
--- R4-140 (owner 16.12.2026): the kind of player chosen at the very start. It sets a recording that surely
--- covers the matching page (checked in tests/items.lua); everything stays adjustable afterwards. The base is
--- "the essentials" of every area, so nothing basic is missing; "mixed" records everything.
-R.PLAYER_TYPES={
-    {id="mixed",profile="complete"},
-    {id="farmer",move=200,levels={economy=3,items=2,combat=2,world=2,character=3}},
-    {id="trader",move=1000,levels={economy=3,items=3}},
-    {id="pve",move=200,levels={combat=3,character=3,quests=2,items=2,world=2,social=2}},
-    {id="traveller",move=100,levels={world=3,quests=2,combat=2,character=2,items=2,economy=2}},
-    {id="collector",move=200,levels={items=3,world=3,quests=2,character=3,social=3,economy=2}},
-    {id="pvp",move=200,levels={combat=3,character=2,social=3,world=2,notices=3}},
-}
-local function typeOf(id)
-    for _,t in ipairs(R.PLAYER_TYPES) do if t.id==id then return t end end
-end
-local function typeOn(t,kind,def)
-    if t.profile then return profileOn(t.profile,kind,def) and true or false end
-    if profileOn("compact",kind,def) then return true end
-    local top=def.category:match("^[^.]+")
-    return (t.levels[top] or 0)>=(def.level or 3)
-end
-function R.applyPlayerType(id)
-    local t=typeOf(id)
-    if not t then return false end
-    local s=settings()
-    if t.profile then R.applyProfile(t.profile)
-    else
-        s.all=true; s.off={}; s.levels=nil; s.profile=nil
-        for kind,def in pairs(K.types) do if not def.essential and not typeOn(t,kind,def) then s.off[kind]=true end end
-        R.setMovementInterval(t.move)
-    end
-    s.playerType=id
-    changed()
-    return true
-end
--- the chosen kind of player, and whether the recording still is the one that goes with it
-function R.playerType()
-    local id=settings().playerType
-    local t=typeOf(id)
-    if not t then return nil,false end
-    if t.profile then return id,R.profile()==t.profile end
-    local s=settings()
-    if s.all==false or R.movementInterval()~=t.move then return id,false end
-    for kind,def in pairs(K.types) do
-        if not def.essential and (not s.off[kind])~=typeOn(t,kind,def) then return id,false end
-    end
-    return id,true
-end
-R.TYPE_PROFILES={"complete","detailed","compact"}
-local function setupType(t,tier)
-    local off={}
-    for kind,def in pairs(K.types) do
-        local level=def.level or 3
-        local inTier=tier=="complete" or profileOn("compact",kind,def) or (tier=="detailed" and level<=2)
-        if not def.essential and not (typeOn(t,kind,def) and inTier) then off[kind]=true end
-    end
-    return {all=true,off=off}
+function R.everythingOn()
+    settings().chatOff=nil
+    R.setAll(true)
 end
 
--- The data types a level leaves out, before it is chosen.
-function R.typeProfileOff(id,tier)
-    local t=typeOf(id or "mixed")
-    return t and setupType(t,tier).off or {}
-end
-
-function R.applyTypeProfile(id,tier)
-    local t=typeOf(id or "mixed")
-    if not t or (tier~="complete" and tier~="detailed" and tier~="compact") then return false end
-    local current=settings()
-    local preset=setupType(t,tier)
-    current.all,current.off,current.levels,current.profile=true,preset.off,nil,nil
-    current.playerType=t.id
-    changed()
-    return true
-end
-
-function R.typeProfile(id)
-    local t=typeOf(id or "mixed")
-    local current=settings()
-    if not t or current.all==false then return nil end
-    for _,tier in ipairs(R.TYPE_PROFILES) do
-        local off=setupType(t,tier).off
-        local matches=true
-        for kind,def in pairs(K.types) do
-            if not def.essential and (off[kind]==true)~=(current.off[kind]==true) then matches=false; break end
-        end
-        if matches then return tier end
-    end
-end
-
-function R.typeEstimate(id,tier)
-    local t=typeOf(id)
-    if not t then return nil end
-    local s=setupType(t,tier or "complete")
-    local move=tier and R.movementInterval() or t.move or (t.profile and R.PROFILES[t.profile].move)
-    local sum,seen=0,false
-    for kind in pairs(K.types) do
-        local rate=state(kind,s) and kindRate(kind,move)
-        if rate then sum=sum+rate; seen=true end
-    end
-    return seen and sum or nil
-end
-function R.applyCategoryLevel(category,level)
-    R.setCategoryLevel(category,level)
-    settings().profile=nil
-    changed()
-end
-
--- R4-121 (owner 14.12.2026): in capital cities with a crowd, the player chooses between full recording and a
--- lighter one (recommended unless the system is strong). Light leaves out what the crowd costs: sightings
--- and details of other players and creatures by nameplate, and generic events about nameplate units. Own
+-- R4-121 (owner 14.12.2026), default changed with R4-182 (owner 19.12.2026): capital cities are recorded in full
+-- like everywhere else; nobody is asked. On the Recording page a lighter mode can be chosen. Light leaves out what the crowd costs:
+-- sightings and details of other players and creatures by nameplate, and generic events about nameplate units. Own
 -- character, target, mouseover, chat, economy and everything else stay. Entering and leaving is journaled
 -- (journal.recording, reason city-light-on/off), so an export tells "not recorded" from "not there".
 R.CITY_MAPS={[1453]=true,[1454]=true,[1455]=true,[1456]=true,[1457]=true,[1458]=true}
-R.CITY_DEFAULT="light"
+R.CITY_DEFAULT="full"
 -- QA-054/065: the queries that cost time in a crowd, each with its own switch, once for capital cities and once
 -- for everywhere else (raids, battlegrounds, open world). Off saves the query itself.
 --   players    other players by nameplate (combat.presence, combat.player)
@@ -497,8 +299,7 @@ function R.setPart(id,city,on)
         s.cityOff=nil
         local light=true
         for _,p in ipairs(R.PARTS) do if (off[p] or false)~=(LIGHT[p] or false) then light=false end end
-        if light then s.city=nil elseif next(off)==nil then s.city="full" else s.city,s.cityOff="own",off end
-        R.markCityAsked()
+        if light then s.city="light" elseif next(off)==nil then s.city=nil else s.city,s.cityOff="own",off end
     else
         s.fieldOff=next(off)~=nil and off or nil
     end
@@ -513,13 +314,47 @@ function R.setCityMode(v)
     R.light()
     return true
 end
-function R.cityChosen() return settings().city~=nil or settings().cityAsked==true end
-function R.markCityAsked() settings().cityAsked=true end
 local inCity,activeOff,activeLabel=false,{},""
 local function label(off)
     local list={}
     for _,p in ipairs(R.PARTS) do if off[p] then list[#list+1]=p end end
     return table.concat(list,",")
+end
+-- R4-184 (owner 19.12.2026): what costs the most computing time everywhere, in measured order (12 sessions of
+-- 0.2.71/0.2.72: queries 413 s, movement 16 s, events 5 s, nameplates 1 s of 446 s in all). One switch each in the performance window.
+R.PERFORMANCE={"queries","movement","clientevents"}
+local PERFORMANCE={queries={"^query%.","^state%.raw$"},movement={"^movement%.block$"},clientevents={"^event%."}}
+function R.performanceKinds(id)
+    local out={}
+    for kind,t in pairs(K.types) do
+        for _,pattern in ipairs(not t.essential and PERFORMANCE[id] or {}) do
+            if kind:find(pattern) then out[#out+1]=kind; break end
+        end
+    end
+    table.sort(out)
+    return out
+end
+function R.performanceOn(id)
+    for _,kind in ipairs(R.performanceKinds(id)) do if R.state(kind) then return true end end
+    return false
+end
+function R.setPerformance(id,on) return R.set(R.performanceKinds(id),on) end
+-- Is everything in the performance window as it was at first?
+function R.performanceFull()
+    for _,id in ipairs(R.PERFORMANCE) do
+        for _,kind in ipairs(R.performanceKinds(id)) do if not R.state(kind) then return false end end
+    end
+    for _,id in ipairs(R.PARTS) do if not (R.partSetting(id,true) and R.partSetting(id,false)) then return false end end
+    local ms=R.movementInterval()
+    return ms==0 or ms==R.MOVE_DEFAULT
+end
+function R.performanceReset()
+    local all={}
+    for _,id in ipairs(R.PERFORMANCE) do for _,kind in ipairs(R.performanceKinds(id)) do all[#all+1]=kind end end
+    R.set(all,true)
+    if R.movementInterval()~=0 then R.setMovementInterval(R.MOVE_DEFAULT) end
+    settings().fieldOff=nil
+    R.setCityMode(R.CITY_DEFAULT)
 end
 -- Checked at most every two seconds (resting in a capital city map). Every change of what is asked is
 -- journaled: city-light-on/off, or queries-off:<parts> / queries-on.
@@ -533,7 +368,6 @@ function R.light()
         local map=M and type(M.GetBestMapForUnit)=="function" and M.GetBestMapForUnit("player")
         inCity=R.CITY_MAPS[map]==true
     end
-    if inCity and R.cityMode()=="light" and not R.cityChosen() and R.askCity then R.markCityAsked(); pcall(R.askCity) end
     activeOff=partsOff(inCity)
     local text=inCity and R.cityMode()=="light" and "city" or label(activeOff)
     if text~=activeLabel then

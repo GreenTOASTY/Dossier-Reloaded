@@ -15,15 +15,15 @@ local TEXT={
         EX_SOURCE_COUNT="%d von %d Datenquellen ausgewählt",EX_SOURCE_SEARCH="Datenquellen suchen",
         EX_SOURCE_RESET="Vorauswahl wiederherstellen",EX_LIGHT="Leicht-Auswahl",
         EX_LIGHT_TIP="Hakt nur die Quellen für eine Geschichte deiner Spielzeit an: Quests, Gold, Gebiete, Ziele, Kills, Fähigkeiten, Erfahrung und Beute, alles als Einzelzeilen. Das sind etwa 40.000 Zeichen je Spielstunde statt mehrerer Millionen für alles. Die Häkchen siehst und änderst du in der Liste.",
-        EX_TOPICS="Themen",EX_TOPIC_HOLDS="Enthält %d Datenquellen: %s",
-        EX_TOPIC_TIP="Ein Häkchen wählt alle Datenquellen dieses Themas, ohne Häkchen fallen sie weg. Was ein anderes angehaktes Thema auch enthält, bleibt drin. Einzelne Häkchen unten kannst du weiter ändern. In der Vorauswahl bleiben die großen Ereignisquellen (Auren-, Zauber-, Leben- und Chatereignisse mit allen Werten des Spiels) aus.",
+        EX_TOPICS="Themen",EX_TOPIC_HOLDS="Enthält %d Datenquellen: %s",EX_TOPIC_SHARE="Letzte 30 Tage: %s, das sind %s %% der Aufzeichnung.",
+        EX_TOPIC_TIP="Ein Häkchen wählt alle Datenquellen dieses Themas, ohne Häkchen fallen sie weg. Was ein anderes angehaktes Thema auch enthält, bleibt drin. Einzelne Häkchen unten kannst du weiter ändern. In der Vorauswahl bleiben die großen Quellen mit jedem Einzelwert des Spiels aus („Spielereignisse“ und „Spielabfragen“).",
         EX_TOPIC_ALL="Alle Themen",EX_TOPIC_ALL_TIP="Wählt alle Themen und damit alle Datenquellen.",
         EX_TOPIC_gold="Gold & Handel",EX_TOPIC_loot="Beute & Farmen",EX_TOPIC_progress="Fortschritt",
         EX_TOPIC_combat="Kampf & PvP",EX_TOPIC_meter="Schadensmesser",EX_TOPIC_world="Wege & Welt",EX_TOPIC_social="Chat & Mitspieler",
         EX_TOPIC_messages="Spielmeldungen",EX_TOPIC_addons="Andere Add-ons",EX_TOPIC_technical="Technik",
         EX_TOPIC_TIP_messages="Systemmeldungen und NPC-Sprache zeigen zum Beispiel, was das Spiel gemeldet oder ein NPC gesagt hat.",
         EX_TOPIC_TIP_addons="Zeigt, welche Add-ons Daten liefern, zum Beispiel Marktpreise oder Kampfstatistiken.",
-        EX_TOPIC_TIP_technical="Hilft bei Fragen zu Aufzeichnungslücken, Client-Problemen und Leistung. Enthält große Rohdaten und ist darum in der Vorauswahl aus.",
+        EX_TOPIC_TIP_technical="Hilft bei Fragen zu Aufzeichnungslücken, Einstellungen und Leistung des Spiels. Für Fragen zu deinem Spiel brauchst du es nicht, darum ist es in der Vorauswahl aus. Ältere Rohdaten aus Versionen bis 0.2.72 stehen auch hier.",
         EX_TOPIC_TIP_meter="Was der Schadensmesser des Spiels nach jedem Kampf zeigt: Schaden, Heilung und mehr je Teilnehmer und je Zauber. Sehr umfangreich und darum in der Vorauswahl aus.",
         EX_Q_LOOT="Was habe ich wo erbeutet?",EX_Q_WORLD="Wo war ich unterwegs?",
         EX_OPTIMIZE="Zeitraum optimieren",EX_OPTIMIZING="Suche passenden Abschnitt …",
@@ -85,15 +85,15 @@ local TEXT={
         EX_SOURCE_COUNT="%d of %d sources selected",EX_SOURCE_SEARCH="Search sources",
         EX_SOURCE_RESET="Restore preset",EX_LIGHT="Light choice",
         EX_LIGHT_TIP="Ticks only the sources for a story of your play time: quests, gold, zones, targets, kills, abilities, experience and loot, all as single lines. That is about 40,000 characters per hour of play instead of several million for everything. You see and change the ticks in the list.",
-        EX_TOPICS="Topics",EX_TOPIC_HOLDS="Holds %d data sources: %s",
-        EX_TOPIC_TIP="A tick selects every data source of this topic, removing it drops them. Sources another ticked topic also holds stay in. You can still change single boxes below. The preset leaves the large event sources out (aura, spell, health and chat events with every value of the game).",
+        EX_TOPICS="Topics",EX_TOPIC_HOLDS="Holds %d data sources: %s",EX_TOPIC_SHARE="Last 30 days: %s, that is %s %% of the recording.",
+        EX_TOPIC_TIP="A tick selects every data source of this topic, removing it drops them. Sources another ticked topic also holds stay in. You can still change single boxes below. The preset leaves out the large sources with every single value of the game (\"Game events\" and \"Game queries\").",
         EX_TOPIC_ALL="All topics",EX_TOPIC_ALL_TIP="Selects every topic and so every data source.",
         EX_TOPIC_gold="Gold & trade",EX_TOPIC_loot="Loot & farming",EX_TOPIC_progress="Progress",
         EX_TOPIC_combat="Combat & PvP",EX_TOPIC_meter="Damage meter",EX_TOPIC_world="Travel & world",EX_TOPIC_social="Chat & players",
         EX_TOPIC_messages="Game messages",EX_TOPIC_addons="Other add-ons",EX_TOPIC_technical="Technical",
         EX_TOPIC_TIP_messages="System messages and NPC speech show what the game reported or what an NPC said.",
         EX_TOPIC_TIP_addons="Shows which add-ons provide data, such as market prices or combat statistics.",
-        EX_TOPIC_TIP_technical="Helps investigate recording gaps, client issues and performance. Holds large raw data, so the preset leaves it out.",
+        EX_TOPIC_TIP_technical="Helps with questions about recording gaps, settings and performance of the game. You do not need it for questions about your play, so the preset leaves it out. Older raw data from versions up to 0.2.72 is here as well.",
         EX_TOPIC_TIP_meter="What the game's damage meter shows after each fight: damage, healing and more per participant and per spell. Very large, so the preset leaves it out.",
         EX_Q_LOOT="What did I loot and where?",EX_Q_WORLD="Where did I travel?",
         EX_OPTIMIZE="Optimize period",EX_OPTIMIZING="Finding a period that fits …",
@@ -363,9 +363,22 @@ local function build(view)
             names[#names+1]=entry and L.label(entry) or kind
         end
         table.sort(names)
-        Theme.SetTip(box,T(topicTips[id] or "EX_TOPIC_TIP").."\n\n"..T("EX_TOPIC_HOLDS",#names,table.concat(names,", ")))
+        box.tipHead,box.tipTail=T(topicTips[id] or "EX_TOPIC_TIP"),T("EX_TOPIC_HOLDS",#names,table.concat(names,", "))
+        Theme.SetTip(box,box.tipHead.."\n\n"..box.tipTail)
         topicButtons[id]=box
         previous=box
+    end
+
+    -- R4-171 step 32.5: each topic's part of the last 30 days, measured when the page opens
+    function view.topicShares()
+        local by,all={},0
+        for _,e in ipairs(ns.Forecast and ns.Forecast.volumeByType() or {}) do by[e.kind]=e.bytes; all=all+e.bytes end
+        for id,box in pairs(topicButtons) do
+            local bytes=0
+            for _,kind in ipairs(X.topicKinds(id)) do bytes=bytes+(by[kind] or 0) end
+            local part=all>0 and bytes/all*100 or 0
+            Theme.SetTip(box,box.tipHead..(bytes>0 and "\n\n"..T("EX_TOPIC_SHARE",L.bytes(bytes),part<1 and "<1" or string.format("%.0f",part)) or "").."\n\n"..box.tipTail)
+        end
     end
 
     local selected,groups={},{}
@@ -726,4 +739,4 @@ local function build(view)
     view.period,view.stats,view.message,view.run,view.optimize,view.extended,view.help=period,stats,message,run,optimize,extended,help
 end
 
-S.RegisterPage("export","NAV_EXPORT",build,function(view) view.update() end)
+S.RegisterPage("export","NAV_EXPORT",build,function(view) view.topicShares(); view.update() end)

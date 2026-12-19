@@ -128,8 +128,8 @@ end
 G.MESSAGES={
     warning={"Die Speicherdatei ist zu %d %% gefüllt. Bitte bald den Companion ausführen (Archivieren und Entlasten).",
         "The save file is %d %% full. Please run the Companion soon (archive and relieve)."},
-    protect={"Die Speicherdatei ist zu %d %% gefüllt. Zum Schutz zeichnet OmniView nur noch das Kompaktprofil auf, bis der Companion entlastet hat.",
-        "The save file is %d %% full. To protect it OmniView records only the compact profile until the Companion has relieved it."},
+    protect={"Die Speicherdatei ist zu %d %% gefüllt. Zum Schutz zeichnet OmniView nur noch das Wichtigste auf (Beute, Gold, Quests, Kills), bis der Companion entlastet hat.",
+        "The save file is %d %% full. To protect it OmniView records only the basics (loot, gold, quests, kills) until the Companion has relieved it."},
     emergency={"Die Speicherdatei ist zu %d %% gefüllt. OmniView zeichnet nur noch technisch Notwendiges auf. Bitte jetzt den Companion ausführen.",
         "The save file is %d %% full. OmniView records only what is technically necessary. Please run the Companion now."},
     pause={"Die Speicherdatei ist zu %d %% gefüllt. OmniView hat die Aufzeichnung angehalten, damit das Spiel die Datei weiter laden kann. Bitte /reload oder ausloggen und den Companion ausführen, oder auf der Speicherseite älteste Daten löschen; danach zeichnet OmniView von selbst weiter auf.",

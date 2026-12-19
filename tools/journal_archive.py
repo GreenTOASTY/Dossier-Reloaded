@@ -1,5 +1,6 @@
 """Export, verify and restore private OmniView journal archives outside WoW."""
 import argparse
+import base64
 import hashlib
 import json
 import lzma
@@ -9,6 +10,7 @@ import re
 import sys
 import tempfile
 import time
+import zlib
 from bisect import bisect_right
 from itertools import islice
 from pathlib import Path
@@ -283,7 +285,30 @@ def parse_row(raw, specs):
 
 
 PACK_TAG = b"DRP1:"
+ZIP_TAG = b"DRP2:"         # R4-171 step 32.4: the same text in compressed pieces "<length>:<packed length>:<Base64>"
+SEGMENT_MAX = 256 * 1024 * 1024
 NUMBER = re.compile(rb"-?\d+")
+
+
+def expand_segment(raw):
+    """DRP2 -> the DRP1 text."""
+    out, pos, total = [PACK_TAG], len(ZIP_TAG), 0
+    try:
+        while pos < len(raw):
+            size, packed, _ = raw[pos:pos+24].split(b":", 2)
+            require(size.isdigit() and packed.isdigit(), "Invalid packed segment")
+            pos += len(size) + len(packed) + 2
+            size, packed = int(size), int(packed)
+            total += size
+            require(pos + packed <= len(raw) and total <= SEGMENT_MAX, "Invalid packed segment")
+            z = zlib.decompressobj(-15)
+            piece = z.decompress(base64.b64decode(raw[pos:pos+packed], validate=True), size + 1)
+            require(z.eof and len(piece) == size, "Invalid packed segment")
+            out.append(piece)
+            pos += packed
+    except (ValueError, zlib.error) as exc:
+        raise ValueError("Invalid packed segment") from exc
+    return b"".join(out)
 
 
 def unpack_segment(text_value, specs, full=True, short=()):
@@ -291,6 +316,8 @@ def unpack_segment(text_value, specs, full=True, short=()):
     P6.8: a full older segment stored as one string in the canonical row encoding
     (journal_offload.encode): n nil, f false, t true, d<%.17g>; number, s<len>:<bytes>, l<n>: list, | row end."""
     raw = text_value.encode("utf-8", "surrogateescape")
+    if raw.startswith(ZIP_TAG):
+        raw = expand_segment(raw)
     require(raw.startswith(PACK_TAG), "Invalid packed segment")
 
     def value(pos, depth):

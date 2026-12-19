@@ -18,6 +18,7 @@ import sys
 import time
 
 import applog
+import cover
 
 log = logging.getLogger("app")
 
@@ -915,9 +916,18 @@ def widgets(tk):
         def __init__(self, parent, text, fg=None, font=None, **kw):
             super().__init__(parent, text=text, bg=parent["bg"], fg=fg or C["muted"], font=font, justify="left",
                              anchor="w", **kw)
-            self.bind("<Configure>", lambda e: self.configure(wraplength=max(e.width - 4, 100)))
+            self.wrapped = None
+            self.bind("<Configure>", self.wrap)
+
+        def wrap(self, e):
+            width = max(e.width - 4, 100)
+            if width != self.wrapped:       # each change lays the page out again
+                self.wrapped = width
+                self.configure(wraplength=width)
 
     class Scroll(tk.Frame):
+        PAUSE = 40
+
         def __init__(self, parent, scrollbar):
             super().__init__(parent, bg=C["panel"])
             self.canvas = tk.Canvas(self, bg=C["panel"], highlightthickness=0, bd=0)
@@ -928,7 +938,32 @@ def widgets(tk):
             self.canvas.pack(side="left", fill="both", expand=True)
             self.bar.pack(side="right", fill="y")
             self.inner.bind("<Configure>", lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-            self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self.window, width=e.width))
+            self.canvas.bind("<Configure>", self.resized)
+            self.wide, self.wanted, self.timer, self.pause, self.since = None, None, None, self.PAUSE, 0
+
+        def resized(self, e):
+            """While the window is dragged the content follows with pauses; the last width always counts."""
+            self.wanted = e.width
+            if self.timer is None and self.wanted != self.wide:
+                self.fit()
+
+        def later(self):
+            self.timer = None
+            late = (time.monotonic() - self.since) * 1000 - self.pause
+            self.pause = int(min(max(self.PAUSE, 3 * late), 200))      # a page with much on it follows less often
+            if self.wanted != self.wide:
+                self.fit()
+
+        def fit(self):
+            self.wide, self.since = self.wanted, time.monotonic()
+            self.timer = self.after(self.pause, self.later)
+            self.canvas.itemconfigure(self.window, width=self.wide)
+
+        def destroy(self):
+            if self.timer is not None:
+                self.after_cancel(self.timer)
+                self.timer = None
+            super().destroy()
 
         def wheel(self, delta):
             if self.inner.winfo_height() > self.canvas.winfo_height():
@@ -999,6 +1034,8 @@ class App:
         self.results = {}
         self.history = []
         self.page = "start"
+        self.cover = cover.Cover(root)
+        self.built = None                  # the view the window was last built for
         self.mode = "full" if "--advanced" in sys.argv else "compact"
         self.alert = None
         self.report_paths = self.unseen_reports()
@@ -1121,6 +1158,7 @@ class App:
 
     # layout
     def build(self):
+        self.cover.hold(whole=True)
         for child in self.root.winfo_children():
             child.destroy()
         self.root.title("OmniView Companion")
@@ -1130,14 +1168,34 @@ class App:
         self.root.unbind_all("<MouseWheel>")
         if self.mode == "compact":
             self.root.minsize(1, 1)
-            self.root.resizable(False, False)
+            if self.root.state() == "zoomed":
+                self.root.state("normal")
+            self.resizable(False)
             self.build_compact()
             self.root.geometry("")
         else:
-            self.root.resizable(True, True)
-            self.build_full()
-            self.root.geometry(f"{self.px(1060)}x{self.px(740)}")
+            self.resizable(True)
+            # the size first: else every text wraps once for a tiny window and again for the real one. A rebuild of the
+            # full view (other language, other folder) leaves the window as the user has sized it.
+            if self.built != "full":
+                self.root.geometry(f"{self.px(1060)}x{self.px(740)}")
             self.root.minsize(self.px(900), self.px(580))
+            self.build_full()
+        self.built = self.mode
+
+    def resizable(self, on):
+        """Tk makes a whole new window for this, even when nothing changes: white for a moment and without the dark
+        title bar. So only on a change, out of sight, and Windows then gets its settings again."""
+        if bool(self.root.resizable()[0]) == on:
+            return
+        hidden = self.cover.hidden and self.root.state() == "normal"
+        if hidden:
+            self.root.withdraw()
+        self.root.resizable(on, on)
+        dark_title_bar(self.root)
+        if hidden:
+            self.cover.hide(True)
+            self.root.deiconify()
 
     def set_mode(self, mode):
         self.mode = mode
@@ -1556,7 +1614,6 @@ class App:
         self.pages = {}
         for page in self.PAGES:
             scroll = self.Scroll(body, self.ttk.Scrollbar)
-            scroll.place(relx=0, rely=0, relwidth=1, relheight=1)
             self.pages[page] = scroll
             getattr(self, "page_" + page)(scroll.inner)
         self.root.bind_all("<MouseWheel>", lambda e: self.pages[self.page].wheel(e.delta))
@@ -1576,8 +1633,14 @@ class App:
     def show(self, page):
         if self.mode == "compact":
             return
+        if page != self.page:
+            self.cover.hold()
         self.page = page
-        self.pages[page].tkraise()
+        # only the page in front takes part in the layout; all six made every step of a resize slow
+        for name, scroll in self.pages.items():
+            if name != page:
+                scroll.place_forget()
+        self.pages[page].place(relx=0, rely=0, relwidth=1, relheight=1)
         self.pages[page].canvas.yview_moveto(0)
         for p in self.PAGES:
             self.paint_nav(p)
@@ -3803,9 +3866,11 @@ def main():
         if core.old_folders():
             app.start("adopt_folders")
         root.protocol("WM_DELETE_WINDOW", app.close)
+        app.cover.hide(True)               # shown once everything is in its place
         root.deiconify()
         root.update_idletasks()
         dark_title_bar(root)
+        app.cover.reveal()
         if "--minimized" in sys.argv:
             root.iconify()
         else:

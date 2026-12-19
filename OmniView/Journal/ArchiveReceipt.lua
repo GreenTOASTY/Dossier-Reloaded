@@ -4,3 +4,4 @@ local _,ns=...
 -- Journal/Offload.lua remove old journal segments that the archive already holds.
 ns.ArchiveReceipt=nil
 ns.StorageReceipt=nil
+ns.CompanionReads=nil

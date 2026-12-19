@@ -26,6 +26,55 @@ assert(J:RegisterType("craft.seen@2","omniview.notice",{"self:bool","player:text
     "ms:int?","anchor:ref?"}))
 -- @3 (16.12.2026) also keeps who crafted it as GUID, so the line is complete and not repeated in event.block.
 assert(J:RegisterType("craft.seen@3","omniview.notice",{"self:bool","player:text?","item:text","ms:int?","anchor:ref?","guid:text?"}))
+-- R4-171 step 32.4: lines of other players were a quarter of all rows in a city, each with the full name, GUID and item
+-- again. One row per stretch instead: players and GUIDs (same position, "" = none) and items once, data = one entry per
+-- line "<ms since the line before>.<player>.<item>", behind it +n or -n when the client's clock second differs from
+-- the row time + ms. Everything of the single lines comes back exactly (N.craftLines, tools/craft_block.py).
+define("craft.others",{"anchor:ref?","start:int","count:int","players:texts","guids:texts","items:texts","data:text","reason:text"})
+N.CRAFT_SECONDS,N.CRAFT_MAX=300,400
+local others
+function N.flushCrafts(reason)
+    local b=others
+    others=nil
+    if not b then return end
+    if J.active then
+        J:Emit("craft.others@1",{anchor=b.anchor,start=b.start,count=#b.data,players=b.players,guids=b.guids,
+            items=b.items,data=table.concat(b.data,";"),reason=reason},b.epoch)
+    end
+end
+local function other(player,guid,item,ms,anchor,at)
+    local b=others
+    if b and (b.anchor~=anchor or ms<b.last or ms-b.start>=N.CRAFT_SECONDS*1000) then N.flushCrafts("time"); b=nil
+    elseif b and #b.data>=N.CRAFT_MAX then N.flushCrafts("full"); b=nil end
+    if not b then
+        b={anchor=anchor,start=ms,last=ms,epoch=at,players={},guids={},items={},data={},who={},what={}}
+        others=b
+        if C_Timer and C_Timer.After then
+            C_Timer.After(N.CRAFT_SECONDS,function() if others==b then N.flushCrafts("time") end end)
+        end
+    end
+    local key=player.."\31"..(guid or "")
+    local p=b.who[key]
+    if not p then p=#b.players+1; b.who[key]=p; b.players[p]=player; b.guids[p]=guid or "" end
+    local i=b.what[item]
+    if not i then i=#b.items+1; b.what[item]=i; b.items[i]=item end
+    local off=at-(b.epoch+math.floor((ms-b.start)/1000))
+    b.data[#b.data+1]=(ms-b.last).."."..p.."."..i..(off==0 and "" or string.format("%+d",off))
+    b.last=ms
+end
+-- every line of such a row: fn(second, {player,guid,item,ms})
+function N.craftLines(f,at,fn)
+    local ms=f.start
+    for dt,p,i,off in f.data:gmatch("(%d+)%.(%d+)%.(%d+)([+-]?%d*)") do
+        ms=ms+tonumber(dt); p,i=tonumber(p),tonumber(i)
+        local guid=f.guids[p]
+        fn(at+math.floor((ms-f.start)/1000)+(tonumber(off) or 0),
+            {player=f.players[p],guid=guid~="" and guid or nil,item=f.items[i],ms=ms})
+    end
+end
+for _,e in ipairs({"PLAYER_LEAVING_WORLD","PLAYER_LOGOUT"}) do
+    E.on(e,function() N.flushCrafts(e=="PLAYER_LOGOUT" and "logout" or "leaving-world") end)
+end
 define("diag.api",{"names:texts","kinds:texts"})
 define("diag.probe",{"what:text","keys:texts","values:texts"})
 
@@ -61,7 +110,11 @@ local function craft(value,ms,anchor,guid)
                 local f={self=p.self,item=item,ms=ms,anchor=anchor}
                 if not p.self then f.player=first end
                 f.guid=guid
-                if J.active and not J.loggingOut then J:Emit("craft.seen@3",f,int(read(time))) end
+                if J.active and not J.loggingOut then
+                    local at=int(read(time))
+                    if not p.self and int(ms) and at and #item<=1000 then other(first,guid,item,ms,anchor,at)
+                    else J:Emit("craft.seen@3",f,at) end
+                end
                 return true
             end
         end

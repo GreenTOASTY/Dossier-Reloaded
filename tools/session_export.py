@@ -27,6 +27,8 @@ from journal_archive import json_text, publish_new, require, root_journal, safe_
 from movement_history import decode
 from savedvariables import read
 from session_windows import SessionWindows
+import event_topics
+import state_topics
 
 FORMAT = "omniview-session-export/1"
 QUALITY = {
@@ -40,12 +42,12 @@ QUALITY = {
 }
 
 
-NAME_TYPES = {"combat.player@1": ("name",), "combat.killer@1": ("name",), "group.member@1": ("name",),
+NAME_TYPES = {"combat.player@1": ("name",), "combat.player@2": ("name",), "combat.killer@1": ("name",), "group.member@1": ("name",),
               "combat.meter@1": ("names",), "guild.member@1": ("name",), "friend.member@1": ("name",),
               "loot.message@1": ("player",), "craft.seen@1": ("player",), "who.result@1": ("names",),
               "inspect.gear@1": ("name",), "ignore.list@1": ("names",), "auction.seen@1": ("sellers",),
               "loot.rollresult@1": ("winner", "players"), "group.listing@1": ("leaders",),
-              "loot.rollresult@2": ("winner", "players"), "loot.message@2": ("player",), "loot.message@3": ("player",), "craft.seen@2": ("player",), "craft.seen@3": ("player",),
+              "loot.rollresult@2": ("winner", "players"), "loot.message@2": ("player",), "loot.message@3": ("player",), "craft.seen@2": ("player",), "craft.seen@3": ("player",), "craft.others@1": ("players",),
               "group.readycheck@1": ("name",), "duel.state@1": ("opponent",),
               "economy.mail@1": ("sender", "recipient"), "economy.trade@1": ("partner",),
               "identity.observed@1": ("name",), "pvp.match@1": ("names",),
@@ -57,7 +59,8 @@ NAME_TYPES = {"combat.player@1": ("name",), "combat.killer@1": ("name",), "group
 DROP_PSEUDONYMIZED = {"character.macros@1": ("bodies",), "friend.member@1": ("note",), "event.raw@1": ("args",), "event.block@1": ("dict",), "state.block@1": ("dict",), "state.raw@1": ("values",),
                       # 19.12.2026: the sources split off from them hold the same kind of values
                       "combat.damagemeter@1": ("values",), "combat.damagemeter@2": ("keys",),
-                      **{kind: ("args", "dict") for kind in ("combat.auraevent@1", "combat.vitals@1", "combat.spellevent@1", "meter.event@1", "notice.chatevent@1")}}
+                      **{kind: ("args", "dict") for kind in event_topics.KINDS},
+                      **{kind: ("values", "dict") for kind in state_topics.KINDS}}
 # game.notice@2 format -> positions of player names in its values (client format strings)
 NOTICE_NAMES = {"RANDOM_ROLL_RESULT": (0,), "DUEL_WINNER": (0, 1), "DUEL_WINNER_RETREAT": (0, 1),
                 "ERR_JOINED_GROUP_S": (0,), "ERR_LEFT_GROUP_S": (0,), "ERR_ALREADY_IN_GROUP_S": (0,),

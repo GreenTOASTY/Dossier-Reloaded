@@ -59,7 +59,7 @@ local TEXT={
         TIP_ST_OLD="Wird die Spieldatei voll, löscht OmniView die ältesten Einträge, damit Neues Platz hat.",
         TIP_ST_THRESHOLD="Ab dieser Füllung der Spieldatei wird mit dem Löschen der ältesten Daten begonnen.",
         TIP_ST_TO_RECORDING="Öffnet die Aufzeichnung. Dort schaltest du ab, was viel Platz braucht.",
-        TIP_ST_MORE="Zeigt alle Arten von Daten mit ihrem Platzbedarf statt nur der größten.",
+        TIP_ST_MORE="Wechselt zwischen den Themen und der Liste jeder einzelnen Datenart.",
         TIP_ST_FC_HOURS="Wie viele Stunden du am Tag spielst. Daraus schätzt OmniView, wann die Spieldatei voll ist.",
         TIP_ST_C_HOW="Wie viele Stunden der ältesten Aufzeichnung gelöscht werden sollen.",
         TIP_ST_C_AUTO="Löscht künftig selbst die ältesten Daten, sobald die gewählte Größe erreicht ist.",
@@ -115,9 +115,9 @@ local TEXT={
         ST_PATH_5="5 · Verlauf im Spiel",ST_PATH_5T="Älteres, nur zum Ansehen. Ohne Platzgrenze für die Spieldatei.",
         ST_PATH_WHY="Warum ein eigenes Programm? WoW erlaubt Add-ons weder, Dateien zu schreiben, noch das Kampflog zu lesen. Der Companion erledigt das außerhalb, rein lokal und ohne ins Spiel einzugreifen. Mit der Einstellung „Mit Windows starten“ läuft er im Hintergrund; im Spiel musst du dafür nichts anklicken.",
         ST_USE_EYEBROW="LETZTE 30 TAGE",ST_USE_TITLE="Was belegt den Platz?",
-        ST_USE_TEXT_A="Einige Datentypen brauchen deutlich mehr Platz als andere. Abschalten kannst du sie oben unter „Aufzeichnung anpassen“.",
-        ST_USE_TEXT_B="Einige Datentypen brauchen deutlich mehr Platz als andere. Ohne Companion hilft es am meisten, die platzhungrigen abzuschalten, die du nicht brauchst.",
-        ST_USE_OTHER="Sonstige (%d Typen)",ST_USE_ALL="alle anzeigen",ST_USE_LESS="weniger anzeigen",ST_USE_EMPTY="Noch keine Daten aus den letzten 30 Tagen.",
+        ST_USE_TEXT_A="So viel Platz hat jedes Thema gebraucht, das größte zuerst. Älteres packt OmniView zusammen; es belegt dann viel weniger. Du musst nichts abschalten.",
+        ST_USE_TEXT_B="So viel Platz hat jedes Thema gebraucht, das größte zuerst. Wird es ohne Companion eng, hilft es am meisten, die platzhungrigen abzuschalten, die du nicht brauchst.",
+        ST_USE_ALL="jede Datenart",ST_USE_LESS="nach Thema",ST_USE_EMPTY="Noch keine Daten aus den letzten 30 Tagen.",
         ST_CHIP_HUNGRY="platzhungrig",ST_CHIP_MID="mittel",ST_CHIP_LOW="sparsam",
         ST_FC_EYEBROW="BLICK NACH VORN",ST_FC_TITLE="Wie entwickelt sich der belegte Platz?",
 
@@ -230,7 +230,7 @@ local TEXT={
         TIP_ST_OLD="When the game file fills up, OmniView removes the oldest entries to make room.",
         TIP_ST_THRESHOLD="From this fill level of the game file the oldest data is removed.",
         TIP_ST_TO_RECORDING="Opens the recording page, where you switch off what takes much room.",
-        TIP_ST_MORE="Shows every kind of data with its size instead of only the largest.",
+        TIP_ST_MORE="Switches between the topics and the list of every single kind of data.",
         TIP_ST_FC_HOURS="How many hours a day you play. OmniView estimates from it when the game file will be full.",
         TIP_ST_C_HOW="How many hours of the oldest recording to remove.",
         TIP_ST_C_AUTO="From now on removes the oldest data itself once the chosen size is reached.",
@@ -286,9 +286,9 @@ local TEXT={
         ST_PATH_5="5 · History in the game",ST_PATH_5T="Older data, for viewing. No room limit for the game file.",
         ST_PATH_WHY="Why a separate program? WoW allows add-ons neither to write files nor to read the combat log. The Companion does that outside, purely local and without touching the game. With \"Start with Windows\" it runs in the background; you do not have to click anything in the game.",
         ST_USE_EYEBROW="LAST 30 DAYS",ST_USE_TITLE="What takes the space?",
-        ST_USE_TEXT_A="Some data types need much more room than others. You can switch them off above under \"Adjust recording\".",
-        ST_USE_TEXT_B="Some data types need much more room than others. Without the Companion it helps most to switch off the space-hungry ones you do not need.",
-        ST_USE_OTHER="Other (%d types)",ST_USE_ALL="show all",ST_USE_LESS="show less",ST_USE_EMPTY="No data from the last 30 days yet.",
+        ST_USE_TEXT_A="How much room each topic took, the largest first. OmniView packs older data, which then takes far less. You need not switch anything off.",
+        ST_USE_TEXT_B="How much room each topic took, the largest first. If it gets tight without the Companion, it helps most to switch off the space-hungry ones you do not need.",
+        ST_USE_ALL="every data type",ST_USE_LESS="by topic",ST_USE_EMPTY="No data from the last 30 days yet.",
         ST_CHIP_HUNGRY="space-hungry",ST_CHIP_MID="medium",ST_CHIP_LOW="frugal",
         ST_FC_EYEBROW="LOOKING AHEAD",ST_FC_TITLE="How does the occupied space develop?",
 
@@ -1140,12 +1140,12 @@ local function build(view)
         for i,r in ipairs(use.rows) do
             if r.shown then
                 r.dot:ClearAllPoints(); r.dot:SetPoint("TOPLEFT",PAD,-(y+3)); r.dot:SetSize(9,9); r.dot:Show()
-                r.name:ClearAllPoints(); r.name:SetPoint("TOPLEFT",PAD+18,-y); r.name:SetWidth(wide and math.floor(tw*0.3) or tw-170); r.name:Show()
+                r.name:ClearAllPoints(); r.name:SetPoint("TOPLEFT",PAD+18,-y); r.name:SetWidth(wide and math.floor(tw*0.3) or tw-240); r.name:Show()
                 if wide then
-                    r.desc:ClearAllPoints(); r.desc:SetPoint("TOPLEFT",PAD+18+math.floor(tw*0.3)+8,-(y+1)); r.desc:SetWidth(math.floor(tw*0.4)); r.desc:Show()
+                    r.desc:ClearAllPoints(); r.desc:SetPoint("TOPLEFT",PAD+18+math.floor(tw*0.3)+8,-(y+1)); r.desc:SetWidth(math.floor(tw*0.3)); r.desc:Show()
                 else r.desc:Hide() end
                 r.chip:ClearAllPoints(); r.chip:SetPoint("TOPRIGHT",-PAD,-(y-2)); r.chip:Show()
-                r.share:ClearAllPoints(); r.share:SetPoint("TOPRIGHT",-(PAD+100),-y); r.share:SetWidth(60); r.share:Show()
+                r.share:ClearAllPoints(); r.share:SetPoint("TOPRIGHT",-(PAD+100),-y); r.share:SetWidth(120); r.share:Show()
                 y=y+24
                 r.sep:ClearAllPoints(); r.sep:SetPoint("TOPLEFT",PAD,-(y-6)); r.sep:SetSize(tw,1); r.sep:Show()
             else
@@ -1639,12 +1639,8 @@ local function build(view)
             end
             table.sort(rows,function(a,b) return a.bytes>b.bytes end)
         else
-            local rest,restTypes=0,0
-            for gi,g in ipairs(list) do
-                if gi<=6 then rows[#rows+1]={label=g.label,desc=g.desc,bytes=g.bytes,color=PALETTE[gi]}
-                else rest=rest+g.bytes; restTypes=restTypes+#g.types end
-            end
-            if restTypes>0 then rows[#rows+1]={label=T("ST_USE_OTHER",restTypes),desc="",bytes=rest,color=PALETTE[7],other=true} end
+            -- R4-171 step 32.5: every topic has its own line; the small ones only share the grey in the bar
+            for gi,g in ipairs(list) do rows[#rows+1]={label=g.label,desc=g.desc,bytes=g.bytes,color=PALETTE[math.min(gi,#PALETTE)]} end
         end
         for i=1,7 do
             local st=use.stack[i]
@@ -1662,7 +1658,7 @@ local function build(view)
             r.dot:SetColorTexture(unpack(row.color))
             r.name:SetText(row.label); r.desc:SetText(row.desc or "")
             local share=total>0 and row.bytes/total or 0
-            r.share:SetText(pct(share).." %")
+            r.share:SetText((share>0 and share<0.01 and "<1" or pct(share)).." % · "..L.bytes(row.bytes))
             local key=share>=0.15 and "ST_CHIP_HUNGRY" or share>=0.08 and "ST_CHIP_MID" or "ST_CHIP_LOW"
             r.chip:Set(T(key),key=="ST_CHIP_HUNGRY" and "warning" or key=="ST_CHIP_MID" and "muted" or "good")
         end

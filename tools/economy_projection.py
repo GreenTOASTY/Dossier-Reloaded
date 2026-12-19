@@ -5,6 +5,7 @@ from hashlib import sha256
 from itertools import combinations
 import re
 from journal_archive import REMOVED, kept_contract, packed, require
+from repeats import full
 
 
 @dataclass(slots=True)
@@ -19,7 +20,7 @@ class Event:
 
 def events(catalog, rows, *, kinds=None):
     fields = {k: [spec.split(":")[0] for spec in v["fields"]] for k, v in catalog.items()}
-    for seq, (kind, at, session, actor, *values) in enumerate(rows, 1):
+    for seq, (kind, at, session, actor, *values) in enumerate(full(rows), 1):
         if kind == REMOVED or kinds is not None and kind not in kinds:
             continue
         yield Event(seq, kind, None if at is False else at, session, actor,

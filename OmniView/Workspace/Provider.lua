@@ -71,8 +71,8 @@ P.sources={
     duels={types={"duel.state@1","game.notice@2"},label={"Duelle","Duels"},unit="count",
         fields={stage={"text"},opponent={"text"},result={"text"},actor={"int"}}},
     -- A17.01/A19.02: one record per nameplate sighting of another player, with the last seen details (local only)
-    players={types={"combat.presence@1","combat.player@1"},label={"Spielerbegegnungen","Player encounters"},unit="count",
-        fields={name={"text"},guid={"text"},faction={"text"},class={"int"},level={"int"},guild={"text"},map={"int"},
+    players={types={"combat.presence@1","combat.player@1","combat.player@2"},label={"Spielerbegegnungen","Player encounters"},unit="count",
+        fields={name={"text"},guid={"text"},faction={"text"},class={"int"},race={"text"},sex={"int"},level={"int"},guild={"text"},map={"int"},
             x={"number"},y={"number"},actor={"int"}}},
     -- A07.01: own deaths, ghost and revival with place; A21.01: group members joining (local only)
     life={types={"player.life@1"},label={"Tode und Wiederbelebungen","Deaths and revivals"},unit="count",
@@ -392,6 +392,9 @@ local GENERIC={["event.raw@1"]="ev",["event.block@1"]="ev",["state.raw@1"]="st",
 -- Block 30: event families are their own types in the event format
 local EVENT_TYPES={"event.raw@1","event.block@1"}
 for kind in pairs(ns.EventStream and ns.EventStream.FAMILY or {}) do GENERIC[kind]="ev"; EVENT_TYPES[#EVENT_TYPES+1]=kind end
+-- R4-171 step 32.2: so are the state queries of each topic
+local STATE_TYPES={"state.raw@1","state.block@1","combat.damagemeter@1","combat.damagemeter@2"}
+for kind in pairs(ns.StateTopics and ns.StateTopics.kinds or {}) do GENERIC[kind]="st"; STATE_TYPES[#STATE_TYPES+1]=kind end
 P.GENERIC_GROUPS={ev={"Spielereignisse","Game events"},st={"Spielzustände","Game states"}}
 local function genericId(kind,f)
     local p=GENERIC[kind]
@@ -422,7 +425,7 @@ local function genericSource(id,p,name)
     local CF=ns.ClientFields or {}
     local spec=(p=="ev" and CF.events or CF.calls or {})[name]
     local de,en=p=="ev" and "Ereignis: " or "Zustand: ",p=="ev" and "Event: " or "State: "
-    src={types=p=="ev" and EVENT_TYPES or {"state.raw@1","state.block@1","combat.damagemeter@1","combat.damagemeter@2"},label={de..name,en..name},unit="count",
+    src={types=p=="ev" and EVENT_TYPES or STATE_TYPES,label={de..name,en..name},unit="count",
         fields={},generic=p,genericName=name,spec={},groupKey=p..":"..(spec and spec[1] or "Other"),
         groupLabel={(P.GENERIC_GROUPS[p][1]).." · "..(spec and spec[1] or (p=="st" and "Alte Abfragen" or "Sonstige")),
             (P.GENERIC_GROUPS[p][2]).." · "..(spec and spec[1] or (p=="st" and "Old queries" or "Other"))}}
@@ -570,13 +573,13 @@ end
 -- Appends the records of one journal row of a generic source to list.
 local genericDecode
 function genericDecode(src,list,seq,kind,f,at,session,actor)
-    if kind=="state.block@1" then
+    if GENERIC[kind]=="st" and type(f.data)=="string" and kind~="combat.damagemeter@2" then
         P.stateRows(f,src.genericName,function(name,values,when,reason)
             genericDecode(src,list,seq,"state.raw@1",{name=name,values=values,reason=reason},when,session,actor)
         end)
     elseif kind=="event.raw@1" or (GENERIC[kind]=="ev" and kind~="event.block@1" and type(f.data)~="string") then
         genericRecord(src,list,f.args,at,seq,session,actor)
-    elseif kind=="state.raw@1" or kind=="combat.damagemeter@1" or kind=="combat.damagemeter@2" then
+    elseif GENERIC[kind]=="st" then
         local values=f.values
         if kind=="combat.damagemeter@2" then
             local text=P.meterText(seq,f)
@@ -621,7 +624,7 @@ end
 -- older rows or several sources still raises the common one.
 local function touch(s) s.version,s.common=s.version+1,s.common+1 end
 -- kinds whose reader only appends to these sources (or keeps names for display) and never changes a row
-local ISOLATED={["combat.unit@1"]={},["combat.player@1"]={},["combat.presence@1"]={"players"},["player.cast@1"]={"key_use","gather"},["player.cast@2"]={"key_use","gather"},
+local ISOLATED={["combat.unit@1"]={},["combat.player@1"]={},["combat.player@2"]={},["combat.presence@1"]={"players"},["player.cast@1"]={"key_use","gather"},["player.cast@2"]={"key_use","gather"},
     ["player.aura@1"]={"auras"},["movement.block@1"]={"movement"},["movement.block@2"]={"movement"}}
 local COMPUTED={bag_items=true,activity=true,combat_time=true,span_time=true,intervals=true}
 -- A value that changes whenever the result of a query on this source can change; nil if only the overall
@@ -1295,7 +1298,7 @@ end
 readers["combat.player@1"]=function(seq,f)
     if type(f.guid)~="string" then return end
     local known=P.state.players[f.guid] or {}
-    for _,k in ipairs({"name","faction","class","level","guild","race"}) do if f[k]~=nil then known[k]=f[k] end end
+    for _,k in ipairs({"name","faction","class","level","guild","race","sex"}) do if f[k]~=nil then known[k]=f[k] end end
     P.state.players[f.guid]=known
     -- QA-143: whoever was seen in combat leaves their race, also for a look recorded without it
     if f.race then
@@ -1303,14 +1306,16 @@ readers["combat.player@1"]=function(seq,f)
         P.state.bodies[f.guid]=b
         b.race=b.race or f.race
         b.class=b.class or f.class
+        b.sex=b.sex or f.sex
         if b.last and not b.last.race then b.last.race=b.race end
     end
 end
+readers["combat.player@2"]=readers["combat.player@1"]
 readers["combat.presence@1"]=function(seq,f,at)
     if f.stage~="appeared" or type(f.guid)~="string" then return end
     local known=P.state.players[f.guid] or {}
     push("players",{t=at,seq=seq,guid=f.guid,name=known.name,faction=known.faction,class=known.class,
-        level=known.level,guild=known.guild,map=f.map,x=num(f.x),y=num(f.y)})
+        race=known.race,sex=known.sex,level=known.level,guild=known.guild,map=f.map,x=num(f.x),y=num(f.y)})
 end
 readers["player.life@1"]=function(seq,f,at)
     push("life",{t=at,seq=seq,state=f.state,map=f.map,x=num(f.x),y=num(f.y)})
@@ -1958,7 +1963,7 @@ local function index(seq,kind,fields,at,session,st,actor)
     if session and active(kind,fields,(kind=="movement.block@1" or kind=="movement.block@2") and P.lastMovement or nil) then
         activity(at,session)
     end
-    for _,query in ipairs(kind=="state.block@1" and type(fields)=="table" and type(fields.names)=="table" and fields.names
+    for _,query in ipairs(GENERIC[kind]=="st" and type(fields)=="table" and type(fields.names)=="table" and fields.names
         or GENERIC[kind] and {false} or {}) do
         local gid,p,name=genericId(kind,query and {name=query} or fields)
         if gid then
@@ -2781,7 +2786,7 @@ local RAW_LABELS={
     s={"Textwert","Text value"},samplerCalls={"Messaufrufe","Sampler calls"},samplerMaxUs={"Messung höchstens (µs)","Sampler maximum (µs)"},
     samplerUs={"Messdauer (µs)","Sampler time (µs)"},scale={"Maßstab","Scale"},scaled={"Skaliert","Scaled"},scope={"Bereich","Scope"},
     second={"Sekunde","Second"},secret={"Geschützter Wert","Secret value"},segment={"Abschnitt","Segment"},self={"Eigene Meldung","Own message"},
-    sell={"Verkaufspreis","Sell price"},sender={"Absender","Sender"},server={"Serverzeit","Server time"},sessionHK={"Siege der Sitzung","Session kills"},
+    of={"Zeile mit dem Inhalt","Row with the content"},sell={"Verkaufspreis","Sell price"},sender={"Absender","Sender"},server={"Serverzeit","Server time"},sessionHK={"Siege der Sitzung","Session kills"},
     sessionHonor={"Ehre der Sitzung","Session honor"},set={"Set","Set"},side={"Seite","Side"},sighting={"Sichtung","Sighting"},size={"Größe","Size"},
     skill={"Fertigkeit","Skill"},slotType={"Platzart","Slot type"},slots={"Plätze","Slots"},source={"Quelle","Source"},
     sourceCollected={"Quelle gesammelt","Source collected"},spec={"Spezialisierung","Specialization"},specName={"Name der Spezialisierung","Specialization name"},

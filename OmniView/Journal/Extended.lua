@@ -410,6 +410,7 @@ local function sensitive(name)
     return false
 end
 X.sensitiveSetting=sensitive
+X.SETTINGS_PART=50
 function X.settings()
     local all=read(ConsoleGetAllCommands) or (C_Console and read(C_Console.GetAllCommands))
     if type(all)~="table" or type(GetCVar)~="function" then return end
@@ -429,11 +430,12 @@ function X.settings()
     end
     local store=type(OmniViewDB)=="table" and OmniViewDB or nil
     if store and store.settingsHash==h then return end
-    local parts=math.ceil(#names/500)
+    -- step 32.4: small parts, so one changed value repeats 50 names and not 500 (unchanged parts become one number each)
+    local parts=math.ceil(#names/X.SETTINGS_PART)
     local done=true
     for part=1,parts do
         local n,v={},{}
-        for i=(part-1)*500+1,math.min(#names,part*500) do n[#n+1]=names[i]; v[#v+1]=values[i] end
+        for i=(part-1)*X.SETTINGS_PART+1,math.min(#names,part*X.SETTINGS_PART) do n[#n+1]=names[i]; v[#v+1]=values[i] end
         done=emit("client.settings",{part=part,parts=parts,names=n,values=v}) and done
     end
     if done and store and parts>0 then store.settingsHash=h end

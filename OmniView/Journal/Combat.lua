@@ -22,6 +22,9 @@ define("state",{"state:text","map:int?"})
 define("target",{"kind:text","guid:text?","unit:ref?","npc:int?"})
 define("player",{"guid:text","token:text","name:text?","realm:text?","level:int?","class:int?","race:text?",
     "guild:text?","faction:text?","reaction:int?","map:int?","x:number?","y:number?"})
+-- R4-183 (owner 19.12.2026): with the sex; earlier rows stay combat.player@1
+assert(J:RegisterType("combat.player@2","omniview.combat",{"guid:text","token:text","name:text?","realm:text?","level:int?",
+    "class:int?","race:text?","guild:text?","faction:text?","reaction:int?","map:int?","x:number?","y:number?","sex:int?"}))
 define("presence",{"guid:text","stage:text","sighting:int","map:int?","x:number?","y:number?"})
 define("killer",{"kill:ref","guid:text","name:text?","realm:text?"})
 define("message",{"kind:text","message:text?","name:text?","amount:int?"})
@@ -76,20 +79,59 @@ end
 K.models=models
 local seen,seenCount=K.units,0
 local players={}
+-- What the game still knows about a player who is no longer visible: name, class, race and sex by GUID.
+local CLASS={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,DEATHKNIGHT=6,SHAMAN=7,MAGE=8,WARLOCK=9,MONK=10,DRUID=11,DEMONHUNTER=12,EVOKER=13}
+local function known(guid)
+    local _,class,_,race,sex,name,realm,level=read(GetPlayerInfoByGUID,guid)
+    name,race,realm,level=text(name),text(race),text(realm),int(level)
+    if not name or name=="" or not race or race=="" then return end
+    return {guid=guid,name=name,realm=realm~="" and realm or nil,class=CLASS[text(class) or ""],race=race,sex=int(sex),
+        level=level and level>0 and level or nil}
+end
+local function writePlayer(f,at)
+    if not (J.active and J.inWorld and not J.loggingOut) then return end
+    local seq=J:Emit("combat.player@2",f,at or int(read(time)))
+    if seq then players[f.guid]=seq end
+    return seq
+end
+-- R4-183: a player who vanished before the details could be read (measured: 21 of 25,322, up to 20 in one evening
+-- of another user) is looked up by GUID, again every two seconds while the game is still loading them.
+K.LOOKUP_TRIES=15
+local lookups={}    -- guid -> {at,map,x,y,tries}
+local function lookup(guid,job)
+    if players[guid] then lookups[guid]=nil; return end
+    if ns.Recording and not ns.Recording.enabled("combat.player@2") then lookups[guid]=nil; return end
+    local f=known(guid)
+    if f then
+        f.token,f.map,f.x,f.y="guid",job.map,job.x,job.y
+        writePlayer(f,job.at)
+        lookups[guid]=nil
+        return
+    end
+    job.tries=(job.tries or 0)+1
+    lookups[guid]=job.tries<K.LOOKUP_TRIES and job or nil
+end
+K.lookups=lookups
+function K.retryLookups()
+    local list
+    for guid in pairs(lookups) do list=list or {}; list[#list+1]=guid end
+    for _,guid in ipairs(list or {}) do lookup(guid,lookups[guid]) end
+end
 local function playerSnapshot(token,guid)
     if players[guid] then return players[guid] end
     -- QA-054: switched off means not asked, not only "not written"
-    if ns.Recording and not ns.Recording.enabled("combat.player@1") then return end
+    if ns.Recording and not ns.Recording.enabled("combat.player@2") then return end
     local map,x,y=position()
     local name,realm=read(UnitName,token)
     local _,_,class=read(UnitClass,token)
     local _,race=read(UnitRace,token)
     local f={guid=guid,token=token:gsub("%d+$",""),name=text(name),realm=text(realm),level=int(read(UnitLevel,token)),
         class=int(class),race=text(race),guild=text((read(GetGuildInfo,token))),faction=text((read(UnitFactionGroup,token))),
-        reaction=int(read(UnitReaction,token,"player")),map=map,x=x,y=y}
-    local seq=emit("player",f)
-    if seq then players[guid]=seq end
-    return seq
+        reaction=int(read(UnitReaction,token,"player")),map=map,x=x,y=y,sex=int(read(UnitSex,token))}
+    if not f.name or not f.race or not f.class or not f.sex then
+        for key,value in pairs(known(guid) or {}) do if f[key]==nil then f[key]=value end end
+    end
+    return writePlayer(f)
 end
 K.playerSnapshot=playerSnapshot
 local function snapshot(token,force,raw)
@@ -230,7 +272,7 @@ end
 -- and writing two rows), and turning shows 20-30 new plates at once. The bookkeeping stays immediate and
 -- cheap; reading and writing go into a queue worked off with at most QUEUE_MS per frame. Rows keep the time
 -- and place of the sighting. If the plate token changed meanwhile, the player is found by GUID; if not
--- visible any more, only the sighting is written (its details come with the next sighting).
+-- visible any more, the details come from the game's own list (lookup).
 K.QUEUE_MS=1
 local queue,qHead,qTail,qFrame={},1,0,nil
 local function drain(all)
@@ -243,7 +285,7 @@ local function drain(all)
         qHead=qHead+1
         local token=job.token
         if text(read(UnitGUID,token))~=job.guid then token=text(read(UnitTokenFromGUID,job.guid)) end
-        if token then snapshot(token,nil,job.guid) end
+        if token then snapshot(token,nil,job.guid) elseif job.id then lookup(job.guid,{at=job.at,map=job.map,x=job.x,y=job.y}) end
         if job.id then presence("appeared",job.guid,job.id,job.at,job.map,job.x,job.y) end
     end
     if qHead>qTail then
@@ -429,7 +471,7 @@ end
 E.on("CHAT_MSG_COMBAT_XP_GAIN",function(msg) message("CHAT_MSG_COMBAT_XP_GAIN",msg) end)
 E.on("PLAYER_LEAVING_WORLD",function() K.closePresence(nil,true); open={}; K.last=nil; plates={} end)
 E.on("PLAYER_LOGOUT",function() K.closePresence(nil,true) end)
-if C_Timer and type(C_Timer.NewTicker)=="function" then C_Timer.NewTicker(2,function() K.closePresence() end) end
+if C_Timer and type(C_Timer.NewTicker)=="function" then C_Timer.NewTicker(2,function() K.closePresence(); K.retryLookups() end) end
 E.on("OMNIVIEW_SESSION_STARTED",function()
     plates,sighting={},0
     for k in pairs(seen) do seen[k]=nil end

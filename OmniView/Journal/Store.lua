@@ -125,6 +125,20 @@ local function estimate(value)
 end
 Store.estimate = estimate
 
+-- R4-171 step 32.4: login lists (settings, achievements, equipment …) are mostly word for word the same as the time before.
+-- Such a row is stored as {SAME, time, session, actor, number of the full row}; Get and Replay answer it as a row of the
+-- original type with the fields of the full row, so no reader sees a difference. Only when every value is compared as
+-- equal, and only for a full row the Companion has already archived (ns.CompanionReads.rows): relieving or trimming the
+-- file can then never take the content away from a row that stays. Same list in tools/repeats.py.
+local SAME = "row.same@1"
+Store.SAME, Store.SAME_MIN = SAME, 120
+Store.REPEAT = {}
+for kind in ([[client.settings@1 client.capabilities@1 diag.api@1 achievement.criteria@1 achievement.list@1 statistic.list@1
+    progress.list@1 character.collection@1 character.bindings@2 character.actions@1 character.macros@1 character.equipment@1
+    character.equipset@1 character.traits@1 character.spells@1 character.stats@1 item.tooltip@1 item.sample@1
+    addon.integration@1 price.external@1 inspect.gear@1 inspect.talents@1 inspect.look@1 transmog.slots@1
+    minimap.tracking@1 world.zone@1]]):gmatch("%S+") do Store.REPEAT[kind] = true end
+
 local function indexRow(self, key, row, packed)
     self.size = self.size + 1
     if row then
@@ -195,7 +209,7 @@ function Store.Open(account, stream, progress, pause)
     local base = data.version >= 2 and data.base or 0
     if not integer(base) or base < 0 or base % SEGMENT ~= 0 then return nil, "header" end
     local self = setmetatable({data=data, schemas={}, counts={}, contextKinds={}, size=0, bytes=0,
-        base=base, pinned={}, cache={}, cacheOrder={}, packedBytes=0, plainBytes=0}, Store)
+        base=base, pinned={}, cache={}, cacheOrder={}, packedBytes=0, plainBytes=0, known={}, held={}, full={}}, Store)
     for key, definition in pairs(data.catalog) do
         local schema = compile(key, definition)
         if not schema then return nil, "catalog" end
@@ -234,9 +248,16 @@ function Store.Open(account, stream, progress, pause)
             local row = segment[i]
             if not checkRow(self, row, self.size) then return nil, "invalid-row" end
             indexRow(self, row[1], row, type(data.segments[index]) == "string")
+            if row[1] == SAME then
+                if self.full[row[5]] then self.held[row[5]] = self.full[row[5]] end
+            elseif Store.REPEAT[row[1]] then
+                self.full[self.size] = row
+                self:Know(self.size, row)
+            end
             if progress then progress(self.size, row[1], self) end
         end
     end
+    self.full = nil
     account.reloaded = data
     return self
 end
@@ -287,6 +308,14 @@ function Store:Append(key, fields, observedAt, session, actor)
         end
     end
     if self.size >= MAX_INT then return nil, "sequence" end
+    if Store.REPEAT[key] then
+        local entry = self.schemas[SAME] and self:Find(row)
+        if entry then
+            row = {SAME, row[2], session, actor, entry[1]}
+            self.held[entry[1]] = entry[2]
+            key = SAME
+        else self:Know(self.size + 1, row) end
+    end
     local offset = self.size - self.base
     local index = math.floor(offset / SEGMENT) + 1
     local segment = self.data.segments[index]
@@ -300,10 +329,23 @@ function Store:Get(seq)
     if not integer(seq) or seq < 1 or seq > self.size then return nil end
     local row = rowAt(self, seq)
     if not row then return nil end
+    local full = row
+    if row[1] == SAME then
+        full = self.held[row[5]] or rowAt(self, row[5])
+        if not full then
+            -- the full row already left the file: the history in the game folder has it
+            local old = Store.outside and Store.outside(self, row[5])
+            if old and Store.REPEAT[old.type] then
+                return {stream=self.data.stream, seq=seq, type=old.type, observedAt=row[2] or nil,
+                    session=row[3], actor=row[4], fields=old.fields, same=row[5]}
+            end
+            full = row
+        end
+    end
     local fields = {}
-    for i, f in ipairs(self.schemas[row[1]].fields) do fields[f.name] = copyValue(row[i + 4]) end
-    return {stream=self.data.stream, seq=seq, type=row[1], observedAt=row[2] or nil,
-        session=row[3], actor=row[4], fields=fields}
+    for i, f in ipairs(self.schemas[full[1]].fields) do fields[f.name] = copyValue(full[i + 4]) end
+    return {stream=self.data.stream, seq=seq, type=full[1], observedAt=row[2] or nil,
+        session=row[3], actor=row[4], fields=fields, same=full ~= row and row[5] or nil}
 end
 
 function Store:Replay(consumer, after)
@@ -423,8 +465,45 @@ local function decodeValue(s, pos, depth)
     error("pack")
 end
 
+-- R4-171 step 32.4 (owner 19.12.2026, "größtmöglich optimieren"): "DRP2:" holds the same text as DRP1 after its tag, but
+-- compressed, as pieces "<length>:<packed length>:<DEFLATE in Base64>". On the owner's file a ninth of the size. Pieces,
+-- because one call on a whole segment (up to 6 MB) would take several frames.
+local ZIP_TAG = "DRP2:"
+Store.ZIP_TAG = ZIP_TAG
+Store.PIECE = 131072
+local function expand(s, pause)
+    local codec = ns.WorkspaceHistoryCodec
+    if not codec then error("pack") end
+    local out, pos = {PACK_TAG}, #ZIP_TAG + 1
+    while pos <= #s do
+        local _, stop, raw, packed = find(s, "^(%d+):(%d+):", pos)
+        raw, packed = tonumber(raw), tonumber(packed)
+        if not raw or not packed or stop + packed > #s then error("pack") end
+        local piece = codec.inflate(sub(s, stop + 1, stop + packed), raw)
+        if not piece then error("pack") end
+        out[#out + 1], pos = piece, stop + packed + 1
+        if pause then pause() end
+    end
+    return table.concat(out)
+end
+-- The DRP1 text as DRP2, or nil (this client cannot, or a piece did not come back exactly).
+local function compress(text, pause)
+    local codec = ns.WorkspaceHistoryCodec
+    if not codec then return nil end
+    local out = {ZIP_TAG}
+    for pos = #PACK_TAG + 1, #text, Store.PIECE do
+        local piece = sub(text, pos, pos + Store.PIECE - 1)
+        local packed = codec.deflate(piece)
+        if not packed then return nil end
+        out[#out + 1] = #piece .. ":" .. #packed .. ":" .. packed
+        if pause then pause() end
+    end
+    return table.concat(out)
+end
+
 -- pause (optional): called every 32 rows so a caller running in a coroutine can spread the work over frames
 local function decodeAll(s, pause)
+    if sub(s, 1, #ZIP_TAG) == ZIP_TAG then s = expand(s, pause) end
     if sub(s, 1, #PACK_TAG) ~= PACK_TAG then error("pack") end
     local rows, pos, len = {}, #PACK_TAG + 1, #s
     while pos <= len do
@@ -470,6 +549,53 @@ local function same(a, b, width)
         elseif x ~= y then return false end
     end
     return true
+end
+
+-- Repeated rows (SAME, see above). known: fingerprint of the content -> {number, row} of the newest full row that can be
+-- referred to; held: the full rows later rows refer to, so reading one never unpacks a second segment.
+local function fingerprint(self, row)
+    local out = {row[1]}
+    for k = 5, 4 + #self.schemas[row[1]].fields do encode(row[k], out) end
+    local text = table.concat(out)
+    local n = #text
+    if n < Store.SAME_MIN then return nil end
+    local h1, h2 = 0, 0
+    for i = 1, n - n % 2, 2 do
+        local a, b = byte(text, i, i + 1)
+        local v = a * 256 + b
+        h1, h2 = (h1 * 65536 + v) % P1, (h2 * 65536 + v) % P2
+    end
+    if n % 2 == 1 then h1, h2 = (h1 * 256 + byte(text, n)) % P1, (h2 * 256 + byte(text, n)) % P2 end
+    return n .. ":" .. h1 .. ":" .. h2
+end
+-- How many rows of this journal the Companion has archived, by its receipt.
+function Store:Archived()
+    local reads = ns.CompanionReads
+    if type(reads) ~= "table" or reads.stream ~= self.data.stream or not integer(reads.rows) then return 0 end
+    return reads.rows
+end
+function Store:Know(seq, row)
+    local key = fingerprint(self, row)
+    if not key then return end
+    local old, archived = self.known[key], self:Archived()
+    if old and old[1] > self.base and old[1] <= archived and seq > archived then return end
+    self.known[key] = {seq, row}
+end
+function Store:Find(row)
+    local archived = self:Archived()
+    if archived == 0 then return nil end
+    local key = fingerprint(self, row)
+    local old = key and self.known[key]
+    if not old or old[1] <= self.base or old[1] > archived then return nil end
+    if old[2][1] ~= row[1] then return nil end
+    for k = 5, 4 + #self.schemas[row[1]].fields do
+        local x, y = old[2][k], row[k]
+        if type(x) == "table" and type(y) == "table" then
+            if #x ~= #y then return nil end
+            for i = 1, #x do if x[i] ~= y[i] then return nil end end
+        elseif x ~= y then return nil end
+    end
+    return old
 end
 
 -- Rows of segment `index` (decoded and cached when packed).
@@ -519,7 +645,8 @@ end
 -- 14.12.2026 (Orgrimmar stutter): with `pause` the work runs in the caller's coroutine and yields in between;
 -- a decode error then ends that coroutine (pcall cannot be yielded through in Lua 5.1). The journal may
 -- change meanwhile (relief removes old segments), so the switch only happens if the segment is still there.
-function Store:Pack(index, pause)
+-- zip: compress the text as well (DRP2, see above); without success it stays DRP1.
+function Store:Pack(index, pause, zip)
     local segments = self.data.segments
     local segment = segments[index]
     if type(segment) ~= "table" or index >= #segments or #segment ~= SEGMENT then return nil, "segment" end
@@ -535,6 +662,7 @@ function Store:Pack(index, pause)
         replaced=replaced+estimate(segment[i])
         if not same(rows[i], segment[i], 4 + #self.schemas[segment[i][1]].fields) then return nil, "verify" end
     end
+    if zip then text = compress(text, pause) or text end
     local data = self.data
     if data.segments[index] ~= segment then return nil, "moved" end
     if data.version == 1 then data.base, data.pinned = 0, {} end
@@ -543,6 +671,18 @@ function Store:Pack(index, pause)
     self.packedBytes = self.packedBytes + #text
     self.plainBytes = self.plainBytes - replaced
     return #text
+end
+
+-- A segment packed as DRP1 becomes DRP2. Every piece was read back and compared before the switch.
+function Store:Zip(index, pause)
+    local text = self.data.segments[index]
+    if type(text) ~= "string" or sub(text, 1, #PACK_TAG) ~= PACK_TAG then return nil, "segment" end
+    local packed = compress(text, pause)
+    if not packed then return nil, "codec" end
+    if self.data.segments[index] ~= text then return nil, "moved" end
+    self.data.segments[index] = packed
+    self.packedBytes = self.packedBytes + #packed - #text
+    return #packed
 end
 
 -- Back to plain tables (rollback before installing an older version, see MIGRATION.md).

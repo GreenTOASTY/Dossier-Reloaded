@@ -49,8 +49,9 @@ end
 X.DEFAULT_TOPICS={gold=true,loot=true,progress=true,combat=true,world=true,social=true,messages=true,addons=true}
 -- Block 30: the game event sources that left Technik belong to their topic, but the preset leaves them out (each
 -- holds every value the game sent and is large, as Technik was); clicking the topic or the box takes them in.
-X.PRESET_OFF={["combat.auraevent"]=true,["combat.vitals"]=true,["combat.spellevent"]=true,["meter.event"]=true,
-    ["notice.chatevent"]=true}
+X.PRESET_OFF={}
+for kind in pairs(ns.EventStream and ns.EventStream.FAMILY or {}) do X.PRESET_OFF[K.kind(kind)]=true end
+for kind in pairs(ns.StateTopics and ns.StateTopics.kinds or {}) do X.PRESET_OFF[K.kind(kind)]=true end
 X.BYTE_LIMIT=20000
 local selectionRevision=0
 local multipartSerial=0
@@ -440,12 +441,12 @@ end
 
 -- Pseudonymization -----------------------------------------------------------------------------------
 -- Fields holding names of other players, per type (same list as tools/session_export.py).
-X.NAME_FIELDS={["combat.player@1"]={"name"},["combat.killer@1"]={"name"},["group.member@1"]={"name"},
+X.NAME_FIELDS={["combat.player@1"]={"name"},["combat.player@2"]={"name"},["combat.killer@1"]={"name"},["group.member@1"]={"name"},
     ["combat.meter@1"]={"names"},["guild.member@1"]={"name"},["friend.member@1"]={"name"},
     ["loot.message@1"]={"player"},["craft.seen@1"]={"player"},["who.result@1"]={"names"},
     ["inspect.gear@1"]={"name"},["ignore.list@1"]={"names"},["auction.seen@1"]={"sellers"},
     ["loot.rollresult@1"]={"winner","players"},["group.listing@1"]={"leaders"},
-    ["loot.rollresult@2"]={"winner","players"},["loot.message@2"]={"player"},["loot.message@3"]={"player"},["craft.seen@2"]={"player"},["craft.seen@3"]={"player"},
+    ["loot.rollresult@2"]={"winner","players"},["loot.message@2"]={"player"},["loot.message@3"]={"player"},["craft.seen@2"]={"player"},["craft.seen@3"]={"player"},["craft.others@1"]={"players"},
     ["group.readycheck@1"]={"name"},["duel.state@1"]={"opponent"},
     ["economy.mail@1"]={"sender","recipient"},["economy.trade@1"]={"partner"},
     ["identity.observed@1"]={"name"},["pvp.match@1"]={"names"},
@@ -454,6 +455,7 @@ X.NAME_FIELDS={["combat.player@1"]={"name"},["combat.killer@1"]={"name"},["group
     ["guild.event@1"]={"player","target"},["hardcore.death@1"]={"name"}}
 X.DROP_FIELDS={["character.macros@1"]={bodies=true},["friend.member@1"]={note=true},["event.raw@1"]={args=true},["event.block@1"]={dict=true},["state.block@1"]={dict=true},["state.raw@1"]={values=true},["combat.damagemeter@1"]={values=true},["combat.damagemeter@2"]={keys=true}}
 for kind in pairs(ns.EventStream and ns.EventStream.FAMILY or {}) do X.DROP_FIELDS[kind]={args=true,dict=true} end
+for kind in pairs(ns.StateTopics and ns.StateTopics.kinds or {}) do X.DROP_FIELDS[kind]={values=true,dict=true} end
 X.NOTICE_NAMES={RANDOM_ROLL_RESULT={1},DUEL_WINNER={1,2},DUEL_WINNER_RETREAT={1,2},DUEL_WINNER_KNOCKOUT={1,2},
     ERR_JOINED_GROUP_S={1},ERR_LEFT_GROUP_S={1},ERR_ALREADY_IN_GROUP_S={1},ERR_INVITE_PLAYER_S={1},
     ERR_DECLINE_GROUP_S={1},ERR_NEW_LEADER_S={1},ERR_INVITED_TO_GROUP_SS={1,2},ERR_RAID_MEMBER_ADDED_S={1},
@@ -750,7 +752,7 @@ local HELP={
         "@coverage nennt deaktivierte Datentypen oder Chatkanäle ab diesem Zeitpunkt. optional=off heißt, dass nur Pflichtdaten aufgezeichnet wurden. Ziehe aus fehlenden Ereignissen keine Schlüsse.",
         "Ordne Name und Volk nur über dieselbe Spieler-ID (guid) zu. Bei verschiedenen Volknamen zur selben ID nenne die Abweichung. Wenn kein Volk erfasst ist, sage „unbekannt“. Namen, Klasse, Ausrüstung und benachbarte Zeilen sind kein Nachweis für das Volk.",
         "Die letzte Zeile ist @end. Fehlt sie, wurde der Text beim Einfügen abgeschnitten: sag das dem Nutzer, bevor du auswertest.",
-        "Aussehen: inspect.look und group.look nennen Volk und Geschlecht je guid. combat.player kann das Volk ebenfalls enthalten. inspect.gear und chat.message verknüpfen die guid mit dem beobachteten Namen. In chat.message ist sender der Verfasser, nicht die eigene Figur aus @actor.",
+        "Aussehen: inspect.look und group.look nennen Volk und Geschlecht je guid. combat.player nennt Volk, Klasse und (ab 0.2.73) Geschlecht, einmal je Spieler und Sitzung; combat.presence nennt bei jeder Begegnung nur die guid. Frisur, Haarfarbe und Gesicht anderer Spieler gibt das Spiel Add-ons nicht; sie fehlen in jedem Export, auch eine Glatze ist daraus nicht zu erkennen. inspect.gear und chat.message verknüpfen die guid mit dem beobachteten Namen. In chat.message ist sender der Verfasser, nicht die eigene Figur aus @actor.",
         "Ausrüstung: inspect.gear ordnet slots[i] den getragenen Itemlinks links[i] zu. In inspect.look stehen gegebenenfalls eigene Quellen-IDs für die Erscheinung. Behandle sie getrennt von den Item-IDs der Ausrüstung."},
     en={"OmniView export for AI analysis. Layout: header lines start with @, then one line per event.",
         "@type <alias> <type> <name> : <field>(<unit>) … describes the columns of an alias.",
@@ -763,7 +765,7 @@ local HELP={
         "@coverage lists disabled event types or chat channels from that time. optional=off means only essential events were recorded. Do not draw conclusions from missing events.",
         "Match names and races by the same player GUID. If race values disagree for that GUID, report the discrepancy. If no race was recorded, say unknown. Names, classes, gear and adjacent rows do not establish race.",
         "The last line is @end. If it is missing, the text was cut off when pasted: tell the user before you analyse.",
-        "Appearance: inspect.look and group.look give race and sex per GUID. combat.player can also report race. inspect.gear and chat.message link that GUID to an observed name. In chat.message, sender is the author, not the own character from @actor.",
+        "Appearance: inspect.look and group.look give race and sex per GUID. combat.player gives race, class and (since 0.2.73) sex, once per player and session; combat.presence only names the guid at each encounter. The game does not give add-ons the hairstyle, hair color or face of other players; no export contains them, so baldness cannot be told either. inspect.gear and chat.message link that GUID to an observed name. In chat.message, sender is the author, not the own character from @actor.",
         "Gear: inspect.gear pairs slots[i] with the worn item links in links[i]. inspect.look can record separate appearance source IDs. Keep them separate from worn item IDs."},
 }
 
@@ -812,12 +814,12 @@ local function coverageLine(row,selected)
     end
     return (row.fields.all==false and " optional=off" or "").." off="..table.concat(off,",")
 end
-X.LOOK_TYPES={["group.member"]=true,["group.look"]=true,["inspect.gear"]=true,["inspect.look"]=true}
+X.LOOK_TYPES={["combat.player"]=true,["combat.presence"]=true,["group.member"]=true,["group.look"]=true,["inspect.gear"]=true,["inspect.look"]=true}
 
 -- Only emitted events contribute. Names and race observations are joined by GUID, never by row position.
 local IDENTITY_ROWS={
     ["inspect.gear@1"]="name",["inspect.look@1"]="race",["group.member@1"]="name",
-    ["group.look@1"]="race",["combat.player@1"]="name",["chat.message@1"]="sender",
+    ["group.look@1"]="race",["combat.player@1"]="name",["combat.player@2"]="name",["chat.message@1"]="sender",
 }
 local function noteIdentity(people,row)
     local field=IDENTITY_ROWS[row.type]
@@ -838,6 +840,37 @@ local function noteIdentity(people,row)
     if field~="race" and (field=="sender" or not person.fromChat) then
         person.name,person.fromChat=value,field=="sender"
     end
+end
+
+-- R4-183: a player's details are stored once per session. Whoever was met before the chosen period would stand in the
+-- export as a bare GUID; their details go into the header, as long as there is room.
+local function metLines(met,described,p,lang,room)
+    local known=ns.WorkspaceProvider and ns.WorkspaceProvider.state and ns.WorkspaceProvider.state.players or {}
+    local list,left={},0
+    for guid in pairs(met) do
+        if not described[guid] then
+            if known[guid] and known[guid].race then list[#list+1]=guid else left=left+1 end
+        end
+    end
+    if #list==0 then return {},0 end
+    table.sort(list)
+    local lines={lang=="de" and "# @met: Spieler aus combat.presence, die schon vor diesem Zeitraum erfasst wurden: Spieler-ID, Name, Volk, Geschlecht (2 männlich, 3 weiblich), Klasse, Stufe."
+        or "# @met: players of combat.presence recorded before this period: player GUID, name, race, sex (2 male, 3 female), class, level."}
+    local note=lang=="de" and "# @met unvollständig: Für weitere %d Spieler war kein Platz. Ein kürzerer Zeitraum oder mehrere Teile nennen auch sie."
+        or "# @met incomplete: no room for %d more players. A shorter period or several parts name them too."
+    room=room-#lines[1]-#note-12
+    if room<0 then return {},#list end
+    for i,guid in ipairs(list) do
+        local k=known[guid]
+        local name=k.name
+        if p then name=name and p.names[name] or "" end
+        local line=table.concat({"@met",escape(markup(p and p.value("guid",guid,"inspect.look@1") or guid)),escape(markup(name or "")),
+            escape(markup(k.race)),tostring(k.sex or ""),tostring(k.class or ""),tostring(k.level or "")},"\t")
+        if #line+1>room then lines[#lines+1]=note:format(#list-i+1); break end
+        room=room-#line-1
+        lines[#lines+1]=line
+    end
+    return lines,left
 end
 
 -- R4-152: the export must say who "I" am and that time between logins is not missing data.
@@ -984,6 +1017,7 @@ function X.run(options)
     local aliases,aliasCount,typeLines={},0,{}
     local rows,lastAt,session,actor=0,nil,nil,nil
     local coverage,people={},{}
+    local met,described={},{}
     local sessions,sessionOrder={},{}
     local only=options.sessions or X.sessions()
     local priorCoverage
@@ -1120,6 +1154,8 @@ function X.run(options)
         lastAt=at
         put(line)
         noteIdentity(people,row)
+        if key=="combat.presence@1" then met[row.fields.guid]=true
+        elseif key=="combat.player@1" or key=="combat.player@2" then described[row.fields.guid]=true end
         bodyBytes=bodyBytes+#line+1
         rows=rows+1
         local kind=K.kind(key)
@@ -1156,10 +1192,12 @@ function X.run(options)
                     or "# @cont <seq> <number> [end] TAB <text>: piece of a record too large for one part. Join the texts of the same <seq> in number order (also across parts); the result is one normal event line and counts as one event. \"end\" marks the last piece. The cut lies at a space and loses no data."
             end
         end
-        if aliases["state.raw@1"] and not options.brief then
+        local queries=aliases["state.raw@1"]
+        for key in pairs(aliases) do queries=queries or key:find("^query%.") end
+        if queries and not options.brief then
             head[#head+1]=lang=="de"
-                and "# state.raw mit reason „same:<Abfrage>@<seq>“ und leeren values: Die Antwort ist genau die letzte frühere Antwort der genannten Abfrage (state.raw mit diesem name); sie wurde nur einmal gespeichert. Die seq ist die interne Nummer dieses Eintrags."
-                or "# state.raw with reason \"same:<query>@<seq>\" and empty values: the answer is exactly the latest earlier answer of that query (state.raw with this name); it was stored once. The seq is that record's internal number."
+                and "# state.raw und query.* mit reason „same:<Abfrage>@<seq>“ und leeren values: Die Antwort ist genau die letzte frühere Antwort der genannten Abfrage (Zeile mit diesem name); sie wurde nur einmal gespeichert. Die seq ist die interne Nummer dieses Eintrags."
+                or "# state.raw and query.* with reason \"same:<query>@<seq>\" and empty values: the answer is exactly the latest earlier answer of that query (the row with this name); it was stored once. The seq is that record's internal number."
         end
         if aliases["combat.damagemeter@2"] and not options.brief then
             head[#head+1]=lang=="de"
@@ -1239,6 +1277,10 @@ function X.run(options)
             if size>limit then return nil,"too-large",size end
             local info={rows=rows,bytes=size,types=aliasCount,from=first,to=last,pseudonymized=pseudo,dictionary=w.dictCount}
             return nil,info
+        end
+        if selected["combat.player"] then
+            local extra=metLines(met,described,p,lang,limit-#top-lineBytes-8)
+            if #extra>0 then top=top:sub(1,-7)..table.concat(extra,"\n").."\n@data\n" end
         end
         local text=top..table.concat(body,"\n").."\n@end\n"
         if #text>limit then return nil,"too-large",#text end

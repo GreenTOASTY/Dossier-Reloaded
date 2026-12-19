@@ -391,16 +391,16 @@ X.LIST={
                 "Only the layout is shared, never your data. For the other player the display uses their own data. They need OmniView too."})} end},
     {id="recording",group="more",de={"Was aufgezeichnet wird","Nur was an ist, zählt"},en={"What is recorded","Only what is on counts"},
         steps=function() return {
-            page("recording",{"Öffne „{NAV_RECORDING}“. Hier steht jede Datenart mit ihrem Platzbedarf.",
-                "Open \"{NAV_RECORDING}\". Every kind of data is listed here with the space it needs."}),
+            page("recording",{"Öffne „{NAV_RECORDING}“. Hier steht jede Datenart, nach Themen sortiert und mit ihrem Platzbedarf. Am Anfang ist alles an.",
+                "Open \"{NAV_RECORDING}\". Every kind of data is listed here, sorted by topic and with the space it needs. Everything is on at first."}),
             hint({"Blau markiert sind Daten, die deine Anzeigen gerade benutzen. Schaltest du sie ab, bekommen diese Anzeigen nichts Neues mehr.",
                 "Data your displays currently use is marked blue. Switch it off and those displays get nothing new."},tab("recording")),
             hint({"Was aus ist, fehlt für immer. Im Zweifel anlassen und lieber den Companion ältere Daten sichern lassen.",
                 "What is off is missing for good. If in doubt leave it on and let the Companion back up older data."})} end},
     {id="storage",group="more",types="pve",de={"Speicher und Companion","Damit nichts verloren geht"},en={"Storage and Companion","So nothing gets lost"},
         steps=function() return {
-            page("storage",{"Öffne „{NAV_STORAGE}“. Dort siehst du, wie voll die Spieldatei ist.",
-                "Open \"{NAV_STORAGE}\". It shows how full the game file is."}),
+            page("storage",{"Öffne „{NAV_STORAGE}“. Dort siehst du, wie voll die Spieldatei ist und wie viel davon jedes Thema braucht.",
+                "Open \"{NAV_STORAGE}\". It shows how full the game file is and how much each topic takes."}),
             hint({"Das Spiel lädt diese Datei beim Einloggen ganz, deshalb hat sie eine Grenze. Der OmniView Companion für Windows legt ältere Daten außerhalb ab. Den Link zum Herunterladen findest du auf dieser Seite und in der Hilfe.",
                 "The game loads this file completely at login, so it has a limit. The OmniView Companion for Windows puts older data outside. You find the download link on this page and in the help."},tab("storage")),
             hint({"So läuft es: WoW schließen, der Companion sichert von selbst, WoW starten. Was er gesichert hat, siehst du weiter im Spiel.",
@@ -419,7 +419,7 @@ function X.isDone(id) return state()[id]==true end
 function X.get(id) for _,l in ipairs(X.LIST) do if l.id==id then return l end end end
 -- Lessons in the order for this kind of player: the own first display and what suits, then the rest by group.
 function X.sorted()
-    local kind=ns.Recording and ns.Recording.playerType()
+    local kind=ns.UI.Setup and ns.UI.Setup.style()
     if kind=="mixed" then kind=nil end
     local out={}
     for _,group in ipairs(X.GROUPS) do

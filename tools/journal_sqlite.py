@@ -30,6 +30,9 @@ from meter_format import Meter
 from movement_history import decode
 from savedvariables import read
 from session_windows import SessionWindows, extend
+import event_topics
+from craft_block import SEEN as CRAFT_SEEN, lines as craft_lines
+import state_topics
 
 SCHEMA = """
 CREATE TABLE events(seq INTEGER PRIMARY KEY, type TEXT, time INTEGER, session INTEGER, actor INTEGER, fields TEXT);
@@ -136,6 +139,8 @@ CREATE VIEW movement_pauses AS
     WHERE state='stop' AND next_state='start' AND end_ms>=t_ms AND NOT EXISTS
     (SELECT 1 FROM events e WHERE e.session=transitions.session AND e.seq>transitions.seq AND e.seq<transitions.next_seq
      AND e.type='world.loading@1');
+-- What other players crafted, by the system line: one row per line, from single lines and from 5-minute blocks alike.
+CREATE TABLE crafts_others(seq INTEGER, n INTEGER, time INTEGER, session INTEGER, actor INTEGER, player TEXT, guid TEXT, item TEXT);
 -- The game's own damage meter, one row per amount that is new (R4-171). scope: 'fight' = one fight (fight = its number),
 -- 'running' = the running totals (fight = session type of the game: 0 overall, 1 current, 2 expired). meter = kind of
 -- amount (game enumeration DamageMeterType, 0 = damage done, 2 = healing done). Without spell: total of a participant.
@@ -341,13 +346,13 @@ def unit_values(row):
 # Types that only go into the events table and its views. No evaluation below reads them, so they need not stay in
 # memory: they are by far the most rows of a long history (PLAN block 3). Waypoints and casts are written to their
 # own tables in the same pass. test_journal_sqlite checks that the evaluation modules do not name one of them.
-STREAMED = {"state.raw@1", "state.block@1", "event.raw@1", "event.block@1", "craft.seen@1", "craft.seen@2", "craft.seen@3",
-            "chat.message@1", "combat.presence@1", "combat.player@1", "player.aura@1", "player.cast@1", "player.cast@2", "movement.edge@1",
+STREAMED = {"state.raw@1", "state.block@1", "event.raw@1", "event.block@1", "craft.seen@1", "craft.seen@2", "craft.seen@3", "craft.others@1",
+            "chat.message@1", "combat.presence@1", "combat.player@1", "combat.player@2", "player.aura@1", "player.cast@1", "player.cast@2", "movement.edge@1",
             "movement.block@1", "movement.block@2", "achievement.criteria@1", "client.settings@1", "statistic.list@1",
             "addon.integration@1", "game.notice@1", "game.notice@2",
             # Block 30: event families in the event.block format
             "combat.damagemeter@1", "combat.damagemeter@2",
-            "combat.auraevent@1", "combat.vitals@1", "combat.spellevent@1", "meter.event@1", "notice.chatevent@1"}
+            *event_topics.KINDS, *state_topics.KINDS}
 
 
 def meter_rows(meter, e):
@@ -400,6 +405,10 @@ def build(ev, db, combatlog_lines=None, cooldowns=(), price_source="auto", group
         if e.kind in ("combat.damagemeter@1", "combat.damagemeter@2") or (
                 e.kind == "state.raw@1" and str(f.get("name")).startswith("C_DamageMeter.")):
             db.executemany("INSERT INTO damage_meter VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", meter_rows(meter, e))
+        elif e.kind == "craft.others@1" or e.kind in CRAFT_SEEN and f.get("player"):
+            db.executemany("INSERT INTO crafts_others VALUES(?,?,?,?,?,?,?,?)", (
+                (e.seq, n, at, e.session, e.actor, line["player"], line.get("guid"), line["item"])
+                for n, (at, line) in enumerate(craft_lines(e.kind, e.time, f), 1)))
         elif e.kind == "time.anchor@1":
             anchors[e.seq] = (f.get("epoch") or e.time, f["clock"])
             db.execute("INSERT INTO anchors VALUES(?,?,?,?)", (e.session, e.seq, anchors[e.seq][0], f["clock"]))

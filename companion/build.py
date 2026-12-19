@@ -24,6 +24,8 @@ def main():
             "--add-data", f"{ROOT / 'companion/Wordmark.png'}{sep}.", "--paths", str(ROOT / "tools"), "--paths", str(ROOT / "companion"),
             "--add-data", f"{ROOT / 'OmniView/Journal/Catalog.lua'}{sep}OmniView/Journal",
             "--add-data", f"{ROOT / 'OmniView/Journal/ClientFields.lua'}{sep}OmniView/Journal",
+            "--add-data", f"{ROOT / 'OmniView/Journal/StateTopics.lua'}{sep}OmniView/Journal",
+            "--add-data", f"{ROOT / 'OmniView/Journal/EventTopics.lua'}{sep}OmniView/Journal",
             "--distpath", str(DIST), "--workpath", str(ROOT / "build"), str(ROOT / "companion/app.py")]
     code = subprocess.call(args)
     # R4-173: PyInstaller leaves an incomplete exe (without python3xx.dll) here, and Windows search offered it

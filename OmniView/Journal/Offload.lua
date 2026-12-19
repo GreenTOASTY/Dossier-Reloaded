@@ -84,6 +84,7 @@ function O.adopt()
     if type(g.archive)=="table" then ns.ArchiveReceipt=g.archive end
     if type(g.storage)=="table" then ns.StorageReceipt=g.storage end
     if type(g.paths)=="table" then ns.StoragePaths=g.paths end
+    if type(g.reads)=="table" then ns.CompanionReads=g.reads end -- 32.4: forms of the save file this Companion reads
     if type(g.sessions)=="table" then ns.ArchivedSessions=g.sessions end -- R4-174
     return true
 end

@@ -16,7 +16,14 @@ assert(J:RegisterType("state.raw@1","omniview.events",{"name:text","values:texts
 assert(J:RegisterType("combat.damagemeter@1","omniview.events",{"name:text","values:texts?","n:int","reason:text"}))
 -- R4-171: the session answers as single amounts, only what changed (format: Journal/MeterFormat.lua)
 assert(J:RegisterType("combat.damagemeter@2","omniview.events",{"name:text","base:ref?","seconds:text?","head:text?","keys:texts?","from:refs?","data:text?","order:text?","reason:text"}))
-local function rowType(name) return name:find("^C_DamageMeter%.") and "combat.damagemeter@1" or "state.raw@1" end
+-- R4-171 step 32.2: every query has its topic (Journal/StateTopics.lua) and is written as that topic's type, single
+-- answers and blocks alike. state.raw and state.block stay for queries without a topic and for older rows.
+local Topics=ns.StateTopics
+for kind in pairs(Topics.kinds) do assert(J:RegisterType(kind,"omniview.events",Topics.FIELDS)) end
+local function rowType(name)
+    if name:find("^C_DamageMeter%.") then return "combat.damagemeter@1" end
+    return Topics.kindOf(name:match("^[^%[{(]+") or name) or "state.raw@1"
+end
 S.rowType=rowType
 -- 16.12.2026 (owner: nothing recorded twice without need, nothing lost): answers are collected in blocks that
 -- keep every distinct answer once, however many queries give it. names = queries without their argument,
@@ -329,13 +336,41 @@ S.BLOCK_BYTES=60000  -- … or with this much distinct text
 -- row otherwise. A block above either limit was lost with all its answers, so it is closed before it gets there.
 S.BLOCK_DATA=8000
 S.BLOCK_LIST=500
-local block
-function S.flush(reason)
-    local b=block
-    block=nil
+-- one open block per type (topic)
+local blocks={}
+local urgentAt          -- GetTime of the first answer waiting for a component that shows it
+S.URGENT_SECONDS=2
+local function flushOne(kind,reason)
+    local b=blocks[kind]
+    blocks[kind]=nil
     if not b or not J.active then return end
-    return J:Emit("state.block@1",{epoch=b.epoch,count=b.count,names=b.names,dict=b.dict,data=table.concat(b.rows,";"),reason=reason or "flush"},b.epoch)
+    return J:Emit(kind,{epoch=b.epoch,count=b.count,names=b.names,dict=b.dict,data=table.concat(b.rows,";"),reason=reason or "flush"},b.epoch)
 end
+function S.flush(reason)
+    local open={}
+    for kind in pairs(blocks) do open[#open+1]=kind end
+    table.sort(open)
+    for _,kind in ipairs(open) do flushOne(kind,reason) end
+    urgentAt=nil
+end
+-- Before each step: blocks with shown answers after a moment, so one round of a query with many arguments (every
+-- add-on's load) is one row; quiet topics at the latest after BLOCK_SECONDS.
+local function closeDue(now)
+    if urgentAt and (now-urgentAt>=S.URGENT_SECONDS or now<urgentAt) then
+        urgentAt=nil
+        for kind,b in pairs(blocks) do if b.urgent then b.due=true end end
+    elseif not urgentAt and not next(blocks) then return end
+    local clock
+    local open
+    for kind,b in pairs(blocks) do
+        clock=clock or int(read(time)) or 0
+        if b.due or clock-b.epoch>=S.BLOCK_SECONDS then open=open or {}; open[#open+1]=kind end
+    end
+    if not open then return end
+    table.sort(open)
+    for _,kind in ipairs(open) do flushOne(kind,blocks[kind].due and "shown" or "time") end
+end
+S.closeDue=closeDue
 -- R4-171: answers of the damage meter about a fight (combat.damagemeter@2). A change of amounts is written as that
 -- change; when only the fight's clock has moved, one row per fight and METER_CLOCK seconds keeps the clock, because
 -- every "per second" follows from it.
@@ -411,7 +446,7 @@ local function indexOf(b,list,map,text)
     if not i then i=#list+1; list[i]=text; map[text]=i; b.bytes=b.bytes+#text end
     return i
 end
--- A component shows this query: it is written at once from now on.
+-- A component shows this query: its answers are written after a moment from now on (URGENT_SECONDS).
 S.live={}
 function S.show(base)
     if S.live[base] then return end
@@ -419,25 +454,26 @@ function S.show(base)
     S.flush("shown")
 end
 -- false: the answer has to be written as a row of its own (state.raw)
-local function collect(name,out,n,reason)
+local function collect(kind,name,out,n,reason)
     local flag=FLAGS[reason]
     local base,arg=name:match("^([^%[{(]+)([%[{(][%w,%-]*[%]})])$")
     if not base then base,arg=name,"" end
-    if not flag or n~=#out or S.live[base] or (arg=="" and name:find("[%[{(]")) then return false end
+    if not flag or n~=#out or (arg=="" and name:find("[%[{(]")) then return false end
     local text=#out>0 and table.concat(out,"\31") or ""
     if #text>S.MAX_PART then return false end
     local now=int(read(time)) or 0
-    local b=block
+    local b=blocks[kind]
     if b then
         -- longest possible form of the next row: seconds, two list numbers, flag, argument, separators
         local full=b.count>=S.BLOCK_ROWS or b.bytes>=S.BLOCK_BYTES or b.size+#arg+32>S.BLOCK_DATA
             or #b.names>=S.BLOCK_LIST or #b.dict>=S.BLOCK_LIST
-        if full or now-b.epoch>=S.BLOCK_SECONDS or now<b.last then S.flush(full and "size" or "time"); b=nil end
+        if full or now-b.epoch>=S.BLOCK_SECONDS or now<b.last then flushOne(kind,full and "size" or "time"); b=nil end
     end
     if not b then
         b={epoch=now,last=now,count=0,bytes=0,size=0,names={},dict={},nameIndex={},dictIndex={},rows={}}
-        block=b
+        blocks[kind]=b
     end
+    if S.live[base] then b.urgent=true; urgentAt=urgentAt or read(GetTime) or 0 end
     local q=indexOf(b,b.names,b.nameIndex,base)
     local a=#out>0 and indexOf(b,b.dict,b.dictIndex,text) or 0
     b.count=b.count+1
@@ -445,7 +481,7 @@ local function collect(name,out,n,reason)
     b.rows[b.count]=row
     b.size=b.size+#row+1
     b.last=now
-    S.observe("state.raw@1",{name=name,values=out})
+    S.observe("state.raw@1",{name=name,values=out}) -- a block row itself says nothing about its answers
     return true
 end
 local function write(name,key,out,n,reason,any)
@@ -471,7 +507,10 @@ local function write(name,key,out,n,reason,any)
     if not (J.active and J.inWorld) or J.loggingOut then return end
     reason=first and reason~="census" and "first" or (reason or "change")
     local rtype=rowType(name)
-    if rtype=="state.raw@1" and (not ns.Recording or ns.Recording.enabled("state.block@1")) and collect(name,out,n,reason) then return end
+    if rtype~="combat.damagemeter@1" then
+        local btype=rtype=="state.raw@1" and "state.block@1" or rtype
+        if (not ns.Recording or ns.Recording.enabled(btype)) and collect(btype,name,out,n,reason) then return end
+    end
     -- R4-159 (owner 18.12.2026: "so effizient wie möglich …, aber immer mit oberster priorität auf
     -- vollständigkeit"): a large answer that is exactly the current answer of another query (the built-in damage
     -- meter gives the same text for several meter types, 37 % of state.raw) is written as a reference
@@ -632,7 +671,12 @@ local onceDone,everyAt={},{}
 -- After S.FUSE refusals only queries go on that were already asked in this session without one (R4-145: an update
 -- may lock some functions; the others keep recording, and the next session gets past the refused ones).
 local proven={}
-local function stopped(name) return S.fused and not proven[name] end
+-- A query is not asked while the refusals stopped the stream or while its topic is switched off.
+local function stopped(name)
+    if S.fused and not proven[name] then return true end
+    local R=ns.Recording
+    return R~=nil and R.enabled~=nil and not R.enabled(rowType(name))
+end
 local function prove(entry)
     local name=entry and entry[1]
     if name and outcome[name] and not halted[name] then proven[name]=true end
@@ -1065,7 +1109,8 @@ function S.observe(kind,f)
     local CF=ns.ClientFields
     if kind=="event.raw@1" then
         seeList(CF and CF.events[f.event],f.args)
-    elseif kind=="state.raw@1" or kind=="combat.damagemeter@1" then
+    elseif kind=="state.raw@1" or kind=="combat.damagemeter@1" or Topics.kinds[kind] then
+        if type(f.data)=="string" then return end -- its answers were looked at one by one
         -- R4-171: the list of fights belongs here too. Since the damage meter has its own source (R4-159) only
         -- fights whose end was seen were asked about; older ones the game still lists were left out.
         local name=type(f.name)=="string" and f.name:gsub("[%[{(].*$","")
@@ -1132,6 +1177,7 @@ function S.step(count,now)
     local list=ns.ClientGetters
     if not started or type(list)~="table" or #list==0 then return end
     if S.censusDue and S.census then S.censusDue=false; pcall(S.census) end
+    closeDue(now or (read(GetTime) or 0))
     if idQueue[idHead] then
         local clock=type(debugprofilestop)=="function" and debugprofilestop
         clockFn=clock
@@ -1294,9 +1340,55 @@ function S.recordOutcomes()
     end
     local key=fingerprint(table.concat(values,"|"))
     if last["OmniView.outcomes"]==key then return end
-    if J:Emit("state.raw@1",{name="OmniView.outcomes",values=values,n=#values,reason="census"},int(read(time))) then
-        last["OmniView.outcomes"]=key
+    local kind,now=rowType("OmniView.outcomes"),int(read(time))
+    local build=tostring((select(2,read(GetBuildInfo))))
+    -- Every reload changes a few of the 2,500 names; the whole list each time was the largest single source (52 kB
+    -- a row). While the last whole list of this build is still in the journal, only the names that moved are
+    -- written: reason "changes@<time of that row>", and "answered:" for those that left every list.
+    local note=type(OmniViewDBChar)=="table" and OmniViewDBChar.stateOutcomes
+    local row=type(note)=="table" and note.build==build and J.store and J.store:Get(note.seq)
+    if row and row.type==kind and row.observedAt==note.at and row.fields.name=="OmniView.outcomes" and row.fields.reason=="census" then
+        local was,is,moved,size={},{},{},0
+        for _,text in ipairs(row.fields.values or {}) do
+            local reason,list=text:match("^(%a+):(.*)$")
+            for name in (list or ""):gmatch("[^,]+") do was[name]=reason end
+        end
+        local function add(reason,name)
+            local at=moved[reason]; if not at then at={}; moved[reason]=at end
+            at[#at+1]=name; size=size+#name+1
+        end
+        for reason,list in pairs(lists) do for _,name in ipairs(list) do is[name]=true; if was[name]~=reason then add(reason,name) end end end
+        for name in pairs(was) do if not is[name] then add("answered",name) end end
+        local whole=0
+        for _,text in ipairs(values) do whole=whole+#text end
+        if size*3<whole then
+            local short={}
+            for _,reason in ipairs({"answered","error","protected","empty","idle","halted","experimental"}) do
+                local list=moved[reason] or {}
+                table.sort(list)
+                local part=reason..":"
+                for i,name in ipairs(list) do
+                    if #part+#name+1>S.MAX_TEXT-10 then short[#short+1]=part; part=reason..":" end
+                    part=part..(part:sub(-1)==":" and "" or ",")..name
+                    if i==#list then short[#short+1]=part end
+                end
+            end
+            if J:Emit(kind,{name="OmniView.outcomes",values=short,n=#short,reason="changes@"..note.at},now) then last["OmniView.outcomes"]=key end
+            return
+        end
     end
+    local seq=J:Emit(kind,{name="OmniView.outcomes",values=values,n=#values,reason="census"},now)
+    if seq then
+        last["OmniView.outcomes"]=key
+        if type(OmniViewDBChar)=="table" then OmniViewDBChar.stateOutcomes={build=build,seq=seq,at=now} end
+    end
+end
+-- Any topic switched on: the stream runs and asks only for those.
+function S.wanted()
+    local R=ns.Recording
+    if not R or R.enabled("state.raw@1") or R.enabled("combat.damagemeter@1") then return true end
+    for kind in pairs(Topics.kinds) do if R.enabled(kind) then return true end end
+    return false
 end
 E.on("OMNIVIEW_SESSION_STARTED",function()
     outcome={}
@@ -1311,7 +1403,7 @@ E.on("OMNIVIEW_SESSION_STARTED",function()
     meterReset()
     S.dmListed,S.dmDone={},{}
     S.censusDue=true
-    if not ns.Recording or ns.Recording.enabled("state.raw@1") then S.start() else S.stop() end
+    if S.wanted() then S.start() else S.stop() end
 end)
 -- R4-150: in the experiment mode the queries without proof that answered this session are kept as evidence
 -- (OmniViewDB.evidence, one packed text per build). tools/client_evidence.py takes them into the next version.

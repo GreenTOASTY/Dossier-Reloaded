@@ -23,6 +23,8 @@ import combatlog_vault as V
 from journal_archive import (CONTEXT, PACKED, REMOVED, REMOVED_SOURCE, chain, compile_catalog, increments, packed, read_part, require,
                              safe_output, sha, write_part)
 
+from repeats import REPEAT, SAME
+
 KEEP_DAYS = 30
 FOLDER = "Removed data"          # in the backup folder and in the combat log archive
 RECEIPT = "receipt.json"
@@ -57,13 +59,15 @@ def choose(catalog, rows, limit, before, groups):
     """Positions that may go, as a bytearray over the first `limit` rows, and what they amount to."""
     specs = compile_catalog(catalog)
     kinds = {k: g for k, g in group_of(catalog).items() if g in groups}
+    # a repeated list (row.same@1) goes with the kind of the list it repeats
+    lists = {seq: row[0] for seq, row in enumerate(rows, 1) if row[0] in REPEAT} if SAME in catalog else {}
     links = {k: [(i, kind) for i, (kind, _) in enumerate(spec, 4) if kind in REFERENCES] for k, spec in specs.items()}
     gone, needed = bytearray(limit), set()
     counts = {g: dict(rows=0, bytes=0, linked=0, newer=0) for g in groups if g != "combatlog"}
     seq = len(rows) + 1
     for row in reversed(rows):   # references point backwards: whoever needs a row was seen before it
         seq -= 1
-        group = kinds.get(row[0])
+        group = kinds.get(lists.get(row[4]) if row[0] == SAME else row[0])
         if group and row[1] is not False and row[1] < before:
             if seq > limit:
                 counts[group]["newer"] += 1

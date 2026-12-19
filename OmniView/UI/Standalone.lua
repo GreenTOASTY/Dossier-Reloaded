@@ -858,15 +858,24 @@ local function recordingModel(view)
         end
         view.global:SetChecked(R.settings().all~=false)
         view.move:Refresh()
+        view.refreshOff()
     end
     -- R1-07: storage class 1-5 per type (measured bytes per hour of play, see Catalog), always
     -- visible, also before anything was recorded; actual use of the last 30 days beside it
     local function used(kind) return (recent[kind] or {0,0})[2] end
+    -- R4-171 step 32.5: a topic also says its part of everything recorded in these 30 days
+    local function share(category,bytes)
+        local all=0
+        for _,e in pairs(recent) do all=all+e[2] end
+        if category=="all" or all<=0 or bytes<=0 then return "" end
+        local part=bytes/all*100
+        return " · "..(part<1 and "<1" or string.format("%.0f",part)).." %"
+    end
     function model.info(node)
         local bytes=0
         if node.kind then bytes=used(node.kind)
         else for _,kind in ipairs(R.typesOf(node.category)) do bytes=bytes+used(kind) end end
-        local text=bytes>0 and T("REC_LAST30",L().bytes(bytes)) or ""
+        local text=bytes>0 and T("REC_LAST30",L().bytes(bytes)..(node.category and share(node.category,bytes) or "")) or ""
         if node.kind and K.storageClass then
             local cls=storageClass(node.kind)
             text=T("REC_CLASS",cls)..(text~="" and " · "..text or "")
@@ -880,7 +889,7 @@ local function recordingModel(view)
     -- R3-09: the tree keeps the catalog order; sorting happens in the flat table (column headers)
     function model.compare() return false end
     model.columns={
-        {key="used",label=T("REC_COL_USED"),width=110},
+        {key="used",label=T("REC_COL_USED"),width=130},
         {key="class",label=T("REC_COL_CLASS"),width=70},
         {key="category",label=T("REC_COL_CATEGORY"),width=190,flatOnly=true},
         {key="components",label=T("REC_COL_COMPONENTS"),width=96},
@@ -915,7 +924,7 @@ local function recordingModel(view)
     end
     function model.groupCell(category,key)
         local value=describeGroup(category)[key]
-        if key=="used" then return value>0 and L().bytes(value) or "–" end
+        if key=="used" then return value>0 and L().bytes(value)..share(category,value) or "–" end
         if key=="class" then return value>0 and tostring(value) or "–" end
         if key=="components" then return value>0 and tostring(value) or "–" end
     end
@@ -983,8 +992,7 @@ local function recordingModel(view)
             for _,k in ipairs(list) do out[#out+1]=L().label(K.types[k]) end
             return table.concat(out,", ")
         end
-        tip:AddLine(T("TIP_PROFILE",T("PROFILE_"..t.level)),0.6,0.8,0.8)
-        if t.essential then tip:AddLine(T("TIP_ESSENTIAL"),0.6,0.8,0.8) end
+        tip:AddLine(T(t.essential and "TIP_ESSENTIAL" or (t.level or 3)<=1 and "TIP_GUARD_ON" or "TIP_GUARD_OFF"),0.6,0.8,0.8)
         if t.persons then tip:AddLine(T("TIP_PERSONS"),0.9,0.8,0.5,true) end
         if t.gameText then tip:AddLine(T("TIP_TEXT"),0.6,0.8,0.8,true) end
         if t.volume then tip:AddLine(T("TIP_VOLUME"),0.9,0.8,0.5) end
@@ -1086,6 +1094,7 @@ local function recordingBuild(view)
     local R=ns.Recording
     local global=Theme.CreateCheckbox(view,T("REC_ACTIVE"),function(self)
         R.setAll(self:GetChecked() and true or false)
+        view.refreshOff(); view.refreshPerformance()
         view.move:Refresh()
         view.tree:Refresh()
     end)
@@ -1093,7 +1102,7 @@ local function recordingBuild(view)
     view.global=global
     if ns.Theme.SetTip then ns.Theme.SetTip(global,T("TIP_REC_ACTIVE")) end
     local move=S.MovementSlider(view,270,function()
-        view.notice:SetText(T("REC_MOVE_HINT"))
+        view.notice:SetText(T("REC_MOVE_HINT")); view.refreshPerformance()
         view.model.prepare()
         view.tree:Refresh()
     end)
@@ -1131,31 +1140,16 @@ local function recordingBuild(view)
     chat=Theme.CreateButton(view,"",200,22,"default",openChat)
     chat:SetPoint("TOPRIGHT",move,"TOPLEFT",-12,0)
     chat:SetTip(T("TIP_REC_CHAT"))
-    function view.refreshChat() chat:SetLabel(chatLabel()) end
+    function view.refreshChat() chat:SetLabel(chatLabel()); if view.refreshOff then view.refreshOff() end end
     view.refreshChat()
     view.chat=chat
-    -- R4-121 (owner 14.12.2026): recording in capital cities, light recommended
-    local city=Theme.CreateButton(view,"",190,22,"default",function()
-        local entries={}
-        for _,v in ipairs({"light","full"}) do
-            entries[#entries+1]={T("REC_CITY_"..v.."_LONG"),function()
-                R.setCityMode(v); R.markCityAsked()
-                view.city:SetLabel(T("REC_CITY",T("REC_CITY_"..v)))
-                view.notice:SetText(T("REC_CITY_HINT"))
-            end}
-        end
-        entries[#entries+1]={T("REC_QUERIES"),function() S.OpenQueries() end}
-        -- R4-150: experiment mode for development, only with the Companion's crash guard
-        local Q=ns.StateStream
-        if Q then
-            entries[#entries+1]={Q.exp and T("REC_EXP_OFF") or T("REC_EXP_ON"),function() S.ToggleExperiment(view) end}
-        end
-        S.BoardPopup(view.city,entries)
-    end)
+    -- R4-184: one window with everything that costs computing time; the label says whether anything was changed
+    local city=Theme.CreateButton(view,"",190,22,"default",function() S.OpenPerformance() end)
     city:SetPoint("RIGHT",chat,"LEFT",-6,0)
-    city:SetTip(T("TIP_REC_CITY"))
-    city:SetLabel(T("REC_CITY",T("REC_CITY_"..R.cityMode())))
+    city:SetTip(T("TIP_REC_PERF"))
     view.city=city
+    function view.refreshPerformance() city:SetLabel(T(R.performanceFull() and "REC_PERF_FULL" or "REC_PERF_OWN")) end
+    view.refreshPerformance()
     S.recordingView=view
     local model=recordingModel(view)
     view.model=model
@@ -1221,7 +1215,24 @@ local function recordingBuild(view)
     health:SetTip(T("TIP_HEALTH"))
     health:Hide()
     view.health=health
-    notice:SetPoint("BOTTOMLEFT",2,6); notice:SetPoint("RIGHT",-220,0); notice:SetJustifyH("LEFT")
+    -- R4-181: everything is recorded unless switched off by hand; one click brings it all back
+    local allOn=Theme.CreateButton(view,"",210,24,"default",function()
+        R.everythingOn()
+        view.global:SetChecked(true)
+        view.move:Refresh(); view.refreshChat(); view.tree:Refresh()
+    end)
+    allOn:SetTip(T("TIP_REC_ALL_ON"))
+    view.allOn=allOn
+    function view.refreshOff()
+        local n=R.offCount()
+        allOn:SetLabel(T("REC_ALL_ON_N",n)); allOn:SetShown(n>0)
+        allOn:ClearAllPoints()
+        allOn:SetPoint("BOTTOMRIGHT",health:IsShown() and -216 or 0,6)
+        notice:ClearAllPoints()
+        notice:SetPoint("BOTTOMLEFT",2,6); notice:SetPoint("RIGHT",n>0 and (health:IsShown() and -436 or -220) or -220,0)
+    end
+    notice:SetJustifyH("LEFT")
+    view.refreshOff()
     notice:SetText(model.minClass() and T("REC_MIN_HINT") or T("REC_HINT"))
     view.notice=notice
 end
@@ -1231,6 +1242,7 @@ local function recordingRefresh(view)
     view.health:SetLabel(T("HEALTH_BUTTON",n))
     if n>0 then view.health:Show() else view.health:Hide() end
     view.global:SetChecked(ns.Recording.settings().all~=false)
+    view.refreshPerformance()
     view.move:Refresh()
     view.refreshChat()
     view.tree:Refresh()
@@ -1245,48 +1257,99 @@ end
 S.RegisterPage("export","NAV_EXPORT",soon)
 S.RegisterPage("storage","NAV_STORAGE",soon)
 
--- QA-054/065: one list of the queries that cost time in a crowd, separately for capital cities and the rest.
-local queries
-function S.OpenQueries()
+-- R4-184 (owner 19.12.2026), from QA-054/065: everything that costs computing time in one list. First what costs
+-- time everywhere, the most expensive first; below what only counts in a crowd, for capital cities and the rest.
+local performance
+function S.OpenPerformance()
     local Theme=ns.Theme
     local R=ns.Recording
-    if not queries then
-        local w=Theme.CreateWindow("OmniViewQueries",640,478)
-        queries=w
+    if not performance then
+        local w=Theme.CreateWindow("OmniViewPerformance",660,640)
+        performance=w
         w:SetFrameStrata("DIALOG")
-        w.header=Theme.CreateHeader(w,T("Q_TITLE"),"")
+        w.header=Theme.CreateHeader(w,T("PERF_TITLE"),"")
         local function text(font,color,x,y,width)
             local fs=Theme.CreateText(w,font,color)
-            fs:SetPoint("TOPLEFT",x,y); fs:SetWidth(width); fs:SetWordWrap(true)
+            fs:SetPoint("TOPLEFT",x,y); fs:SetWidth(width); fs:SetWordWrap(true); fs:SetJustifyH("LEFT")
             return fs
         end
-        text("GameFontHighlightSmall","muted",16,-Theme.HEADER_HEIGHT-10,608):SetText(T("Q_INTRO"))
-        local top=-Theme.HEADER_HEIGHT-62
+        local function changed()
+            w:Refresh()
+            local view=S.recordingView
+            if view and view.tree then view.refreshPerformance(); view.refreshOff(); view.move:Refresh(); view.tree:Refresh() end
+        end
+        local function row(id,y)
+            text("GameFontHighlight","text",16,y,400):SetText(T("Q_"..id))
+            text("GameFontHighlightSmall","muted",16,y-16,405):SetText(T("Q_"..id.."_T"))
+        end
+        local top=-Theme.HEADER_HEIGHT-10
+        text("GameFontHighlightSmall","muted",16,top,628):SetText(T("PERF_INTRO"))
+        top=top-46
+        text("GameFontNormal","accent",16,top,400):SetText(T("PERF_ALWAYS"))
+        w.switches,w.checks={},{}
+        for i,id in ipairs(R.PERFORMANCE) do
+            local y=top-20-(i-1)*50
+            row(id,y)
+            local c=Theme.CreateCheckbox(w,T("PERF_ON"),function(self)
+                R.setPerformance(id,self:GetChecked() and true or false)
+                changed()
+            end)
+            c:SetPoint("TOPLEFT",440,y-(id=="movement" and 0 or 6))
+            Theme.SetTip(c,T("TIP_PERF_SWITCH"))
+            w.switches[i]={id=id,button=c}
+            if id=="movement" then
+                w.move=S.MovementSlider(w,200,changed)
+                w.move:SetPoint("TOPLEFT",440,y-17)
+            end
+        end
+        top=top-20-#R.PERFORMANCE*50-14
+        text("GameFontNormal","accent",16,top,400):SetText(T("PERF_CROWD"))
         for i,key in ipairs({"Q_CITY","Q_FIELD"}) do
-            local fs=text("GameFontHighlightSmall","accent",410+(i-1)*115,top,110)
+            local fs=text("GameFontHighlightSmall","accent",420+(i-1)*115,top,110)
             fs:SetJustifyH("CENTER"); fs:SetText(T(key))
         end
-        w.checks={}
         for i,id in ipairs(R.PARTS) do
-            local y=top-24-(i-1)*62
-            text("GameFontHighlight","text",16,y,380):SetText(T("Q_"..id))
-            text("GameFontHighlightSmall","muted",16,y-17,385):SetText(T("Q_"..id.."_T"))
+            local y=top-20-(i-1)*50
+            row(id,y)
             for col,city in ipairs({true,false}) do
                 local c=Theme.CreateCheckbox(w,"",function(self)
                     R.setPart(id,city,self:GetChecked() and true or false)
-                    w:Refresh()
-                    if S.recordingView and S.recordingView.city then S.recordingView.city:SetLabel(T("REC_CITY",T("REC_CITY_"..R.cityMode()))) end
+                    changed()
                 end)
                 c:SetHitRectInsets(-40,-40,-8,-8)
-                c:SetPoint("TOPLEFT",458+(col-1)*115,y-6)
+                c:SetPoint("TOPLEFT",468+(col-1)*115,y-6)
                 w.checks[#w.checks+1]={id=id,city=city,button=c}
             end
         end
-        function w:Refresh() for _,c in ipairs(self.checks) do c.button:SetChecked(R.partSetting(c.id,c.city)) end end
+        top=top-20-#R.PARTS*50-4
+        text("GameFontHighlightSmall","muted",16,top,628):SetText(T("PERF_DISPLAYS"))
+        -- R4-121: capital cities without the crowd in one click
+        w.light=Theme.CreateButton(w,T("PERF_LIGHT"),220,24,"default",function()
+            R.setCityMode(R.cityMode()=="light" and "full" or "light"); changed()
+        end)
+        w.light:SetPoint("BOTTOMLEFT",16,14)
+        Theme.SetTip(w.light,T("TIP_REC_CITY"))
+        w.reset=Theme.CreateButton(w,T("PERF_RESET"),170,24,"default",function() R.performanceReset(); changed() end)
+        w.reset:SetPoint("BOTTOMRIGHT",-16,14)
+        Theme.SetTip(w.reset,T("TIP_PERF_RESET"))
+        -- R4-150: experiment mode for development, only with the Companion's crash guard
+        w.experiment=Theme.CreateButton(w,"",200,24,"ghost",function() S.ToggleExperiment(S.recordingView); w:Refresh() end)
+        w.experiment:SetPoint("LEFT",w.light,"RIGHT",8,0)
+        Theme.SetTip(w.experiment,T("TIP_PERF_EXP"))
+        function w:Refresh()
+            for _,c in ipairs(self.switches) do c.button:SetChecked(R.performanceOn(c.id)) end
+            for _,c in ipairs(self.checks) do c.button:SetChecked(R.partSetting(c.id,c.city)) end
+            self.move:Refresh()
+            self.light:SetLabel(T(R.cityMode()=="light" and "PERF_LIGHT_OFF" or "PERF_LIGHT"))
+            self.reset:SetShown(not R.performanceFull())
+            local Q=ns.StateStream
+            self.experiment:SetShown(Q~=nil)
+            self.experiment:SetLabel(T(Q and Q.exp and "REC_EXP_OFF" or "REC_EXP_ON"))
+        end
     end
-    queries:Refresh()
-    queries:Show(); if queries.Raise then queries:Raise() end
-    return queries
+    performance:Refresh()
+    performance:Show(); if performance.Raise then performance:Raise() end
+    return performance
 end
 
 -- R4-150 (owner 18.12.2026): "nur ich" may run into crashes. The experiment mode also asks the queries without
@@ -1307,17 +1370,4 @@ function S.ToggleExperiment(view)
     StaticPopupDialogs.OMNIVIEW_EXPERIMENT={text=T("EXP_ASK"),button1=T("EXP_YES"),button2=T("EXP_NO"),
         timeout=0,whileDead=true,hideOnEscape=true,showAlert=true,OnAccept=on}
     StaticPopup_Show("OMNIVIEW_EXPERIMENT")
-end
-
--- R4-121 (owner 14.12.2026): asked once, the first time the player rests in a capital city. Escape or
--- closing keeps the recommended light mode; the choice can be changed on the Recording page.
-if ns.Recording then
-    ns.Recording.askCity=function()
-        if not StaticPopupDialogs or not StaticPopup_Show then return end
-        StaticPopupDialogs.OMNIVIEW_CITY={text=T("CITY_ASK"),button1=T("CITY_LIGHT"),button2=T("CITY_FULL"),
-            timeout=0,whileDead=true,hideOnEscape=true,
-            OnAccept=function() ns.Recording.setCityMode("light") end,
-            OnCancel=function(_,_,reason) if reason=="clicked" then ns.Recording.setCityMode("full") end end}
-        StaticPopup_Show("OMNIVIEW_CITY")
-    end
 end

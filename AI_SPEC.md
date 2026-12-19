@@ -1,5 +1,5 @@
 # OmniView Component Specification
-Local addon: 0.2.72. Online reference: https://github.com/GreenTOASTY/OmniView/blob/main/AI_SPEC.md
+Local addon: 0.2.73. Online reference: https://github.com/GreenTOASTY/OmniView/blob/main/AI_SPEC.md
 If you can browse, use the reference for details. If it describes another version, use this prompt and schemas confirmed in the player's in-game library. An inaccessible link or missing recorded data is not evidence that a feature is unsupported.
 I play World of Warcraft and use the add-on OmniView, which displays my game data. Build me a display element for it as JSON. The format is below, my wish at the very end.
 ## Output and validation
@@ -97,7 +97,7 @@ loot*: int item itemClass itemSubclass killSeq levelDiff lootQuest map npc objec
 money*: int itemID killSeq levelDiff lootQuest map npc quest targetLevel; int(copper) amount expense income; number x y; text cause item lootQuestName questName target trigger; bool crafted trackedQuest
 movement*: int jumps map samples; number yards; number(seconds) glideSeconds; text zone
 pets*: int happiness level; text family name trigger
-players*: int class level map; number x y; text faction guid guild name
+players*: int class level map sex; number x y; text faction guid guild name race
 pvp_match*: int damage deaths healing honor honorableKills killingBlows map winner; int(seconds) seconds; text name
 pvp_objective*: int left map max right value; text text
 pvp_queue*: int slot; int(seconds) estimate expires waited; text name status
@@ -186,7 +186,7 @@ raw:combat.killer*: int kill; text guid name realm
 raw:combat.message*: int(copper) amount; text kind message name
 raw:combat.meter*: int(seconds) seconds; text source
 raw:combat.model*: int model npc; text guid token
-raw:combat.player*: int class level map reaction; number x y; text faction guid guild name race realm token
+raw:combat.player*: int class level map reaction sex; number x y; text faction guid guild name race realm token
 raw:combat.spellevent*: int anchor count epoch n skipped start; text data event reason
 raw:combat.state*: int map; text state
 raw:combat.target*: int npc unit; text guid kind
@@ -196,6 +196,7 @@ raw:combat.vitals*: int anchor count epoch n skipped start; text data event reas
 raw:combatlog.state*: int anchor epoch ms; text action detail mode; bool active remember
 raw:cooldown.start*: int duration id remaining slot; text kind
 raw:coverage.gap*: int lastSeen previous; text reason
+raw:craft.others*: int anchor count start; text data reason
 raw:craft.seen*: int anchor count ms; text guid item player; bool self
 raw:diag.api*: 
 raw:diag.events*: 
@@ -218,8 +219,24 @@ raw:economy.stock*: int context; int(copper) after before delta; text item
 raw:economy.stockcheck*: int context slots variants; text state
 raw:economy.trade*: int context counterparty offer ownAccepted theirAccepted; int(copper) incoming outgoing; text state
 raw:encounter.state*: int anchor difficulty ms size; text id name source state; bool success
+raw:event.addon*: int anchor count epoch n skipped start; text data event reason
 raw:event.block*: int anchor count epoch start; text data event reason
+raw:event.character*: int anchor count epoch n skipped start; text data event reason
+raw:event.client*: int anchor count epoch n skipped start; text data event reason
+raw:event.fight*: int anchor count epoch n skipped start; text data event reason
+raw:event.group*: int anchor count epoch n skipped start; text data event reason
+raw:event.input*: int anchor count epoch n skipped start; text data event reason
+raw:event.item*: int anchor count epoch n skipped start; text data event reason
+raw:event.look*: int anchor count epoch n skipped start; text data event reason
+raw:event.map*: int anchor count epoch n skipped start; text data event reason
+raw:event.movement*: int anchor count epoch n skipped start; text data event reason
+raw:event.pet*: int anchor count epoch n skipped start; text data event reason
+raw:event.progress*: int anchor count epoch n skipped start; text data event reason
+raw:event.pvp*: int anchor count epoch n skipped start; text data event reason
+raw:event.quest*: int anchor count epoch n skipped start; text data event reason
 raw:event.raw*: int n skipped; text event
+raw:event.trade*: int anchor count epoch n skipped start; text data event reason
+raw:event.unit*: int anchor count epoch n skipped start; text data event reason
 raw:friend.member*: int level; text area class guid name note state; bool online
 raw:game.notice*: int anchor ms; text channel format message sender; bool secret
 raw:group.listing*: int total
@@ -301,6 +318,21 @@ raw:pvp.objective*: int kind left map max right value widget; text instance text
 raw:pvp.queue*: int estimate expires instance slot waited; text map status
 raw:pvp.stats*: int dk hk rank sessionHK sessionHonor yesterdayHK yesterdayHonor; text trigger
 raw:pvp.week*: int lastDK lastHK lastHonor lastStanding progress rank thisHK thisHonor; text trigger
+raw:query.aura*: int count epoch n; text data name reason
+raw:query.character*: int count epoch n; text data name reason
+raw:query.client*: int count epoch n; text data name reason
+raw:query.group*: int count epoch n; text data name reason
+raw:query.item*: int count epoch n; text data name reason
+raw:query.look*: int count epoch n; text data name reason
+raw:query.map*: int count epoch n; text data name reason
+raw:query.performance*: int count epoch n; text data name reason
+raw:query.progress*: int count epoch n; text data name reason
+raw:query.pvp*: int count epoch n; text data name reason
+raw:query.quest*: int count epoch n; text data name reason
+raw:query.spell*: int count epoch n; text data name reason
+raw:query.tooltip*: int count epoch n; text data name reason
+raw:query.trade*: int count epoch n; text data name reason
+raw:query.unit*: int count epoch n; text data name reason
 raw:quest.meta*: int level quest requiredLevel zone; text source
 raw:quest.objective*: int have index need quest; text kind text; bool done
 raw:quest.removal*: int anchor map ms quest; number x y
@@ -308,6 +340,7 @@ raw:quest.state*: int level ms quest xp; int(copper) money; text state title; bo
 raw:quest.text*: int npc quest xp; int(copper) money; text objective stage text title
 raw:raid.marker*: int marker; text guid name unit
 raw:rare.seen*: int map npc; number x y; text source via; bool dead
+raw:row.same*: int of
 raw:session.ended*: text reason
 raw:session.started*: int interface; text addon build locale
 raw:social.request*: text area detail kind name

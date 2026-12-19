@@ -23,38 +23,27 @@ assert(J:RegisterType("event.raw@1","omniview.events",{"event:text","args:texts?
 assert(J:RegisterType("event.block@1","omniview.events",{"event:text","anchor:ref?","start:int?","epoch:int","count:int","dict:texts","data:text","reason:text"}))
 
 -- R4-159b / Block 30 (owner 18.12.2026: "möglichst viele dinge aus technical verschwinden, wenn man sie als eigene
--- datenquelle besser/effizienter abspeichern und zuordnen kann"): event families with a clear meaning are their
--- own source in the same compact format. One type per family holds both forms: a row with data/dict is a block
--- (as event.block), a row with args or without data is a single event (as event.raw).
-S.FAMILY_FIELDS={"event:text","args:texts?","n:int?","skipped:int?","anchor:ref?","start:int?","epoch:int?","count:int?",
-    "dict:texts?","data:text?","reason:text?"}
-S.FAMILIES={
-    {kind="combat.auraevent@1",match={"^UNIT_AURA$"}},
-    {kind="combat.vitals@1",match={"^UNIT_POWER_","^UNIT_HEALTH$","^UNIT_MAXHEALTH$","^UNIT_MAXPOWER$","^UNIT_HAPPINESS$",
-        "^UNIT_COMBAT$","^UNIT_DISPLAYPOWER$","^UNIT_ABSORB_AMOUNT_CHANGED$","^UNIT_HEAL_ABSORB_AMOUNT_CHANGED$","^UNIT_HEAL_PREDICTION$"}},
-    {kind="combat.spellevent@1",match={"^UNIT_SPELLCAST_","^SPELL_ACTIVATION_","^SPELL_UPDATE_","^ACTION_USABLE_","^ACTION_RANGE_",
-        "^SPELL_RANGE_","^ACTIONBAR_UPDATE_","^SPELLS_CHANGED$","^UNIT_SPELL_HASTE$"}},
-    {kind="meter.event@1",match={"^DAMAGE_METER_"}},
-    {kind="notice.chatevent@1",match={"^CHAT_MSG_"},except={"^CHAT_MSG_ADDON"}},
-}
-for _,f in ipairs(S.FAMILIES) do assert(J:RegisterType(f.kind,"omniview.events",S.FAMILY_FIELDS)) end
-local familyCache={}
--- The type an event is written as: its family, else event.raw / event.block (raw=true for a single row).
-function S.familyOf(event)
-    local fam=familyCache[event]
-    if fam==nil then
-        fam=false
-        for _,f in ipairs(S.FAMILIES) do
-            for _,p in ipairs(f.match) do if event:find(p) then fam=f.kind; break end end
-            for _,p in ipairs(fam and f.except or {}) do if event:find(p) then fam=false end end
-            if fam then break end
-        end
-        familyCache[event]=fam
-    end
-    return fam or nil
-end
+-- datenquelle besser/effizienter abspeichern und zuordnen kann") and R4-171 step 32.3: every event is stored under its
+-- topic (Journal/EventTopics.lua) in the same compact format. One type per topic holds both forms: a row with
+-- data/dict is a block (as event.block), a row with args or without data is a single event (as event.raw).
+local Topics=ns.EventTopics
 S.FAMILY={}
-for _,f in ipairs(S.FAMILIES) do S.FAMILY[f.kind]=true end
+for kind in pairs(Topics.kinds) do S.FAMILY[kind]=true end
+do
+    local kinds={}
+    for kind in pairs(S.FAMILY) do kinds[#kinds+1]=kind end
+    table.sort(kinds)
+    for _,kind in ipairs(kinds) do assert(J:RegisterType(kind,"omniview.events",Topics.FIELDS)) end
+end
+-- The type an event is written as; nil: event.raw / event.block.
+S.familyOf=Topics.kindOf
+-- Is any game event recorded at all?
+function S.wanted()
+    local R=ns.Recording
+    if not R or R.enabled("event.raw@1") or R.enabled("event.block@1") then return true end
+    for kind in pairs(S.FAMILY) do if R.enabled(kind) then return true end end
+    return false
+end
 
 -- Block 30 (owner 18.12.2026: "redundante daten sind der tod. die sollten niemals auftauchen."): an occurrence
 -- whose every value a module already writes is not written here again. Each entry names the types that must be
@@ -374,5 +363,5 @@ function S.start()
 end
 -- after every module has subscribed its own events (they load before this file and subscribe at load time)
 E.on("OMNIVIEW_SESSION_STARTED",function()
-    if not ns.Recording or ns.Recording.enabled("event.raw@1") then S.start() end
+    if S.wanted() then S.start() end
 end)

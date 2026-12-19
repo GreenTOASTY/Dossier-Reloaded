@@ -19,6 +19,7 @@ can convert. Steps that are done are remembered beside the increments, up to the
 """
 import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +27,8 @@ import shutil
 import time
 
 import meter_format as M
+import event_topics
+import state_topics
 from journal_archive import PACKED, SEGMENT, chain, increments, kept_contract, packed, read_part, require, safe_output, sha, trusted, remember, write_part
 
 NOTE = "upgrade.json"               # beside the increments: step -> last event it has seen
@@ -132,8 +135,46 @@ def meter_steps(catalog, rows, first, through):
         yield seq, [METER, *row[1:4], *(g.get(k) for k in order)]
 
 
+def topic_steps(catalog, rows, first, through):
+    """state.raw@1 -> the type of its topic (R4-171 step 32.2): the same name, values, n and reason in the same order.
+    Blocks (state.block@1) stay: one holds answers of many topics, and a row is never split or renumbered."""
+    size = len(state_topics.FIELDS)
+    if [f.split(":")[0] for f in catalog["state.raw@1"]["fields"]] != ["name", "values", "n", "reason"]:
+        return
+    for seq, row in enumerate(rows.span(first, through), first + 1):
+        if row[0] != "state.raw@1" or not isinstance(row[4], str):
+            continue
+        base = re.split(r"[\[({]", row[4], maxsplit=1)[0]
+        kind = state_topics.kind(base)
+        if kind in catalog and catalog[kind]["fields"] == state_topics.FIELDS:
+            new = [kind, *row[1:8]]
+            yield seq, new + [None] * (4 + size - len(new))
+
+
+def event_steps(catalog, rows, first, through):
+    """event.raw@1 and event.block@1 -> the type of the event's topic (R4-171 step 32.3). Both hold one event only, so
+    blocks move as well; every field keeps its name and value."""
+    target = [f.split(":")[0] for f in event_topics.FIELDS]
+    places = {}
+    for old in ("event.raw@1", "event.block@1"):
+        names = [f.split(":")[0] for f in catalog.get(old, {"fields": []})["fields"]]
+        if names and names[0] == "event" and set(names) <= set(target):
+            places[old] = [4 + target.index(n) for n in names]
+    for seq, row in enumerate(rows.span(first, through), first + 1):
+        at = places.get(row[0])
+        if not at or not isinstance(row[4], str):
+            continue
+        kind = event_topics.kind(row[4])
+        if kind in catalog and catalog[kind]["fields"] == event_topics.FIELDS:
+            new = [kind, *row[1:4], *[None] * len(target)]
+            for i, value in zip(at, row[4:]):
+                new[i] = value
+            yield seq, new
+
+
 # step -> (type it writes, function). It waits until the installed add-on knows that type.
-STEPS = {"meter": (METER, meter_steps)}
+STEPS = {"meter": (METER, meter_steps), "topics": ("query.spell@1", topic_steps),
+         "events": ("event.fight@1", event_steps)}
 
 
 def seen(folder):

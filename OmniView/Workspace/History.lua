@@ -378,6 +378,8 @@ function H.Get(seq,headerOnly)
         row=full
     end
     local hint=deferred(s,row)
+    -- a state query's block keeps the names of its queries there (R4-171 step 32.2)
+    if hint=="name" and type(row[6])=="table" then hint="names" end
     if hint then
         if headerOnly then
             if hint~="" then fields[hint]=row[6] end
@@ -409,6 +411,12 @@ function H.forget()
         state.raw,state.rawOrder,state.rawTried={},{},{}
         state.routeIndex,state.routeRows,state.routeWindow=nil,nil,nil
     end
+end
+
+-- R4-171 step 32.4: the full row of a repeated list when it already left the game file (see Store:Get).
+ns.JournalStore.outside=function(store,seq)
+    if (H.through(store.data.stream) or 0)<seq then return nil end
+    return (H.Get(seq))
 end
 
 -- Tests: forget the cached state (after changing _G.OmniViewHistory).

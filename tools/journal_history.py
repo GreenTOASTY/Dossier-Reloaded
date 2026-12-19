@@ -37,6 +37,8 @@ from pathlib import Path
 from backup_paths import OLD_NAME
 from journal_archive import SEGMENT, compile_catalog, require
 from journal_offload import encode
+from event_topics import KINDS as EVENTS
+from state_topics import FIELDS as QUERY_FIELDS, KINDS as QUERIES
 
 FOLDER = "OmniView_History"
 DATA = "History.lua"
@@ -180,13 +182,24 @@ PART_FOLDER = "OmniView_History_"
 PART_DATA = "Part.lua"
 PART_HEAD = b"-- Private OmniView history part. Data only."
 TRACK_HEAD = b"-- Private OmniView tracks. Data only."
-RULES = 2                  # raise when the content of a finished part changes: every part is then written again
+RULES = 3                  # raise when the content of a finished part changes: every part is then written again
 READS_V5 = "H.READS=5"
 READS_V6 = "H.READS=6"
 CRAFT = {"craft.seen@1", "craft.seen@2", "craft.seen@3"}   # only the player's own lines have a reader
 # The value of the bags over time needs every container state while the index is built (PLAN block 4).
 DEFERRED5 = {**{key: field for key, field in DEFERRED.items() if key != "item.sample@1"},
-             CHAT: "", **{key: "self" for key in CRAFT}}
+             CHAT: "", **{key: "self" for key in CRAFT},
+             # one answer keeps its name, a block the names of its queries (kept_value; Workspace/History.lua)
+             **{key: "name" for key in sorted(QUERIES)},
+             # game events by topic (R4-171 step 32.3), as event.raw@1 and event.block@1
+             **{key: "event" for key in sorted(EVENTS)}}
+QUERY_NAMES = 4 + [f.split(":")[0] for f in QUERY_FIELDS].index("names")
+
+
+def kept_value(row, at):
+    if at is None:
+        return None
+    return row[QUERY_NAMES] if row[0] in QUERIES and row[at] is None else row[at]
 
 
 def reads_v5(addons):
@@ -256,8 +269,7 @@ def part_rows(batch, kept, part):
     for row in batch:
         if moved(row):
             ordinal += 1
-            at = kept[row[0]]
-            yield row[:4] + [ordinal, row[at] if at is not None else None]
+            yield row[:4] + [ordinal, kept_value(row, kept[row[0]])]
         elif row[0] in BLOCKS:
             yield row[:9] + [track_key(part)] + row[10:]
         else:
@@ -574,7 +586,7 @@ FULL_TRACKS = 2000
 THIN_MAX = 150 * 100       # no longer than this between two kept points (wx, wy are 1/100 yard)
 THIN_OFF = 3 * 100         # a kept line is at most this far from the real path
 THIN_MS = 10000
-COMPACT_RULES = 1
+COMPACT_RULES = 2          # 2: state queries and game events by topic are moved to the raw volumes too (R4-171)
 COMPACT_MAX = 16 * 1024 * 1024
 COMPACT_TITLES = {"History": ("History", "Verlauf"), "Raw": ("Raw data", "Rohdaten"), "Tracks": ("Paths", "Wege")}
 
@@ -877,6 +889,9 @@ def write_history(addons, stream, catalog, rows, through, *, generation=0):
     compile_catalog(catalog)
     name_text(stream)
     import game_data
+    from repeats import SAME, Full, types
+    if SAME in catalog:      # the history holds every list in full: its readers need no second place to look
+        catalog, rows = types(catalog), Full(rows)
     folder, chat = addons / FOLDER, addons / CHAT_FOLDER
     for target in (folder, chat):
         require(not (target.is_symlink() or target.is_junction()), "The data folder is a link")

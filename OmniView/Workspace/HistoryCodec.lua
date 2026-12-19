@@ -152,6 +152,42 @@ local function checksum(s)
     return b*65536+a
 end
 
+-- R4-171 step 32.4: DEFLATE by the client itself, in the form the decoder above reads. nil when this client lacks it
+-- or when the text does not come back exactly.
+function C.canDeflate()
+    local native=C_EncodingUtil
+    local methods=Enum and Enum.CompressionMethod
+    return native and methods and methods.Deflate~=nil and type(native.CompressString)=="function"
+        and type(native.DecompressString)=="function" and type(native.EncodeBase64)=="function"
+        and type(native.DecodeBase64)=="function" or false
+end
+function C.deflate(text)
+    if not C.canDeflate() then return nil end
+    local native,method=C_EncodingUtil,Enum.CompressionMethod.Deflate
+    local ok,packed=pcall(native.CompressString,text,method)
+    if not ok or type(packed)~="string" then return nil end
+    local ok2,out=pcall(native.EncodeBase64,packed)
+    if not ok2 or type(out)~="string" or out:find("[^%w+/=]") then return nil end
+    return C.inflate(out,#text)==text and out or nil
+end
+function C.inflate(packed,expected)
+    local native=C_EncodingUtil
+    local methods=Enum and Enum.CompressionMethod
+    local raw
+    if native and type(native.DecodeBase64)=="function" then
+        local ok,value=pcall(native.DecodeBase64,packed)
+        if ok and type(value)=="string" then raw=value end
+    end
+    raw=raw or base64(packed)
+    if not raw then return nil end
+    if native and methods and methods.Deflate and type(native.DecompressString)=="function" then
+        local ok,value=pcall(native.DecompressString,raw,methods.Deflate)
+        if ok and type(value)=="string" and #value==expected then return value end
+    end
+    local ok,value=pcall(inflate,raw,expected)
+    return ok and value or nil
+end
+
 function C.unpack(block)
     if type(block)~="table" then return nil end
     local expected,sum,packed=block[1],block[2],block[3]

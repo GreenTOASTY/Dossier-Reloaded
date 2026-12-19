@@ -8,6 +8,8 @@ import sys
 
 from journal_archive import array
 from savedvariables import Reader, display_text
+from state_topics import KINDS
+import event_topics
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTEXT = ("journal_seq", "journal_time", "journal_session", "journal_actor")
@@ -16,6 +18,16 @@ RAW = {"event.raw@1": ("events", "event", "args", "event"),
 
 # Packed rows of the same two sources (formats: Journal/EventStream.lua and Journal/StateStream.lua)
 BLOCKS = {"event.block@1": "event.raw@1", "state.block@1": "state.raw@1"}
+# One type for both forms: the event families (Block 30) and the state queries by topic (R4-171 step 32.2). Their rows
+# go into the same views, so a query or event has one view over all versions.
+FAMILIES = {**dict.fromkeys(event_topics.KINDS, "event"),
+            **dict.fromkeys(KINDS, "state"), "combat.damagemeter@1": "state"}
+
+
+def plain_kind(kind, fields):
+    """The type whose form this row has: event.raw@1, event.block@1, state.raw@1, state.block@1 or the type itself."""
+    family = FAMILIES.get(kind)
+    return f"{family}.{'block' if isinstance(fields.get('data'), str) else 'raw'}@1" if family else kind
 
 
 def joined(values):
@@ -117,21 +129,22 @@ class SourceViews:
 
     def add(self, event):
         self.definitions.setdefault(event.kind, {}).update(dict.fromkeys(event.f))
-        if event.kind in RAW:
-            _, name, values, _ = RAW[event.kind]
+        form = plain_kind(event.kind, event.f)
+        if form in RAW:
+            _, name, values, _ = RAW[form]
             source, whole = event.f.get(name), event.f.get(values)
             base = re.split(r"[\[({]", source, maxsplit=1)[0] if isinstance(source, str) else ""
             if base and split_up(whole):  # put together as a row of its own
                 whole = joined(whole)
-                self.rows.append((event.kind, base, event.seq, 0, event.time, source, json.dumps([display_text(v) for v in whole], ensure_ascii=False)))
+                self.rows.append((form, base, event.seq, 0, event.time, source, json.dumps([display_text(v) for v in whole], ensure_ascii=False)))
             elif base:
-                self.index.append((event.kind, base, event.seq))
+                self.index.append((form, base, event.seq))
             if base:
-                key = (event.kind, base)
+                key = (form, base)
                 self.counts[key] = max(self.counts[key], len(whole or ()))
-        elif event.kind in BLOCKS:
-            kind = BLOCKS[event.kind]
-            for n, (name, at, values) in enumerate(block_rows(event.kind, event.f), 1):
+        elif form in BLOCKS:
+            kind = BLOCKS[form]
+            for n, (name, at, values) in enumerate(block_rows(form, event.f), 1):
                 base = re.split(r"[\[({]", name, maxsplit=1)[0] if isinstance(name, str) else ""
                 if base:
                     self.counts[kind, base] = max(self.counts[kind, base], len(values))

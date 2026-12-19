@@ -17,12 +17,25 @@ function P.enabled()
     return not (s and s.pack==false)
 end
 
--- Indexes of plain full segments that may be packed.
+-- R4-171 step 32.4: may segments be compressed (DRP2)? Only when this client can, and never when a Companion that does
+-- not read the form works with this file: Companion 82 and newer say so in their receipt. Without any receipt no
+-- Companion has handled this file yet.
+function P.zips()
+    local codec=ns.WorkspaceHistoryCodec
+    if not (codec and codec.canDeflate and codec.canDeflate()) then return false end
+    local reads=ns.CompanionReads
+    if type(reads)=="table" and type(reads.packs)=="number" then return reads.packs>=2 end
+    return ns.ArchiveReceipt==nil and ns.StorageReceipt==nil
+end
+
+-- Indexes of full segments that may be packed, or compressed.
 function P.due(store)
     local list,segments={},store.data.segments
+    local zips=P.zips() and not P.zipFailed
     for i=1,#segments-P.RECENT do
         local segment=segments[i]
-        if type(segment)=="table" and #segment==store.SEGMENT then list[#list+1]=i end
+        if type(segment)=="table" and #segment==store.SEGMENT
+            or zips and type(segment)=="string" and segment:sub(1,#store.PACK_TAG)==store.PACK_TAG then list[#list+1]=i end
     end
     return list
 end
@@ -32,7 +45,12 @@ function P.step(store,max,pause)
     local n=0
     for _,index in ipairs(P.due(store)) do
         if n>=max then break end
-        if store:Pack(index,pause) then n=n+1 else break end
+        local done,why
+        if type(store.data.segments[index])=="string" then
+            done,why=store:Zip(index,pause)
+            if why=="codec" then P.zipFailed=true end      -- this session only; the segment stays as it is
+        else done=store:Pack(index,pause,P.zips() and not P.zipFailed) end
+        if done then n=n+1 else break end
     end
     P.packed=(P.packed or 0)+n
     if n>0 and ns.Diag then ns.Diag.info("pack","packed %d segment(s), %d packed bytes",n,store.packedBytes or 0) end

@@ -75,8 +75,10 @@ config|Nummer der Talentverteilung.|Number of the talent setup.
 container|Nummer der Tasche oder des Bankfachs.|Number of the bag or bank slot.
 context|Verweis auf das geöffnete Fenster. Damit gehört alles zusammen, was bei einem Händler-, Post- oder Auktionsbesuch geschah.|Reference to the opened window. It ties together everything that happened during one merchant, mail or auction visit.
 count|Anzahl der betroffenen Stücke oder Ereignisse.|Number of pieces or events concerned.
+craft.others.data|Jede Zeile als „Millisekunden seit der vorigen.Spieler.Gegenstand“; die Zahlen zeigen in die Listen daneben.|Every line as "milliseconds since the previous one.player.item"; the numbers point into the lists beside it.
 craft.seen.count|Wie viele Stück hergestellt wurden.|How many pieces were crafted.
 event.block.count|Wie viele Spielereignisse in diesem Block zusammengefasst sind.|How many game events this block sums up.
+row.same.of|Nummer der früheren Zeile, deren Inhalt unverändert gilt.|Number of the earlier row whose content still holds unchanged.
 loot.message.count|Wie viele Stück jemand erhalten hat.|How many pieces someone received.
 loot.message.itemFirst|Gegenstand steht in der Zeile vor dem Spielernamen (für die genaue Wiederherstellung des Texts).|The item comes before the player name in the line (to give the text back exactly).
 loot.message.text|Wortlaut der Zeile, nur wenn er sich nicht aus Art und Teilen genau ergibt.|Wording of the line, only where kind and parts do not give it back exactly.
@@ -240,6 +242,7 @@ new|Ob neue Post wartete.|Whether new mail was waiting.
 note|Deine eigene Notiz zu diesem Freund.|Your own note about this friend.
 npc|Nummer der Kreatur oder des NPCs.|Number of the creature or NPC.
 object|Kennung des Objekts in der Welt.|Identifier of the object in the world.
+of|Nummer der früheren Zeile, auf die verwiesen wird.|Number of the earlier row that is referred to.
 objective|Aufgabe der Quest in Worten.|The quest's task in words.
 off|Ob die Nebenhand vorübergehend verzaubert war.|Whether the off hand was temporarily enchanted.
 offCharges|Wie viele Aufladungen die Verzauberung der Nebenhand noch hatte.|How many charges the off hand enchantment had left.

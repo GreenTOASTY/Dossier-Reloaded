@@ -132,7 +132,10 @@ def receipt_lua(receipt):
         fields = f"ns.StorageReceipt={{version=1,{values}}}\n"
     return ("local _,ns=...\n-- Local receipt of tools/journal_offload.py, data only (P5.32).\n"
             f"ns.ArchiveReceipt={{version=1,stream={lua_string(receipt['stream'])},through={receipt['through']},"
-            f"archive={lua_string(receipt['archive'])},checks={{{checks}}}}}\n" + fields + paths_lua(receipt.get("paths"))
+            f"archive={lua_string(receipt['archive'])},checks={{{checks}}}}}\n"
+            # what this Companion reads in the save file: 2 = compressed segments (DRP2, R4-171 step 32.4);
+            # rows = events in the archive: only those may be referred to by a repeated list (row.same@1)
+            f"ns.CompanionReads={{packs=2,stream={lua_string(receipt['stream'])},rows={int(receipt.get('rows', 0))}}}\n" + fields + paths_lua(receipt.get("paths"))
             + sessions_lua(receipt))
 
 
@@ -142,6 +145,7 @@ def shared_receipt_lua(receipt):
     parts = []
     for line in body.splitlines():
         for key, name in (("ns.ArchiveReceipt=", "archive"), ("ns.StorageReceipt=", "storage"), ("ns.StoragePaths=", "paths"),
+                          ("ns.CompanionReads=", "reads"),
                           ("ns.ArchivedSessions=", "sessions")):
             if line.startswith(key):
                 parts.append(name + "=" + line[len(key):])
@@ -595,6 +599,7 @@ def offload(account_file, addons, archive=ARCHIVE_ROOT, keep=KEEP, *, storage=No
         receipt["storage"] = dict(storage(stream), accountBytes=Path(account_file).stat().st_size,
                                   accountThrough=len(rows))
     receipt["paths"] = paths
+    receipt["rows"] = len(rows)
     receipt["sessions"] = session_spans(rows, receipt["through"])
     write_receipt(addons, receipt)
     return dict(stream=stream[:12], events=len(rows), archived=len(rows), increments=parts, in_file_from=base + 1,

@@ -3,7 +3,7 @@ local _,ns=...
 -- filters, the search, the format header of exports, the documentation tables of the Companion's
 -- database and DATENSATZKATALOG.md are all built from this file. Data only; nothing is recorded here.
 -- Keys are type names without version (all versions of a type share one entry).
--- level: 1 compact profile, 2 detailed profile, 3 complete profile only.
+-- level: 1 the basics, go on while the game file is 90 to 97 % full (Journal/Guard.lua); 2 and 3 pause then.
 -- flags: E technically necessary (cannot be switched off), P contains names of other players,
 -- T contains free game text (NPC or system text, never player chat), H high volume.
 local Catalog={VERSION=1,categories={},order={},types={},fields={},concepts={},requires={}}
@@ -67,9 +67,9 @@ C("social.seen","social","Gesehene Spieler","Seen players","Namen aus Systemmeld
 C("social.chat","social","Chat","Chat","Alle sichtbaren Chatkanäle, Flüstern und Emotes (nur lokal; Battle.net ausgenommen).","All visible chat channels, whispers and emotes (local only; Battle.net excluded).")
 C("notices","all","Spielmeldungen","Game messages","Systemmeldungen und NPC-Sprache (kein Spielerchat).","System messages and NPC speech (no player chat).")
 C("addons","all","Andere Add-ons","Other add-ons","Was installierte Add-ons wie Questie oder Details! bereitstellen.","What installed add-ons such as Questie or Details! provide.")
-C("system","all","Technik","Technical","Rohdaten (alle Spielereignisse und Abfragen des Spiels), Diagnose und die nötigen Rahmendaten. Die Rohdaten brauchen den meisten Platz.","Raw data (every game event and every query of the game), diagnostics and the required frame data. The raw data needs the most space.")
+C("system","all","Technik","Technical","Diagnose, Einstellungen des Spiels und nötige Rahmendaten. Dazu ältere Rohdaten aus Versionen bis 0.2.72; neue stehen bei ihrem Thema.","Diagnostics, game settings and required frame data. Also older raw data from versions up to 0.2.72; new raw data is stored with its topic.")
 C("system.core","system","Sitzungen und Integrität","Sessions and integrity","Technisch notwendige Rahmendaten; nicht abschaltbar.","Technically required frame data; cannot be switched off.")
-C("system.diagnostics","system","Rohdaten und Diagnose","Raw data and diagnostics","Alle Spielereignisse und Abfragen mit allen Werten, dazu Leistungsmessung und Schnittstellenprüfung.","Every game event and query with all values, plus performance measurement and interface checks.")
+C("system.diagnostics","system","Diagnose und Spielprogramm","Diagnostics and game client","Leistungsmessung, Schnittstellenprüfung, Einstellungen des Spiels und ältere Rohdaten ohne Thema.","Performance measurement, interface checks, game settings and older raw data without a topic.")
 
 -- Types -----------------------------------------------------------------------------------------
 -- economy
@@ -120,7 +120,7 @@ T("combat.unit","combat.units",2,"H","Gesehene Einheit","Seen unit","NPC oder Ge
 T("combat.model","combat.units",2,"","Modell einer NPC-Art","NPC model","Modelldatei-ID, mit der eine NPC-Art gezeichnet wird (gruppiert z. B. Murlocs).","Model file ID used to draw an NPC kind (groups e.g. murlocs).","modell murloc eber gruppe art model group")
 T("combat.target","combat.units",2,"","Ziel","Target","Wechsel des eigenen Ziels und Fokus.","Changes of the own target and focus.","ziel fokus target focus")
 T("combat.threat","combat.units",3,"","Bedrohung","Threat","Bedrohungswerte gegenüber Gegnern.","Threat values against enemies.","bedrohung aggro threat")
-T("combat.player","combat.players",2,"PH","Gesehener Spieler","Seen player","Spielercharakter in der Nähe mit Klasse, Stufe, Rasse, Gilde und Ort.","Nearby player character with class, level, race, guild and location.","spieler fremde klasse gilde player class guild")
+T("combat.player","combat.players",2,"PH","Gesehener Spieler","Seen player","Spielercharakter in der Nähe mit Klasse, Stufe, Rasse, Geschlecht, Gilde und Ort. Eine Zeile je Spieler und Sitzung.","Nearby player character with class, level, race, sex, guild and location. One row per player and session.","spieler fremde klasse gilde player class guild")
 T("combat.presence","combat.players",2,"PH","Spielerbegegnung","Player sighting","Erscheinen und Verschwinden sichtbarer Spielernamensplaketten mit eigenem Standort.","Player nameplates appearing and disappearing, with your own location.","begegnung sichtbarkeit namensplakette encounter sighting nameplate")
 T("combat.state","combat.encounters",1,"","Kampfbeginn und -ende","Combat start and end","Eintritt in den Kampf und Ende des Kampfes.","Entering and leaving combat.","kampf kampfzeit combat fight")
 T("combat.message","combat.encounters",2,"","Kampfmeldung","Combat message","Erfahrungs- und Todesmeldungen des Kampfes.","Experience and death messages of combat.","kampf erfahrung tod meldung combat message xp")
@@ -211,6 +211,7 @@ T("identity.observed","social.seen",3,"P","Beobachtete Identität","Observed ide
 T("who.result","social.seen",3,"P","/wer-Ergebnis","/who result","Ergebnis einer eigenen /wer-Suche.","Result of an own /who search.","wer suche who")
 T("inspect.gear","social.seen",3,"P","Inspizierte Ausrüstung","Inspected gear","Ausrüstung inspizierter Spieler; Gruppenmitglieder und angewählte Spieler inspiziert OmniView selbst (außerhalb des Kampfes).","Gear of inspected players; OmniView inspects group members and targeted players itself (out of combat).","inspizieren ausrüstung inspect gear")
 T("inspect.look","social.seen",3,"P","Aussehen inspizierter Spieler","Look of inspected players","Volk, Geschlecht und sichtbares Aussehen je Platz, für die 3D-Figur.","Race, sex and visible appearance per slot, for the 3D figure.","inspizieren aussehen transmog volk look appearance")
+T("craft.others","social.seen",3,"PH","Herstellung anderer","Crafting of others","Systemzeilen über Hergestelltes anderer Spieler, je höchstens 5 Minuten in einem Datensatz: jeder Name und jeder Gegenstand einmal, jede Zeile mit genauer Zeit.","System lines about what other players crafted, up to 5 minutes per data set: every name and every item once, every line with its exact time.","herstellung hergestellt andere spieler craft crafted others")
 T("craft.seen","social.seen",3,"PH","Herstellungsmeldung","Crafting message","Systemzeile, wer etwas hergestellt hat (auch man selbst).","System line about who crafted something (including oneself).","herstellen beruf meldung craft")
 -- notices, add-ons
 T("game.notice","notices",2,"TH","Spielmeldung","Game message","Systemmeldungen und NPC-Sprache; kein Spielerchat.","System messages and NPC speech; no player chat.","system meldung npc nachricht message notice")
@@ -224,6 +225,7 @@ T("coverage.gap","system.core",1,"E","Aufzeichnungslücke","Recording gap","Zeit
 T("journal.recording","system.core",1,"E","Aufzeichnungseinstellung","Recording setting","Welche Datensatztypen ab wann abgeschaltet waren (bei jeder Änderung und jedem Sitzungsbeginn).","Which data set types were switched off from when (on every change and session start).","aufzeichnung einstellung filter abgeschaltet recording setting filter")
 T("journal.offload","system.core",1,"E","Entlastung","Offload","Archivierte und aus der Speicherdatei entfernte Abschnitte.","Archived sections removed from the save file.","archiv entlastung speicher archive offload storage")
 T("journal.removed","system.core",1,"E","Gelöschte alte Daten","Removed old data","Ohne Companion auf eigenen Wunsch endgültig gelöschte älteste Abschnitte.","Oldest sections removed for good at the player's choice, without Companion.","löschen gelöscht älteste speicher platz removed delete oldest storage")
+T("row.same","system.core",1,"E","Unveränderte Liste","Unchanged list","Verweis auf eine frühere, wortgleiche Liste (Einstellungen, Erfolge, Ausrüstung und ähnliche). Anzeigen und Exporte zeigen dafür die vollständige Liste.","Reference to an earlier list with exactly the same content (settings, achievements, equipment and similar). Displays and exports show the full list for it.","unverändert gleich verweis wiederholung same unchanged reference")
 T("economy.diagnostic","system.diagnostics",3,"","Diagnose Wirtschaft","Economy diagnostic","Technische Hinweise der Wirtschaftserfassung.","Technical notes of the economy capture.","diagnose fehler diagnostic")
 T("economy.performance","system.diagnostics",3,"","Leistung Wirtschaft","Economy performance","Laufzeit der Wirtschaftserfassung.","Runtime of the economy capture.","leistung laufzeit performance")
 T("item.scanperf","system.diagnostics",3,"","Leistung Taschenscan","Bag scan performance","Laufzeit der Taschenscans.","Runtime of bag scans.","leistung taschen performance")
@@ -248,10 +250,58 @@ T("group.lootrules","social.group",2,"","Beuteregeln","Loot rules","Plündermeth
 T("spell.learned","character.build",2,"","Neu gelernter Zauber","Learned spell","Zauber, die neu ins Zauberbuch kamen.","Spells newly added to the spellbook.","zauber gelernt spell learned")
 T("player.cc","character.state",2,"","Kontrollverlust mit Art","Loss of control by type","Betäubung, Furcht und ähnliche Effekte mit Dauer.","Stun, fear and similar effects with duration.","betäubung furcht kontrollverlust stun fear")
 T("client.capabilities","system.diagnostics",3,"","Fähigkeiten des Clients","Client capabilities","Welche dokumentierten Ereignisse und Schnittstellen dieser Client hat (einmal je Version).","Which documented events and interfaces this client has (once per version).","client fähigkeiten ereignisse api capabilities")
-T("event.raw","system.diagnostics",2,"H","Spielereignis (alle Werte)","Game event (all values)","Ereignisse des Spiels mit allen Werten, die einzeln auftraten oder die eine Komponente anzeigt; alle übrigen stehen verlustfrei in „Spielereignis (verdichtet)“. In den Anzeigen ist jedes Ereignis eine eigene Quelle mit benannten Feldern.","Game events with all values that came once or that a component shows; all others are kept losslessly in “Game event (compact)”. In the displays every event is a source of its own with named fields.","ereignis event roh alle werte")
-T("event.block","system.diagnostics",2,"H","Spielereignis (verdichtet)","Game event (compact)","Jedes Auftreten eines Ereignisses verlustfrei mit Zeitpunkt und Werten. Gleiche Werte sind nur einmal gespeichert. Chatzeilen stehen nur unter „Chatnachricht“.","Every occurrence of an event, lossless with time and values. Equal values are stored only once. Chat lines are kept only under “Chat message”.","ereignis event block verdichtet alle")
-T("state.block","system.diagnostics",2,"H","Spielzustand (verdichtet)","Game state (compact)","Antworten aller sicheren Zustandsabfragen verlustfrei gebündelt, jede gleiche Antwort nur einmal gespeichert.","Answers of all safe state queries, packed without loss; every equal answer is stored only once.","zustand abfrage state block verdichtet alle")
-T("state.raw","system.diagnostics",2,"H","Spielzustand (alle Abfragen)","Game state (all queries)","Antwort einer Zustandsabfrage, die eine Komponente anzeigt oder die nicht in einen Block passt; alle übrigen stehen verlustfrei in „Spielzustand (verdichtet)“. Abfragen mit Nummer (Aktionstaste, Taschenplatz, Zauberbuch, Listeneintrag) für jede belegte Nummer. In den Anzeigen ist jede Abfrage eine eigene Quelle mit benannten Feldern.","Answer of a state query that a component shows or that does not fit into a block; all others are kept losslessly in “Game state (compact)”. Numbered queries (action slot, bag slot, spell book, list entry) for every used number. In the displays every query is a source of its own with named fields.","zustand abfrage state alle werte")
+-- R4-171 step 32.3: the game's events, each under its topic (Journal/EventTopics.lua); aura, resource, spell, meter and
+-- chat events have their own sources since 0.2.66 (above)
+for _,q in ipairs({
+    {"fight","combat.encounters","HP","Kampf","combat","Kampfbeginn und -ende, Nahkampfschläge, Bedrohung, Bosskämpfe und Tode","start and end of combat, melee swings, threat, encounters and deaths","kampf bedrohung boss tod combat threat encounter death"},
+    {"unit","combat.units","HP","Einheiten","units","Ziel, Namensplaketten, Aussehen, Zustand und Reichweite von Einheiten","target, nameplates, looks, state and range of units","einheit ziel namensplakette unit target nameplate"},
+    {"pet","character.pet","H","Begleiter","pets","Kampfbegleiter, Haustiere, Reittierliste und Stall","combat pet, companions and stable","begleiter haustier stall pet companion stable"},
+    {"character","character.build","H","Charakterwerte","character values","Werte, Gestalten, Talente, Leben und Tod, Kontrolle und Fahrzeuge","values, forms, talents, life and death, control and vehicles","wert gestalt talent tod stats form talent death"},
+    {"movement","world.movement","H","Drehen und Umsehen","turning and looking","Beginn und Ende von Drehen, Umsehen und Folgen","start and end of turning, looking and following","drehen umsehen folgen turn look follow"},
+    {"item","items.inventory","H","Gegenstände","items","Taschen, Ausrüstung, Haltbarkeit, Beute und geladene Gegenstandsdaten","bags, gear, durability, loot and loaded item data","gegenstand tasche haltbarkeit beute item bag durability loot"},
+    {"look","items.appearance","H","Aussehen und Sammlungen","appearance and collections","Transmogrifikation, Reittiere, Spielzeuge und Friseur","transmog, mounts, toys and barber","aussehen transmog reittier spielzeug mount toy barber"},
+    {"trade","economy.windows","HP","Händler, Post und Bank","merchants, mail and bank","Öffnen, Schließen und Änderungen von Händler, Auktionshaus, Post, Handel, Lehrer und Bank","opening, closing and changes of merchant, auction house, mail, trade, trainer and bank","händler auktion post bank merchant auction mail bank"},
+    {"quest","quests","H","Quests und Gespräche","quests and dialogs","Questlog, Questfenster, Gespräche und lesbare Gegenstände","quest log, quest windows, dialogs and readable items","quest aufgabe gespräch dialog gossip"},
+    {"progress","character.progress","H","Fortschritt","progress","Erfolge, Ruf, Berufe, Währungen, Erfahrung und Stufe","achievements, reputation, professions, currencies, experience and level","erfolg ruf beruf währung erfahrung achievement reputation profession"},
+    {"map","world.map","H","Karte und Orte","map and places","Gebiete, Ladebildschirme, Flugpunkte, Instanzen, Wetter und Kalender","zones, loading screens, flight points, instances, weather and calendar","karte gebiet ladebildschirm wetter map zone weather"},
+    {"pvp","combat.pvp","HP","PvP","PvP","Schlachtfelder, Arena, Duelle, Ehre und Punktetafel","battlegrounds, arena, duels, honor and scoreboard","pvp schlachtfeld arena duell battleground duel"},
+    {"group","social.group","HP","Gruppe, Gilde und Kanäle","group, guild and channels","Gruppe, Schlachtzug, Gruppensuche, Gilde, Freunde und Chatkanäle","party, raid, group finder, guild, friends and chat channels","gruppe schlachtzug gilde kanal party raid guild channel"},
+    {"input","character.build","HP","Maus, Tasten und Tooltips","mouse, keys and tooltips","Mausklicks, Umschalttasten, Mauszeiger, Tooltips und das Ziel zum Ansprechen","mouse clicks, modifier keys, cursor, tooltips and the interact target","maus taste tooltip klick mouse key click"},
+    {"addon","addons","HPT","Add-ons","add-ons","Geladene Add-ons und Nachrichten, die Add-ons einander schicken","loaded add-ons and messages add-ons send to each other","addon nachricht geladen message loaded"},
+    {"client","system.diagnostics","H","Spielprogramm","game client","Einstellungen, Konsole, Bildschirm, Ton, Filme, An- und Abmelden","settings, console, screen, sound, films, login and logout","client einstellung konsole ton setting console sound"},
+}) do
+    T("event."..q[1],q[2],q[1]=="addon" and 3 or 2,q[3],"Spielereignisse: "..q[4],"Game events: "..q[5],
+        q[6]..": jedes Auftreten mit Zeitpunkt und allen Werten des Spiels, gleiche Werte je Bündel nur einmal gespeichert. In den Anzeigen ist jedes Ereignis eine eigene Quelle mit benannten Feldern.",
+        q[7]:sub(1,1):upper()..q[7]:sub(2)..": every occurrence with its time and all values of the game, equal values stored once per bundle. In the displays every event is its own source with named fields.",
+        q[8].." ereignis event")
+end
+T("event.raw","system.diagnostics",2,"H","Spielereignis (älter)","Game event (older)","Einzelne Ereignisse des Spiels aus Versionen bis 0.2.72. Neue stehen unter ihrem Thema („Spielereignisse: …“); hier kommen nur noch Ereignisse ohne Thema dazu. In den Anzeigen ist jedes Ereignis eine eigene Quelle mit benannten Feldern.","Single game events from versions up to 0.2.72. New ones are stored under their topic (“Game events: …”); only events without a topic are still added here. In the displays every event is a source of its own with named fields.","ereignis event roh alle werte")
+T("event.block","system.diagnostics",2,"H","Spielereignis (verdichtet, älter)","Game event (compact, older)","Ereignisse des Spiels aus Versionen bis 0.2.72, gebündelt. Neue stehen unter ihrem Thema („Spielereignisse: …“); hier kommen nur noch Ereignisse ohne Thema dazu.","Game events from versions up to 0.2.72, packed. New ones are stored under their topic (“Game events: …”); only events without a topic are still added here.","ereignis event block verdichtet alle")
+-- R4-171 step 32.2: the answers of the game's state queries, each under its topic (Journal/StateTopics.lua)
+for _,q in ipairs({
+    {"spell","combat.actions","H","Zauber","spells","Zauber, Zauberbuch, Aktionsleisten und Abklingzeiten","spells, spell book, action bars and cooldowns","zauber aktion abklingzeit spell action cooldown"},
+    {"aura","character.state","HP","Auren","auras","Stärkungen und Schwächungen","buffs and debuffs","aura buff debuff"},
+    {"item","items.inventory","H","Gegenstände","items","Gegenstände, Taschen, Ausrüstung und Beute","items, bags, gear and loot","gegenstand tasche ausrüstung beute item bag gear loot"},
+    {"tooltip","items.info","HT","Tooltips","tooltips","Tooltiptexte von Gegenständen, Zaubern, Einheiten und Erfolgen","tooltip texts of items, spells, units and achievements","tooltip text beschreibung"},
+    {"look","items.appearance","H","Aussehen und Sammlungen","appearance and collections","Transmogrifikation, Reittiere, Haustiere und Spielzeuge","transmog, mounts, pets and toys","aussehen transmog reittier haustier spielzeug mount pet toy"},
+    {"trade","economy.windows","HP","Händler, Post und Bank","merchants, mail and bank","Händler, Auktionshaus, Post, Handel, Lehrer, Bank und Gildenbank","merchants, auction house, mail, trade, trainers, bank and guild bank","händler auktion post bank merchant auction mail bank"},
+    {"quest","quests","HT","Quests","quests","Questlog, Questtexte, Belohnungen und Gespräche","quest log, quest texts, rewards and dialogs","quest aufgabe gespräch dialog"},
+    {"progress","character.progress","H","Fortschritt","progress","Erfolge, Ruf, Berufe, Währungen, Titel und Erfahrung","achievements, reputation, professions, currencies, titles and experience","erfolg ruf beruf währung titel achievement reputation profession"},
+    {"character","character.build","H","Charakterwerte","character values","Talente, Kampfwerte, Gestalten, Makros und Begleiter","talents, combat values, forms, macros and pets","talent wert makro begleiter talent stats macro pet"},
+    {"map","world.map","H","Karte und Orte","map and places","Karte, Flugpunkte, Gebiete, Instanzen, Kalender und Zeit","map, flight points, zones, instances, calendar and time","karte flugpunkt gebiet instanz map taxi zone instance"},
+    {"pvp","combat.pvp","HP","PvP","PvP","Schlachtfelder, Arena, Ehre und Punktetafel","battlegrounds, arena, honor and scoreboard","pvp schlachtfeld arena ehre battleground honor"},
+    {"group","social.group","HP","Gruppe, Gilde und Chat","group, guild and chat","Gruppe, Schlachtzug, Gruppensuche, Gilde und Chatkanäle","party, raid, group finder, guild and chat channels","gruppe schlachtzug gilde chat party raid guild"},
+    {"unit","combat.units","HP","Einheiten","units","Werte und Zustände von dir, Ziel, Begleiter und Namensplaketten","values and states of you, target, pet and nameplates","einheit ziel npc unit target"},
+    {"performance","system.diagnostics","H","Leistung","performance","Rechenzeit und Speicher der Add-ons, Netz und OmniViews eigene Prüfliste","computing time and memory of add-ons, network and OmniView's own check list","leistung speicher cpu performance memory"},
+    {"client","system.diagnostics","H","Spielprogramm","game client","Einstellungen, Version, Bildschirm, Eingabe und geladene Add-ons","settings, version, screen, input and loaded add-ons","client einstellung version addon setting"},
+}) do
+    T("query."..q[1],q[2],2,q[3],"Spielabfragen: "..q[4],"Game queries: "..q[5],
+        q[6]..": alle Antworten des Spiels, jede gleiche Antwort je Bündel nur einmal gespeichert. In den Anzeigen ist jede Abfrage eine eigene Quelle mit benannten Feldern.",
+        q[7]:sub(1,1):upper()..q[7]:sub(2)..": all answers of the game, every equal answer stored once per bundle. In the displays every query is its own source with named fields.",
+        q[8].." zustand abfrage state query")
+end
+T("state.block","system.diagnostics",2,"H","Spielzustand (verdichtet, älter)","Game state (compact, older)","Antworten der Zustandsabfragen aus Versionen bis 0.2.72, gebündelt. Neue Antworten stehen unter ihrem Thema („Spielabfragen: …“); hier kommen nur noch Abfragen ohne Thema dazu.","Answers of the state queries from versions up to 0.2.72, packed. New answers are stored under their topic (“Game queries: …”); only queries without a topic are still added here.","zustand abfrage state block verdichtet alle")
+T("state.raw","system.diagnostics",2,"H","Spielzustand (älter)","Game state (older)","Einzelne Antworten der Zustandsabfragen aus Versionen bis 0.2.72. Neue Antworten stehen unter ihrem Thema („Spielabfragen: …“); hier kommen nur noch Abfragen ohne Thema dazu. Abfragen mit Nummer (Aktionstaste, Taschenplatz, Zauberbuch, Listeneintrag) für jede belegte Nummer. In den Anzeigen ist jede Abfrage eine eigene Quelle mit benannten Feldern.","Single answers of the state queries from versions up to 0.2.72. New answers are stored under their topic (“Game queries: …”); only queries without a topic are still added here. Numbered queries (action slot, bag slot, spell book, list entry) for every used number. In the displays every query is a source of its own with named fields.","zustand abfrage state alle werte")
 T("player.combo","character.state",2,"","Combo-Punkte","Combo points","Combo-Punkte auf dem aktuellen Ziel bei jeder Änderung.","Combo points on the current target at every change.","combo punkte schurke druide combo points")
 T("inspect.talents","social.seen",2,"P","Talente inspizierter Spieler","Talents of inspected players","Gewählte Talente eines inspizierten Spielers.","Chosen talents of an inspected player.","inspektion talente inspect talents")
 T("inspect.honor","social.seen",2,"P","Ehre inspizierter Spieler","Honor of inspected players","Ehrenhafte Siege, Ehre und Rang eines inspizierten Spielers.","Honorable kills, honor and rank of an inspected player.","inspektion ehre rang inspect honor")
@@ -363,7 +413,10 @@ Catalog.measuredRate={
     ["economy.diagnostic"]=3234, ["economy.gap"]=168, ["economy.interaction"]=2888, ["economy.invoice"]=171,
     ["economy.item"]=293, ["economy.mail"]=646, ["economy.performance"]=16214, ["economy.receipt"]=688,
     ["economy.stock"]=3548, ["economy.stockcheck"]=158, ["economy.trade"]=252, ["encounter.state"]=48,
-    ["event.block"]=767263, ["event.raw"]=7798, ["game.notice"]=12021, ["group.look"]=151, ["group.member"]=612,
+    ["event.block"]=100, ["event.raw"]=100,
+    ["event.fight"]=12000, ["event.unit"]=27000, ["event.pet"]=26000, ["event.character"]=16000, ["event.movement"]=12000, ["event.item"]=24000, ["event.look"]=1600, ["event.trade"]=2400,
+    ["event.quest"]=2400, ["event.progress"]=3200, ["event.map"]=4800, ["event.pvp"]=6400, ["event.group"]=12400, ["event.input"]=88000, ["event.addon"]=12000, ["event.client"]=14000,
+    ["game.notice"]=12021, ["group.look"]=151, ["group.member"]=612,
     ["group.roster"]=1415, ["guild.self"]=110, ["ignore.list"]=167, ["inspect.gear"]=8802, ["inspect.look"]=2117, ["inspect.talents"]=10906,
     ["instance.lockouts"]=184, ["integration.status"]=914, ["item.action"]=5873, ["item.ammo"]=1154,
     ["item.appearance"]=954, ["item.bagspace"]=480, ["item.batch"]=5299, ["item.coverage"]=316,
@@ -378,8 +431,9 @@ Catalog.measuredRate={
     ["player.timer"]=116, ["player.title"]=107, ["player.xp"]=924, ["price.external"]=16982,
     ["profession.recipes"]=89, ["progress.change"]=472, ["progress.list"]=1771, ["pvp.stats"]=205,
     ["quest.objective"]=4188, ["quest.state"]=2783, ["quest.text"]=536, ["session.ended"]=140,
-    ["session.started"]=134, ["state.raw"]=161017, ["combat.damagemeter"]=162000, ["combat.auraevent"]=330000, ["combat.vitals"]=230000, ["combat.spellevent"]=170000,
-    ["meter.event"]=120000, ["notice.chatevent"]=90000,["state.block"]=165124, ["statistic.list"]=25720, ["time.anchor"]=1252,
+    ["query.spell"]=14000, ["query.aura"]=9000, ["query.item"]=4000, ["query.tooltip"]=39000, ["query.look"]=1400, ["query.trade"]=200, ["query.quest"]=7000, ["query.progress"]=66000, ["query.character"]=3000, ["query.map"]=24000, ["query.pvp"]=35000, ["query.group"]=7000, ["query.unit"]=6000, ["query.performance"]=40000, ["query.client"]=9000,
+    ["session.started"]=134, ["state.raw"]=100, ["combat.damagemeter"]=162000, ["combat.auraevent"]=330000, ["combat.vitals"]=230000, ["combat.spellevent"]=170000,
+    ["meter.event"]=120000, ["notice.chatevent"]=90000,["state.block"]=100, ["statistic.list"]=25720, ["time.anchor"]=1252,
     ["trainer.offer"]=30, ["transmog.slots"]=668, ["travel.taxinodes"]=127, ["who.result"]=329, ["world.clock"]=215,
     ["world.explored"]=304, ["world.holiday"]=83, ["world.loading"]=110, ["world.poi"]=16, ["world.zone"]=2290,
 }

@@ -3,7 +3,7 @@
 ## Notes: Local journal of your own gameplay with a free workspace and HUD. Beta.
 ## Category: Data Export
 ## Author: GreenTOASTY
-## Version: 0.2.72
+## Version: 0.2.73
 ## X-OmniView-Compat: 1
 ## IconTexture: Interface\AddOns\OmniView\Media\Logo
 ## X-License: GPL-3.0
@@ -43,11 +43,13 @@ Journal/Chronicle.lua
 Journal/Archive.lua
 Journal/ClientEvents.lua
 Journal/Extended.lua
+Journal/EventTopics.lua
 Journal/EventStream.lua
 Journal/ClientGetters.lua
 Journal/ClientFields.lua
 Journal/ClientCensus.lua
 Journal/MeterFormat.lua
+Journal/StateTopics.lua
 Journal/StateStream.lua
 Journal/Dialogue.lua
 Journal/Status.lua
