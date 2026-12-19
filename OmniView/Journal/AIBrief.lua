@@ -346,7 +346,7 @@ X.NAME_FIELDS={["combat.player@1"]={"name"},["combat.killer@1"]={"name"},["group
     -- R4-49 (0.2.16)
     ["chat.message@1"]={"sender","target"},["social.request@1"]={"name"},["mail.pending@1"]={"senders"},
     ["guild.event@1"]={"player","target"},["hardcore.death@1"]={"name"}}
-X.DROP_FIELDS={["character.macros@1"]={bodies=true},["friend.member@1"]={note=true},["event.raw@1"]={args=true},["event.block@1"]={dict=true},["state.block@1"]={dict=true},["state.raw@1"]={values=true},["combat.damagemeter@1"]={values=true}}
+X.DROP_FIELDS={["character.macros@1"]={bodies=true},["friend.member@1"]={note=true},["event.raw@1"]={args=true},["event.block@1"]={dict=true},["state.block@1"]={dict=true},["state.raw@1"]={values=true},["combat.damagemeter@1"]={values=true},["combat.damagemeter@2"]={keys=true}}
 for kind in pairs(ns.EventStream and ns.EventStream.FAMILY or {}) do X.DROP_FIELDS[kind]={args=true,dict=true} end
 X.NOTICE_NAMES={RANDOM_ROLL_RESULT={1},DUEL_WINNER={1,2},DUEL_WINNER_RETREAT={1,2},DUEL_WINNER_KNOCKOUT={1,2},
     ERR_JOINED_GROUP_S={1},ERR_LEFT_GROUP_S={1},ERR_ALREADY_IN_GROUP_S={1},ERR_INVITE_PLAYER_S={1},
@@ -1048,6 +1048,11 @@ function X.run(options)
             head[#head+1]=lang=="de"
                 and "# state.raw mit reason „same:<Abfrage>@<seq>“ und leeren values: Die Antwort ist genau die letzte frühere Antwort der genannten Abfrage (state.raw mit diesem name); sie wurde nur einmal gespeichert. Die seq ist die interne Nummer dieses Eintrags."
                 or "# state.raw with reason \"same:<query>@<seq>\" and empty values: the answer is exactly the latest earlier answer of that query (state.raw with this name); it was stored once. The seq is that record's internal number."
+        end
+        if aliases["combat.damagemeter@2"] and not options.brief then
+            head[#head+1]=lang=="de"
+                and "# combat.damagemeter@2: Antwort des Schadensmessers als Einzelmengen. name = Abfrage[Kampf oder Sitzungsart, Messart, Teilnehmer]. keys = feste Teile der Einträge (Zauber, Kreatur, Spieler), \\2 steht für eine Zahl; \\4r.i = fester Teil i aus der Zeile from[r]. base = Zeile, deren Stand hier geändert wird; ihre Nummerierung läuft weiter. data = „Nummer:totalAmount,übrige Zahlen in der Reihenfolge des festen Teils“, nur Geändertes; 0 = Werte um die Liste. Leer heißt: amountPerSecond = totalAmount/seconds, amount = totalAmount, sonst 0; um die Liste maxAmount = größte, totalAmount = Summe, durationSeconds = seconds."
+                or "# combat.damagemeter@2: answer of the damage meter as single amounts. name = query[fight or session type, meter type, participant]. keys = fixed parts of the entries (spell, creature, player), \\2 stands for a number; \\4r.i = fixed part i of row from[r]. base = row whose state is changed here; its numbering goes on. data = \"number:totalAmount,other numbers in the order of the fixed part\", only what changed; 0 = values around the list. Empty means: amountPerSecond = totalAmount/seconds, amount = totalAmount, else 0; around the list maxAmount = largest, totalAmount = sum, durationSeconds = seconds."
         end
         local version=ns.constants and ns.constants.VERSION or "?"
         head[#head+1]="@meta addon="..tostring(version).." created="..iso(options.now or time())

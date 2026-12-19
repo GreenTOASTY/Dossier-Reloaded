@@ -69,6 +69,9 @@ def ref_columns(catalog):
     return out
 
 
+ANSWERS = {"state.raw@1", "combat.damagemeter@1"}  # reason is their last field
+
+
 def shift(row, offset, refs, actors=None):
     """A copy of row with every row number moved by offset (0 stays 0: no session / no character). actors maps a moved
     character row number to the one of the same character in an earlier journal (one character, not two)."""
@@ -85,6 +88,11 @@ def shift(row, offset, refs, actors=None):
         if value is None:
             continue
         row[col] = [v + offset for v in value] if many else value + offset
+    if row[0] in ANSWERS and type(row[-1]) is str and row[-1].startswith("same:"):
+        # R4-171: the row number in "same:<query>@<row>" is part of a text; until 19.12.2026 it stayed behind
+        query, _, number = row[-1].rpartition("@")
+        if number.isdigit() and int(number) + offset > 0:
+            row[-1] = f"{query}@{int(number) + offset}"
     return row
 
 

@@ -26,6 +26,7 @@ from combatlog_history import records, unit_states
 from kill_history import kill_history
 from history_views import beyond, combat_kills, derive, groups_file
 from journal_source_views import SourceViews
+from meter_format import Meter
 from movement_history import decode
 from savedvariables import read
 from session_windows import SessionWindows, extend
@@ -135,6 +136,12 @@ CREATE VIEW movement_pauses AS
     WHERE state='stop' AND next_state='start' AND end_ms>=t_ms AND NOT EXISTS
     (SELECT 1 FROM events e WHERE e.session=transitions.session AND e.seq>transitions.seq AND e.seq<transitions.next_seq
      AND e.type='world.loading@1');
+-- The game's own damage meter, one row per amount that is new (R4-171). scope: 'fight' = one fight (fight = its number),
+-- 'running' = the running totals (fight = session type of the game: 0 overall, 1 current, 2 expired). meter = kind of
+-- amount (game enumeration DamageMeterType, 0 = damage done, 2 = healing done). Without spell: total of a participant.
+CREATE TABLE damage_meter(seq INTEGER, time INTEGER, session INTEGER, actor INTEGER, scope TEXT, fight INTEGER,
+    meter INTEGER, source TEXT, rank INTEGER, name TEXT, spell INTEGER, creature TEXT, target TEXT, total NUMERIC,
+    per_second REAL, overkill NUMERIC, seconds REAL, avoidable INTEGER, deadly INTEGER, pet INTEGER);
 CREATE TABLE casts(time INTEGER, session INTEGER, ms INTEGER, spell INTEGER, state TEXT);
 -- Cooldowns are not in the combat log. Evidence per spell: the client's own cooldown API for own spells
 -- (cooldown.start), a reference file the user maintains, and the shortest observed gap between two casts
@@ -339,7 +346,19 @@ STREAMED = {"state.raw@1", "state.block@1", "event.raw@1", "event.block@1", "cra
             "movement.block@1", "movement.block@2", "achievement.criteria@1", "client.settings@1", "statistic.list@1",
             "addon.integration@1", "game.notice@1", "game.notice@2",
             # Block 30: event families in the event.block format
+            "combat.damagemeter@1", "combat.damagemeter@2",
             "combat.auraevent@1", "combat.vitals@1", "combat.spellevent@1", "meter.event@1", "notice.chatevent@1"}
+
+
+def meter_rows(meter, e):
+    """Single amounts of the game's damage meter: one row per participant or spell whose amount is new."""
+    for scope, fight, kind, source, rank, facts, n, seconds in meter.amounts(e.seq, e.kind, e.f):
+        def flag(name):
+            return {"true": 1, "false": 0}.get(facts.get(name))
+        yield (e.seq, e.time, e.session, e.actor, scope, fight, kind, source or facts.get("sourceGUID") or facts.get("sourceCreatureID"),
+               rank, facts.get("name"), int(facts["spellID"]) if facts.get("spellID", "").isdigit() else None,
+               facts.get("creatureName") or None, facts.get("unitName") or None, n.get("totalAmount"), n.get("amountPerSecond"),
+               n.get("overkillAmount"), seconds, flag("isAvoidable"), flag("isDeadly"), flag("isPet"))
 
 
 class Kept(list):
@@ -369,7 +388,7 @@ def build(ev, db, combatlog_lines=None, cooldowns=(), price_source="auto", group
     """ev: every event once, in journal order; a generator is enough."""
     db.executescript(SCHEMA)
     views, kept, batch = SourceViews(db, catalog), Kept(), []
-    anchors = {}
+    anchors, meter = {}, Meter()
     for e in kept.stream(ev):
         f = e.f
         batch.append((e.seq, e.kind, e.time, e.session, e.actor, json_text(f)))
@@ -377,7 +396,9 @@ def build(ev, db, combatlog_lines=None, cooldowns=(), price_source="auto", group
             db.executemany("INSERT INTO events VALUES(?,?,?,?,?,?)", batch)
             batch.clear()
         views.add(e)
-        if e.kind == "time.anchor@1":
+        if e.kind in ("combat.damagemeter@1", "combat.damagemeter@2"):
+            db.executemany("INSERT INTO damage_meter VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", meter_rows(meter, e))
+        elif e.kind == "time.anchor@1":
             anchors[e.seq] = (f.get("epoch") or e.time, f["clock"])
             db.execute("INSERT INTO anchors VALUES(?,?,?,?)", (e.session, e.seq, anchors[e.seq][0], f["clock"]))
         elif e.kind in ("movement.block@1", "movement.block@2") and f.get("anchor") in anchors:

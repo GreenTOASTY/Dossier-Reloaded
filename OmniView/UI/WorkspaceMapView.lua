@@ -262,6 +262,8 @@ function M.create(parent,t,menu,events,formatHeat)
     local dragX,dragY,dragLeft,dragTop
     local hitFrames={}
     local drawer,drawLines
+    local drawnX,drawnY=0,0 -- offset at the last drawing of the trails
+    local dragged=false -- the map has moved since the mouse button went down
     local heatLegend
     local F=ns.WorkspaceFreeform
     local cut,cutter
@@ -275,7 +277,15 @@ function M.create(parent,t,menu,events,formatHeat)
         top=math.max(math.min(0,vh-height*zoom),math.min(0,top))
         if not repainted and left==offsetX and top==offsetY then return end
         offsetX,offsetY=left,top
-        if repainted then drawLines() end
+        if repainted then drawLines(dragX~=nil)
+        elseif drawer then
+            -- R4-172: while dragging, the next part is drawn before the edge of the drawn one comes into sight
+            local edge=ns.WorkspaceMapDraw.margin
+            if dragX and not dragged or math.abs(offsetX-drawnX)>edge(vw)-8 or math.abs(offsetY-drawnY)>edge(vh)-8 then
+                dragged=dragX~=nil
+                drawLines(dragged)
+            end
+        end
         map:ClearAllPoints()
         map:SetPoint("TOPLEFT",viewport,"TOPLEFT",offsetX,-offsetY)
         -- Clipped markers can extend beyond the viewport's mouse area.
@@ -311,7 +321,7 @@ function M.create(parent,t,menu,events,formatHeat)
         item.mapView={fit=old.fit,map=rawget(root,"mapID"),z=r3(zoom),x=r3(-offsetX/(width*zoom)),y=r3(-offsetY/(height*zoom))}
     end
     local function stopDrag()
-        if dragX then dragX=nil; upright(drawLines); save() end
+        if dragX then dragX=nil; upright(function() drawLines() end); save() end
         viewport:SetScript("OnUpdate",nil)
     end
     viewport:SetScript("OnHide",stopDrag)
@@ -352,6 +362,7 @@ function M.create(parent,t,menu,events,formatHeat)
             local x,y=cursor()
             if not inside(x,y) then return end
             dragX,dragY,dragLeft,dragTop=x,y,offsetX,offsetY
+            dragged=false
             viewport:SetScript("OnUpdate",function()
                 if not IsMouseButtonDown(held) then stopDrag(); return end
                 local cx,cy=cursor()
@@ -575,7 +586,9 @@ function M.create(parent,t,menu,events,formatHeat)
     end
     root.moneyLabels,root.combatLabels=moneyLabels,combatLabels
     -- Trails and layers depend on the visible part: drawn after every move that ends.
-    drawLines=function()
+    -- dragging: detail and thickness stay as they are until the mouse button is released
+    drawLines=function(dragging)
+        drawnX,drawnY=offsetX,offsetY
         local group=root.maps[root.index]
         local list={}
         if group.routes and #group.routes>0 then
@@ -588,7 +601,7 @@ function M.create(parent,t,menu,events,formatHeat)
             drawer=ns.WorkspaceMapDraw.create(map,viewport,root,t,formatHeat)
             root.drawer=drawer
         end
-        drawer:draw(list,{width=width*zoom,height=height*zoom,vw=vw,vh=vh,left=offsetX,top=offsetY,keep=keep,
+        drawer:draw(list,{width=width*zoom,height=height*zoom,vw=vw,vh=vh,left=offsetX,top=offsetY,keep=keep,dragging=dragging,
             thick=M.routeThickness(vw,vh,map)})
     end
     -- QA-079: what the colours of the grid mean. Same colours and scale as the cells.

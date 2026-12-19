@@ -54,7 +54,10 @@ NAME_TYPES = {"combat.player@1": ("name",), "combat.killer@1": ("name",), "group
               "guild.event@1": ("player", "target"), "hardcore.death@1": ("name",)}
 # Own free text that a pseudonymized export leaves out entirely
 # R4-79: raw event values may hold any player name in any position; the pseudonymized export leaves them out
-DROP_PSEUDONYMIZED = {"character.macros@1": ("bodies",), "friend.member@1": ("note",), "event.raw@1": ("args",), "event.block@1": ("dict",), "state.block@1": ("dict",), "state.raw@1": ("values",)}
+DROP_PSEUDONYMIZED = {"character.macros@1": ("bodies",), "friend.member@1": ("note",), "event.raw@1": ("args",), "event.block@1": ("dict",), "state.block@1": ("dict",), "state.raw@1": ("values",),
+                      # 19.12.2026: the sources split off from them hold the same kind of values
+                      "combat.damagemeter@1": ("values",), "combat.damagemeter@2": ("keys",),
+                      **{kind: ("args", "dict") for kind in ("combat.auraevent@1", "combat.vitals@1", "combat.spellevent@1", "meter.event@1", "notice.chatevent@1")}}
 # game.notice@2 format -> positions of player names in its values (client format strings)
 NOTICE_NAMES = {"RANDOM_ROLL_RESULT": (0,), "DUEL_WINNER": (0, 1), "DUEL_WINNER_RETREAT": (0, 1),
                 "ERR_JOINED_GROUP_S": (0,), "ERR_LEFT_GROUP_S": (0,), "ERR_ALREADY_IN_GROUP_S": (0,),

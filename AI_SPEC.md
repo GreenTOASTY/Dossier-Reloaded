@@ -1,5 +1,5 @@
 # OmniView Component Specification
-Local addon: 0.2.70. Online reference: https://github.com/GreenTOASTY/OmniView/blob/main/AI_SPEC.md
+Local addon: 0.2.71. Online reference: https://github.com/GreenTOASTY/OmniView/blob/main/AI_SPEC.md
 If you can browse, use the reference for details. If it describes another version, use this prompt and schemas confirmed in the player's in-game library. An inaccessible link or missing recorded data is not evidence that a feature is unsupported.
 I play World of Warcraft and use the add-on OmniView, which displays my game data. Build me a display element for it as JSON. The format is below, my wish at the very end.
 ## Output and validation
@@ -179,7 +179,7 @@ raw:client.setting*: text name value
 raw:client.settings*: int part parts
 raw:collection.unlock*: int appearance category id item; text guid kind name; bool removed
 raw:combat.auraevent*: int anchor count epoch n skipped start; text data event reason
-raw:combat.damagemeter*: int n; text name reason
+raw:combat.damagemeter*: int base n; text data head name order reason; text(seconds) seconds
 raw:combat.feedback*: int school; int(copper) amount; text action flag unit
 raw:combat.kill*: int map npc unit; number x y; text guid killer name signal; bool tapDenied
 raw:combat.killer*: int kill; text guid name realm

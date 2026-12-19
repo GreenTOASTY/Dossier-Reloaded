@@ -388,7 +388,7 @@ end
 -- Names and kinds come from Blizzard's documentation (Journal/ClientFields.lua); undocumented values are
 -- v1, v2, … with the kind read from the value. A flattened table "{a=1,b=x}" also gives the fields
 -- <name>_a and <name>_b, so its parts can be filtered, grouped and summed on their own.
-local GENERIC={["event.raw@1"]="ev",["event.block@1"]="ev",["state.raw@1"]="st",["state.block@1"]="st",["combat.damagemeter@1"]="st"}
+local GENERIC={["event.raw@1"]="ev",["event.block@1"]="ev",["state.raw@1"]="st",["state.block@1"]="st",["combat.damagemeter@1"]="st",["combat.damagemeter@2"]="st"}
 -- Block 30: event families are their own types in the event format
 local EVENT_TYPES={"event.raw@1","event.block@1"}
 for kind in pairs(ns.EventStream and ns.EventStream.FAMILY or {}) do GENERIC[kind]="ev"; EVENT_TYPES[#EVENT_TYPES+1]=kind end
@@ -422,7 +422,7 @@ local function genericSource(id,p,name)
     local CF=ns.ClientFields or {}
     local spec=(p=="ev" and CF.events or CF.calls or {})[name]
     local de,en=p=="ev" and "Ereignis: " or "Zustand: ",p=="ev" and "Event: " or "State: "
-    src={types=p=="ev" and EVENT_TYPES or {"state.raw@1","state.block@1","combat.damagemeter@1"},label={de..name,en..name},unit="count",
+    src={types=p=="ev" and EVENT_TYPES or {"state.raw@1","state.block@1","combat.damagemeter@1","combat.damagemeter@2"},label={de..name,en..name},unit="count",
         fields={},generic=p,genericName=name,spec={},groupKey=p..":"..(spec and spec[1] or "Other"),
         groupLabel={(P.GENERIC_GROUPS[p][1]).." · "..(spec and spec[1] or (p=="st" and "Alte Abfragen" or "Sonstige")),
             (P.GENERIC_GROUPS[p][2]).." · "..(spec and spec[1] or (p=="st" and "Old queries" or "Other"))}}
@@ -531,6 +531,42 @@ function P.stateRows(f,base,fn)
         end
     end
 end
+-- Values of the full row a "same:" reference means. R4-171: merging two journals before 19.12.2026 moved all rows but
+-- not the number inside this text. The row meant is the latest earlier full answer of that query; the distance found
+-- once holds for the whole merged part, so it is tried first.
+local sameShift,sameMissed=0,0
+function P.sameAnswer(seq,query,ref)
+    local view=P.state and P.state.view or (ns.ReloadedJournal and ns.ReloadedJournal.store)
+    if not view then return end
+    local function at(n)
+        if n<1 or n>=seq or seq-n>4000 then return end
+        local row=view:Get(n)
+        local f=row and row.fields
+        return f and f.name==query and f.values or nil
+    end
+    local values=at(ref) or at(ref+sameShift)
+    if values then return values end
+    if sameMissed>=5 then return end -- the rows meant are gone (archived): no long search for each of them
+    for n=seq-1,math.max(1,seq-4000),-1 do
+        values=at(n)
+        if values then sameShift,sameMissed=n-ref,0; return values end
+    end
+    sameMissed=sameMissed+1
+end
+-- R4-171: a row of combat.damagemeter@2 holds only what changed; the reader puts the whole answer together again
+local meterReader,meterView
+function P.meterText(seq,f)
+    local view=P.state and P.state.view or (ns.ReloadedJournal and ns.ReloadedJournal.store)
+    if not view or not ns.MeterFormat then return end
+    if meterView~=view or not meterReader then
+        meterView=view
+        meterReader=ns.MeterFormat.reader(function(at)
+            local row=view:Get(at)
+            return row and row.fields
+        end)
+    end
+    return meterReader(seq,f)
+end
 -- Appends the records of one journal row of a generic source to list.
 local genericDecode
 function genericDecode(src,list,seq,kind,f,at,session,actor)
@@ -540,15 +576,16 @@ function genericDecode(src,list,seq,kind,f,at,session,actor)
         end)
     elseif kind=="event.raw@1" or (GENERIC[kind]=="ev" and kind~="event.block@1" and type(f.data)~="string") then
         genericRecord(src,list,f.args,at,seq,session,actor)
-    elseif kind=="state.raw@1" or kind=="combat.damagemeter@1" then
+    elseif kind=="state.raw@1" or kind=="combat.damagemeter@1" or kind=="combat.damagemeter@2" then
         local values=f.values
-        -- R4-159: "same:<query>@<seq>" carries no values; they are the ones of that full row
-        local ref=values==nil and type(f.reason)=="string" and tonumber(f.reason:match("^same:.+@(%d+)$"))
-        if ref then
-            local view=P.state and P.state.view or (ns.ReloadedJournal and ns.ReloadedJournal.store)
-            local row=view and view:Get(ref)
-            values=row and row.fields and row.fields.values or nil
+        if kind=="combat.damagemeter@2" then
+            local text=P.meterText(seq,f)
+            values=text and {text} or nil
         end
+        -- R4-159: "same:<query>@<seq>" carries no values; they are the ones of that full row
+        local query,ref=nil,nil
+        if values==nil and type(f.reason)=="string" then query,ref=f.reason:match("^same:(.+)@(%d+)$") end
+        if ref then values=P.sameAnswer(seq,query,tonumber(ref)) end
         local rec=genericRecord(src,list,values,at,seq,session,actor)
         rec.reason=f.reason
         local _,_,_,unit,index,id=genericId(kind,f)

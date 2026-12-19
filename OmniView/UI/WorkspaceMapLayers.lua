@@ -1,16 +1,49 @@
 local _,ns=...
 -- Draws the layers of Workspace/MapLayers.lua on the map frame of a card, plus their legend. Only what lies in
 -- or next to the visible part is drawn, with as much detail as the zoom can show.
-local D={LEGEND_ROW=15}
+local D={LEGEND_ROW=15,BARE=300}
 ns.WorkspaceMapDraw=D
 
 local DOT=10
 local CLUSTER=26
 
+-- R4-172: every line on the map moves with it in every frame of a drag, so only the visible part plus this
+-- edge is drawn; the map view draws the next part before the edge comes into sight.
+function D.margin(side) return math.max(40,side*0.15) end
+local function near(c)
+    local mx,my=D.margin(c.vw),D.margin(c.vh)
+    return -c.left-mx,-c.left+c.vw+mx,-c.top-my,-c.top+c.vh+my
+end
+-- Only what differs from the last drawing goes to the client (a refresh without changes costs nothing).
+local function show(o) if o.on~=true then o.on=true; o:Show() end end
+local function place(o,point,map,x,y,w,h)
+    if o.atX==x and o.atY==y and o.atW==w and o.atH==h then return end
+    o.atX,o.atY,o.atW,o.atH=x,y,w,h
+    o:ClearAllPoints()
+    o:SetPoint(point,map,"TOPLEFT",x,-y)
+    if w then o:SetSize(w,h) end
+end
+local function tint(o,r,g,b,a)
+    if o.cR==r and o.cG==g and o.cB==b and o.cA==a then return end
+    o.cR,o.cG,o.cB,o.cA=r,g,b,a
+    o:SetColorTexture(r,g,b,a)
+end
+local function turn(o,angle)
+    if o.SetRotation and o.angle~=angle then o.angle=angle; o:SetRotation(angle) end
+end
+local function say(o,text)
+    if o.said~=text then o.said=text; o:SetTextColor(1,1,1); o:SetText(text) end
+end
+
 -- c: {width,height} of the whole map in pixels, {vw,vh,left,top} the visible part, keep(x,y) inside a cut
 function D.create(map,viewport,root,t,format)
     local draw={}
-    local lines,unders,dots,labels,tiles={},{},{},{},{}
+    local strokes,dots,labels,tiles={},{},{},{}
+    local round,used=0,0
+    local byPlace={}
+    local styles={}
+    -- a long way is dragged without its dark edge: half as many lines to move, the way itself stays the same
+    local bare=false
     local legend
     local hitPoints={}
     local function pool(list,make)
@@ -20,65 +53,134 @@ function D.create(map,viewport,root,t,format)
             local o=list[n]
             if not o then o=make(); list[n]=o end
             return o
-        end,function() for i=n+1,#list do list[i]:Hide() end return n end
-    end
-    local function lineMaker(level)
-        return function() return map:CreateLine(nil,"OVERLAY",nil,level) end
+        end,function() 
+            for i=n+1,#list do
+                local o=list[i]
+                if o.on~=false then o.on=false; o:Hide() end
+            end
+        end
     end
 
-    local function paths(layer,c,nextLine,nextUnder)
+    -- One stretch of way: the coloured line and a dark one below, which keeps the trail readable on the light
+    -- map art (owner 13.12.2026).
+    local function newStroke()
+        local o={map:CreateLine(nil,"OVERLAY",nil,5),map:CreateLine(nil,"OVERLAY",nil,6)}
+        strokes[#strokes+1]=o
+        return o
+    end
+    -- an unused line lets go of the map, so that it no longer moves with it
+    local function release(l)
+        l:Hide()
+        if l.ClearAllPoints then l:ClearAllPoints() end
+    end
+    local function put(o,ax,ay,bx,by,thick,edge,r,g,b,alpha)
+        o.round=round
+        used=used+1
+        local under,line=o[1],o[2]
+        if o.r~=r or o.g~=g or o.b~=b or o.alpha~=alpha then
+            if o.alpha~=alpha then under:SetColorTexture(0,0,0,0.65*alpha) end
+            line:SetColorTexture(r,g,b,alpha)
+            o.r,o.g,o.b,o.alpha=r,g,b,alpha
+        end
+        if o.thick~=thick or o.edge~=edge then
+            under:SetThickness(thick+edge); line:SetThickness(thick)
+            o.thick,o.edge=thick,edge
+        end
+        if o.ax~=ax or o.ay~=ay then line:SetStartPoint("TOPLEFT",map,ax,ay); o.ax,o.ay=ax,ay end
+        if o.bx~=bx or o.by~=by then line:SetEndPoint("TOPLEFT",map,bx,by); o.bx,o.by=bx,by end
+        if not o.on then o.on=true; line:Show() end
+        if bare then
+            if o.dark then o.dark=false; release(under) end
+        elseif not o.dark or o.ux~=ax or o.uy~=ay or o.vx~=bx or o.vy~=by then
+            under:SetStartPoint("TOPLEFT",map,ax,ay)
+            under:SetEndPoint("TOPLEFT",map,bx,by)
+            o.ux,o.uy,o.vx,o.vy=ax,ay,bx,by
+            if not o.dark then o.dark=true; under:Show() end
+        end
+    end
+    local function endStrokes()
+        for _,o in ipairs(strokes) do
+            if o.round~=round and o.on then
+                if o.dark then release(o[1]) end
+                release(o[2])
+                o.on,o.dark,o.ax,o.ay,o.bx,o.by,o.from=false,false,nil,nil,nil,nil,nil
+            end
+        end
+    end
+
+    -- single: the only way on this map and in one colour, so any free line may show any stretch
+    local function paths(layer,c,index,single)
         local S=ns.WorkspaceRoute.SCALE
         local thick=(layer.layer and layer.layer.size) or c.thick
         local px=ns.WorkspaceMapView.pixel(map)
         local w,h=c.width/S,c.height/S
-        -- visible part plus half a view on each side, in map units
+        -- detail and thickness follow the visible part plus half a view on each side, in map units
         local x0,x1=(-c.left-c.vw/2)/w,(-c.left+c.vw*1.5)/w
         local y0,y1=(-c.top-c.vh/2)/h,(-c.top+c.vh*1.5)/h
-        local tolerance=0.6/math.max(w,h)
-        local segments
+        local nx0,nx1,ny0,ny1=near(c)
+        nx0,nx1,ny0,ny1=nx0/w,nx1/w,ny0/h,ny1/h
+        local limit=ns.WorkspaceRoute.MAX_LINES
+        local style=c.dragging and styles[index]
+        local tolerance=style and style.tolerance or 0.6/math.max(w,h)
+        local segments,count
         for _=1,12 do
-            segments={}
+            segments,count={},0
             for _,path in ipairs(layer.paths) do
                 local a=path[1]
                 for k=2,#path do
                     local b=path[k]
                     if (b[4] or math.huge)>tolerance or k==#path then
-                        if math.max(a[1],b[1])>=x0 and math.min(a[1],b[1])<=x1 and math.max(a[2],b[2])>=y0 and math.min(a[2],b[2])<=y1 then
-                            segments[#segments+1]=a; segments[#segments+1]=b
+                        local left,right,top,bottom=a[1],b[1],a[2],b[2]
+                        if left>right then left,right=right,left end
+                        if top>bottom then top,bottom=bottom,top end
+                        if right>=x0 and left<=x1 and bottom>=y0 and top<=y1 then
+                            count=count+1
+                            if right>=nx0 and left<=nx1 and bottom>=ny0 and top<=ny1 then
+                                segments[#segments+1]=a; segments[#segments+1]=b
+                            end
                         end
                         a=b
                     end
                 end
-                if #segments>2*ns.WorkspaceRoute.MAX_LINES*1.5 then break end
+                if not style and count>limit*1.5 then break end
             end
-            if #segments<=2*ns.WorkspaceRoute.MAX_LINES then break end
+            if style or count<=limit then break end
             tolerance=tolerance*1.8
         end
         -- QA-080: many passes on top of each other stay apart when the line gets thinner (never below 2 px)
-        if not (layer.layer and layer.layer.size) and #segments>600 then
-            thick=math.max(2*px,thick*math.max(0.45,math.sqrt(600/#segments)))
+        if style then thick=style.thick
+        elseif not (layer.layer and layer.layer.size) and count>300 then
+            thick=math.max(2*px,thick*math.max(0.45,math.sqrt(300/count)))
         end
-        local base,low,high=layer.color,layer.low,layer.high
+        styles[index]={tolerance=tolerance,thick=thick}
+        local base,low,high,edge=layer.color,layer.low,layer.high,2*px
+        local late={}
         for i=1,#segments,2 do
             local a,b=segments[i],segments[i+1]
-            local r,g,bl,alpha=base[1],base[2],base[3],layer.alpha
-            if layer.value then
-                local v=layer.value(a,b)
-                if v and low then r,g,bl=ns.WorkspaceMapLayers.ramp(high>low and (v-low)/(high-low) or 0.5)
-                else r,g,bl,alpha=0.6,0.6,0.6,alpha*0.6 end
+            if c.keep(a[1]/S,a[2]/S) and c.keep(b[1]/S,b[2]/S) then
+                local r,g,bl,alpha=base[1],base[2],base[3],layer.alpha
+                if layer.value then
+                    local v=layer.value(a,b)
+                    if v and low then r,g,bl=ns.WorkspaceMapLayers.ramp(high>low and (v-low)/(high-low) or 0.5)
+                    else r,g,bl,alpha=0.6,0.6,0.6,alpha*0.6 end
+                end
+                local o
+                if single then
+                    local from,to=a[1]*131072+a[2],b[1]*131072+b[2]
+                    o=byPlace[from]
+                    while o and (o.to~=to or o.round==round) do o=o.follow end
+                    if not o then late[#late+1]=a; late[#late+1]=b end
+                else o=strokes[used+1] or newStroke(); o.from=nil end
+                if o then put(o,a[1]*w,-a[2]*h,b[1]*w,-b[2]*h,thick,edge,r,g,bl,alpha) end
             end
-            local shown=c.keep(a[1]/S,a[2]/S) and c.keep(b[1]/S,b[2]/S)
-            local ax,ay,bx,by=a[1]*w,-a[2]*h,b[1]*w,-b[2]*h
-            -- a dark line below keeps the trail readable on the light map art (owner 13.12.2026)
-            local under,line=nextUnder(),nextLine()
-            under:SetColorTexture(0,0,0,0.65*alpha)
-            line:SetColorTexture(r,g,bl,alpha)
-            for _,l in ipairs({under,line}) do
-                l:SetThickness(l==line and thick or thick+2*px)
-                l:SetStartPoint("TOPLEFT",map,ax,ay)
-                l:SetEndPoint("TOPLEFT",map,bx,by)
-                l:SetShown(shown)
-            end
+        end
+        local free=1
+        for i=1,#late,2 do
+            local a,b=late[i],late[i+1]
+            while strokes[free] and strokes[free].round==round do free=free+1 end
+            local o=strokes[free] or newStroke()
+            o.from,o.to=a[1]*131072+a[2],b[1]*131072+b[2]
+            put(o,a[1]*w,-a[2]*h,b[1]*w,-b[2]*h,thick,edge,base[1],base[2],base[3],layer.alpha)
         end
     end
 
@@ -88,6 +190,7 @@ function D.create(map,viewport,root,t,format)
         local S=ns.WorkspaceRoute.SCALE
         local count=0
         local date=date or os.date
+        local x0,x1,y0,y1=near(c)
         for i=1,#layer.paths-1 do
             local before,after=layer.paths[i],layer.paths[i+1]
             local a,b=before[#before],after[1]
@@ -101,17 +204,16 @@ function D.create(map,viewport,root,t,format)
                     for k=0,steps do
                         local x,y=ax+(bx-ax)*k/steps,ay+(by-ay)*k/steps
                         local last=k==0 or k==steps
-                        for n=1,2 do
+                        local seen=x>=x0 and x<=x1 and y>=y0 and y<=y1
+                        for n=1,seen and 2 or 0 do
                             local dot=nextDot()
                             local side=(last and 7 or 3)+(n==1 and 2 or 0)
-                            dot:ClearAllPoints()
-                            dot:SetPoint("CENTER",map,"TOPLEFT",x,-y)
-                            dot:SetSize(side,side)
-                            if n==1 then dot:SetColorTexture(0,0,0,0.6*layer.alpha) else dot:SetColorTexture(1,1,1,(last and 0.9 or 0.55)*layer.alpha) end
-                            if dot.SetRotation then dot:SetRotation(0) end
-                            dot:Show()
+                            place(dot,"CENTER",map,x,y,side,side)
+                            if n==1 then tint(dot,0,0,0,0.6*layer.alpha) else tint(dot,1,1,1,(last and 0.9 or 0.55)*layer.alpha) end
+                            turn(dot,0)
+                            show(dot)
                         end
-                        if last or k%2==0 then hitPoints[#hitPoints+1]={x=x,y=y,r=last and 8 or 5,lines=tip} end
+                        if seen and (last or k%2==0) then hitPoints[#hitPoints+1]={x=x,y=y,r=last and 8 or 5,lines=tip} end
                     end
                 end
             end
@@ -126,29 +228,26 @@ function D.create(map,viewport,root,t,format)
         local groups=ns.WorkspaceMapLayers.cluster(list,c.width,c.height,each and 2 or math.max(CLUSTER,size*1.8))
         local rgb=layer.color
         local shownCount=0
+        local x0,x1,y0,y1=near(c)
         for _,p in ipairs(groups) do
             local x,y=p.x*c.width,p.y*c.height
-            if c.keep(p.x,p.y) and x+c.left>=-c.vw/2 and x+c.left<=c.vw*1.5 and y+c.top>=-c.vh/2 and y+c.top<=c.vh*1.5
+            if c.keep(p.x,p.y) and x>=x0 and x<=x1 and y>=y0 and y<=y1
                 and shownCount<ns.WorkspaceRoute.MAX_LINES then
                 shownCount=shownCount+1
                 local big=each and size or math.min(30,size+5*math.log(p.n))
                 for n=1,2 do
                     local dot=nextDot()
                     local side=n==1 and big+2 or big
-                    dot:ClearAllPoints()
-                    dot:SetPoint("CENTER",map,"TOPLEFT",x,-y)
-                    dot:SetSize(side,side)
-                    if n==1 then dot:SetColorTexture(0,0,0,0.7*layer.alpha) else dot:SetColorTexture(rgb[1],rgb[2],rgb[3],layer.alpha) end
-                    if dot.SetRotation then dot:SetRotation(math.pi/4) end
-                    dot:Show()
+                    place(dot,"CENTER",map,x,y,side,side)
+                    if n==1 then tint(dot,0,0,0,0.7*layer.alpha) else tint(dot,rgb[1],rgb[2],rgb[3],layer.alpha) end
+                    turn(dot,math.pi/4)
+                    show(dot)
                 end
                 if not each and p.n>1 then
                     local text=nextLabel()
-                    text:ClearAllPoints()
-                    text:SetPoint("CENTER",map,"TOPLEFT",x,-y)
-                    text:SetTextColor(1,1,1)
-                    text:SetText(ns.Locale.number(p.n))
-                    text:Show()
+                    place(text,"CENTER",map,x,y)
+                    say(text,ns.Locale.number(p.n))
+                    show(text)
                 end
                 hitPoints[#hitPoints+1]={x=x,y=y,r=math.max(7,big/2+2),point=p,layer=layer}
             end
@@ -158,23 +257,21 @@ function D.create(map,viewport,root,t,format)
     local function cells(layer,c,nextTile,nextLabel)
         local n,rgb=layer.cells,layer.color
         local w,h=c.width/n,c.height/n
+        local x0,x1,y0,y1=near(c)
         for _,cell in ipairs(layer.heat) do
-            if c.keep((cell.col+0.5)/n,(cell.row+0.5)/n) then
+            local x,y=cell.col*w,cell.row*h
+            if x+w>=x0 and x<=x1 and y+h>=y0 and y<=y1 and c.keep((cell.col+0.5)/n,(cell.row+0.5)/n) then
                 local f=layer.max>0 and math.sqrt(math.abs(cell.value)/layer.max) or 0
                 local tile=nextTile()
-                tile:ClearAllPoints()
-                tile:SetPoint("TOPLEFT",map,"TOPLEFT",cell.col*w,-cell.row*h)
-                tile:SetSize(w,h)
-                if cell.value<0 then tile:SetColorTexture(0.18,0.6,1,(0.2+0.6*f)*layer.alpha)
-                else tile:SetColorTexture(rgb[1],rgb[2],rgb[3],(0.2+0.6*f)*layer.alpha) end
-                tile:Show()
+                place(tile,"TOPLEFT",map,cell.col*w,cell.row*h,w,h)
+                if cell.value<0 then tint(tile,0.18,0.6,1,(0.2+0.6*f)*layer.alpha)
+                else tint(tile,rgb[1],rgb[2],rgb[3],(0.2+0.6*f)*layer.alpha) end
+                show(tile)
                 if layer.layer.numbers and w>=26 and h>=12 then
                     local text=nextLabel()
-                    text:ClearAllPoints()
-                    text:SetPoint("CENTER",map,"TOPLEFT",(cell.col+0.5)*w,-(cell.row+0.5)*h)
-                    text:SetTextColor(1,1,1)
-                    text:SetText(format and format(layer.unit,cell.value) or ns.Locale.number(cell.value))
-                    text:Show()
+                    place(text,"CENTER",map,(cell.col+0.5)*w,(cell.row+0.5)*h)
+                    say(text,format and format(layer.unit,cell.value) or ns.Locale.number(cell.value))
+                    show(text)
                 end
             end
         end
@@ -182,9 +279,14 @@ function D.create(map,viewport,root,t,format)
 
     function draw:draw(list,c)
         hitPoints={}
+        bare=c.dragging and (bare or used>D.BARE) or false
+        round,used=round+1,0
+        local ways,single=0,true
+        for _,layer in ipairs(list) do
+            if layer.paths and not layer.off then ways=ways+1; single=single and not layer.value end
+        end
+        single=single and ways==1
         local nextTile,endTiles=pool(tiles,function() return map:CreateTexture(nil,"ARTWORK",nil,2) end)
-        local nextUnder,endUnders=pool(unders,lineMaker(5))
-        local nextLine,endLines=pool(lines,lineMaker(6))
         local nextDot,endDots=pool(dots,function() return map:CreateTexture(nil,"OVERLAY",nil,7) end)
         local nextLabel,endLabels=pool(labels,function()
             local text=ns.WorkspaceChrome.text(map,"meta","text")
@@ -192,14 +294,21 @@ function D.create(map,viewport,root,t,format)
             text:SetShadowColor(0,0,0,1); text:SetShadowOffset(1,-1)
             return text
         end)
-        for _,layer in ipairs(list) do if not layer.off then
-            if layer.paths then paths(layer,c,nextLine,nextUnder) end
+        for i,layer in ipairs(list) do if not layer.off then
+            if layer.paths then paths(layer,c,i,single) end
             if layer.heat then cells(layer,c,nextTile,nextLabel) end
             if layer.paths then layer.gaps=gaps(layer,c,nextDot) end
             if layer.points then points(layer,c,nextDot,nextLabel) end
         end end
-        endTiles(); endUnders(); endDots(); endLabels()
-        self.lineCount=endLines()
+        endTiles(); endStrokes(); endDots(); endLabels()
+        -- where each line lies now, so that it can stay there in the next drawing
+        byPlace={}
+        if single then
+            for _,o in ipairs(strokes) do
+                if o.round==round and o.from then o.follow=byPlace[o.from]; byPlace[o.from]=o end
+            end
+        end
+        self.lineCount=used
         self.hits=hitPoints
     end
 

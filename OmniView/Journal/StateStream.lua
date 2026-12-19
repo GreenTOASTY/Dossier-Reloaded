@@ -14,6 +14,8 @@ ns.StateStream=S
 assert(J:RegisterType("state.raw@1","omniview.events",{"name:text","values:texts?","n:int","reason:text"}))
 -- R4-159: the built-in damage meter (C_DamageMeter.*) is its own source with the same fields
 assert(J:RegisterType("combat.damagemeter@1","omniview.events",{"name:text","values:texts?","n:int","reason:text"}))
+-- R4-171: the session answers as single amounts, only what changed (format: Journal/MeterFormat.lua)
+assert(J:RegisterType("combat.damagemeter@2","omniview.events",{"name:text","base:ref?","seconds:text?","head:text?","keys:texts?","from:refs?","data:text?","order:text?","reason:text"}))
 local function rowType(name) return name:find("^C_DamageMeter%.") and "combat.damagemeter@1" or "state.raw@1" end
 S.rowType=rowType
 -- 16.12.2026 (owner: nothing recorded twice without need, nothing lost): answers are collected in blocks that
@@ -240,6 +242,7 @@ function pause()
         coroutine.yield()
     end
 end
+if ns.MeterFormat then ns.MeterFormat.breathe=pause end
 local function answer(f,...)
     pause()
     S.inCall=true
@@ -273,6 +276,75 @@ function S.flush(reason)
     block=nil
     if not b or not J.active then return end
     return J:Emit("state.block@1",{epoch=b.epoch,count=b.count,names=b.names,dict=b.dict,data=table.concat(b.rows,";"),reason=reason or "flush"},b.epoch)
+end
+-- R4-171: answers of the damage meter about a fight (combat.damagemeter@2). A change of amounts is written as that
+-- change; when only the fight's clock has moved, one row per fight and METER_CLOCK seconds keeps the clock, because
+-- every "per second" follows from it.
+S.METER_CLOCK=20
+local meter
+local function meterReset() meter={seen={},rows={},content={},keys={},clock={}} end
+meterReset()
+local function sameClock(a,b)
+    a,b=tonumber(a),tonumber(b)
+    return a and b and math.abs(a-b)<=2e-6*math.abs(a) or false
+end
+-- true: the answer is recorded (or nothing in it is new); false: it has another shape and needs a full row
+local writeMeter
+function writeMeter(name,out,reason,last)
+    local F=ns.MeterFormat
+    local kind,id=name:match("^C_DamageMeter%.GetCombatSession%a-From(%a+)%[(%-?%d+),")
+    local whole=kind and F and S.join(out)
+    if not whole or #whole~=1 then return false end
+    local function place() return math.floor((J.store and J.store.size or 0)/(ns.JournalStore and ns.JournalStore.SEGMENT or 2000)) end
+    local segment=place()
+    if meter.segment~=segment then meter.segment,meter.content,meter.keys,meter.rows=segment,{},{},{} end
+    local row=meter.rows[name]
+    local s=F.state(whole[1],row and row.state)
+    if not s then return false end
+    local content=fingerprint(s.content)..":"..S.fingerprint2(s.content)
+    local now=int(read(time)) or 0
+    local fight="clock:"..kind..id
+    if last[name]==content then
+        if not s.clock or sameClock(last[fight],s.clock) then return true end
+        local clock=meter.clock[fight]
+        if clock and now>=clock.at and now-clock.at<S.METER_CLOCK and reason~="stop" then
+            clock.waiting={name,out}
+            return true
+        end
+    end
+    -- the same amounts as another answer (the game gives them for several kinds): a change of that row without values
+    local base=row
+    local other=meter.content[content]
+    if other and not (row and row.content==content) then
+        base=other
+        s=F.state(whole[1],other.state)
+    end
+    if base and base.state.head~=s.head then base=nil end
+    -- taking a long list apart may have paused for some frames: rows of another segment are no base
+    if place()~=segment then return writeMeter(name,out,reason,last) end
+    local f=F.fields(s,base and base.state,meter.keys)
+    if not f then return false end
+    f.name,f.base,f.reason=name,base and base.seq,reason
+    local seq,problem=J:Emit("combat.damagemeter@2",f,now)
+    if not seq then return problem=="recording-off" end
+    for i,key in ipairs(f.keys or {}) do
+        if key:sub(1,1)~=F.POINT and not meter.keys[key] then meter.keys[key]={seq,i} end
+    end
+    row={seq=seq,state=s,content=content}
+    meter.rows[name]=row
+    meter.content[content]=row
+    last[name]=content
+    if s.clock then last[fight]=s.clock; meter.clock[fight]={at=now} end
+    return true
+end
+-- the last clock of every fight, before the recording stops
+local function meterStop(last)
+    if not (J.active and J.inWorld) or J.loggingOut then return end
+    for _,clock in pairs(meter.clock) do
+        local w=clock.waiting
+        clock.waiting=nil
+        if w then pcall(writeMeter,w[1],w[2],"stop",last) end
+    end
 end
 local FLAGS={first="f",change="",event="e"}
 local function indexOf(b,list,map,text)
@@ -318,7 +390,7 @@ local function collect(name,out,n,reason)
     return true
 end
 local function write(name,key,out,n,reason,any)
-    if last[name]==key then return end
+    if last[name]==key or meter.seen[name]==key then return end
     -- R4-159 (owner 18.12.2026: locked intermediate states "bringen doch sowieso gar nichts"): a damage meter
     -- answer whose own total is locked during combat holds no numbers; the readable answer after combat has
     -- the same players and every number, so the locked one is not written (and does not count as last answer)
@@ -327,6 +399,14 @@ local function write(name,key,out,n,reason,any)
     -- a numbered or ID query that was never answered stays unrecorded (empty action slots, bag slots, …)
     if last[name]==nil and not any and (name:find("[",1,true) or name:find("{",1,true)) then return end
     local first=last[name]==nil
+    if n==1 and J.active and J.inWorld and not J.loggingOut and name:find("^C_DamageMeter%.GetCombatSession") then
+        if writeMeter(name,out,first and "first" or reason or "change",last) then
+            -- a moved clock alone is looked at again in the next pass
+            local clock=meter.clock["clock:"..name:match("From(%a+)%[")..name:match("%[(%-?%d+),")]
+            meter.seen[name]=not (clock and clock.waiting and clock.waiting[1]==name) and key or nil
+            return
+        end
+    end
     last[name]=key
     if not (J.active and J.inWorld) or J.loggingOut then return end
     reason=first and reason~="census" and "first" or (reason or "change")
@@ -361,7 +441,34 @@ end
 -- answers; a breakdown is asked again only when that session's total or its sources changed.
 S.dm={}            -- "id:<session>,<type>" / "type:<sessionType>,<type>" -> {version, list of sources}
 S.dmAsked={}       -- query name with source -> version it was asked for
+S.dmListed={}      -- fight -> its duration in the game's list
+S.dmDone={}        -- "<fight>,<type>" -> {duration, how often the answer stayed the same}
+-- A finished fight does not change any more: after two equal answers at the same duration it is not asked again.
+function S.dmFinished(name,id,kind)
+    if name~="C_DamageMeter.GetCombatSessionFromID" then return false end
+    local done=S.dmDone[tostring(id)..","..tostring(kind)]
+    return done~=nil and done.times>=2 and S.dmListed[tostring(id)]==done.duration
+end
+local function noteFight(name,out)
+    if name=="C_DamageMeter.GetAvailableCombatSessions" then
+        local text=S.join(out)[1]
+        for body in (type(text)=="string" and text or ""):gmatch("{(durationSeconds=[^{}]*)}") do
+            local duration,id=body:match("^durationSeconds=([^,]*),.*sessionID=(%d+)$")
+            if id then S.dmListed[id]=duration end
+        end
+        return
+    end
+    local id,kind=name:match("^C_DamageMeter%.GetCombatSessionFromID%[(%d+),(%d+)%]$")
+    if not id or not S.dmListed[id] then return end
+    local text=table.concat(out,"\31")
+    if text:find("totalAmount=<secret>}",1,true) then return end
+    local key,print=id..","..kind,fingerprint(text)
+    local done=S.dmDone[key]
+    if done and done.duration==S.dmListed[id] and done.print==print then done.times=done.times+1
+    else S.dmDone[key]={duration=S.dmListed[id],print=print,times=1} end
+end
 function S.noteSources(name,out)
+    if name:find("^C_DamageMeter%.") then noteFight(name,out) end
     local kind,a,b=name:match("^C_DamageMeter%.GetCombatSessionFrom(%a+)%[(%-?%d+),(%-?%d+)%]$")
     if not kind then return end
     local text=S.join(out)
@@ -731,7 +838,10 @@ function S.askMulti(f,name,reason,specs,entry)
             local parts={}
             for j=1,n do parts[j]=tostring(args[j]) end
             local key=name.."["..table.concat(parts,",").."]"
-            if n==2 then return askArgs(f,key,reason,args[1],args[2]) end
+            if n==2 then
+                if reason~="event" and S.dmFinished(name,args[1],args[2]) then budget=budget+1; return true end
+                return askArgs(f,key,reason,args[1],args[2])
+            end
             if lists[3]==false then
                 local cid=tostring(args[3]):match("^c(%d+)$")
                 if cid then return askArgs(f,key,reason,args[1],args[2],nil,tonumber(cid)) end
@@ -888,7 +998,9 @@ function S.observe(kind,f)
     local CF=ns.ClientFields
     if kind=="event.raw@1" then
         seeList(CF and CF.events[f.event],f.args)
-    elseif kind=="state.raw@1" then
+    elseif kind=="state.raw@1" or kind=="combat.damagemeter@1" then
+        -- R4-171: the list of fights belongs here too. Since the damage meter has its own source (R4-159) only
+        -- fights whose end was seen were asked about; older ones the game still lists were left out.
         local name=type(f.name)=="string" and f.name:gsub("[%[{(].*$","")
         seeList(CF and name and CF.calls[name],f.values)
     else
@@ -990,7 +1102,7 @@ function S.start()
     cursor,passStart,passCo=nil,nil,nil
     onceDone,everyAt={},{}
 end
-function S.stop() S.flush("stop"); started=false end
+function S.stop() meterStop(last); S.flush("stop"); started=false end
 S.reset=function()
     broken,indexed,seenId,idQueue,idCount,idQueries,crashed={},{},{},{},0,nil,nil
     kindCount={}
@@ -999,7 +1111,8 @@ S.reset=function()
     last=memory()
     for k in pairs(last) do last[k]=nil end
     sameAs={}
-    S.dm,S.dmAsked={},{}
+    meterReset()
+    S.dm,S.dmAsked,S.dmListed,S.dmDone={},{},{},{}
 end
 S.broken=function(name) return broken[name]==true end
 
@@ -1099,6 +1212,8 @@ E.on("OMNIVIEW_SESSION_STARTED",function()
     S.context={}
     S.exp=S.experimental()
     last=memory()
+    meterReset()
+    S.dmListed,S.dmDone={},{}
     S.censusDue=true
     if not ns.Recording or ns.Recording.enabled("state.raw@1") then S.start() else S.stop() end
 end)
@@ -1164,7 +1279,7 @@ E.on("GUILDBANKLOG_UPDATE",function()
     askContext("guildlog")
 end)
 E.on("GUILDBANKBAGSLOTS_CHANGED",function() if S.context.guildbank then askContext("guildbank") end end)
-for _,e in ipairs({"PLAYER_LEAVING_WORLD","LOADING_SCREEN_ENABLED"}) do E.on(e,function() S.flush("leaving-world") end) end
+for _,e in ipairs({"PLAYER_LEAVING_WORLD","LOADING_SCREEN_ENABLED"}) do E.on(e,function() meterStop(last); S.flush("leaving-world") end) end
 -- 14.12.2026: ADDON_ACTION_FORBIDDEN only names the refused C function ("resume()" inside a coroutine). The
 -- warning keeps what ran just before: the last queries here and the last event registration.
 -- R4-107 (14.12.2026, real session: a refused query was asked again and again, error sounds without end and
