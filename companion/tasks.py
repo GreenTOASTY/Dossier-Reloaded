@@ -301,6 +301,37 @@ def undo_removal(game, name):
     return dict(rows=out["rows"], logs=len(out["logs"]))
 
 
+def merge_find(game, folders=None):
+    """PLAN block 28: journals that can be merged with the game's (default: data set aside by a fresh start)."""
+    core = _core()
+    folders = list(folders) if folders else core.merge_default_folders(game)
+    out = core.merge_candidates(Path(game), folders)
+    out["folders"] = folders
+    log.info("merge candidates folders=%d others=%d", len(folders), len(out["others"]))
+    return out
+
+
+def merge_journals(game, others, old_pages=False):
+    core = _core()
+    _offload_guard(core)
+    out = core.merge_journals(Path(game), others, old_pages)
+    if out is None:
+        return dict(refused="wow_open")
+    log.info("journals merged journals=%d rows=%d characters=%d old_pages=%s", out["journals"], out["rows"],
+             out["character_files"], out["old_pages"])
+    return out
+
+
+def undo_merge(game, backup):
+    core = _core()
+    _offload_guard(core)
+    out = core.undo_merge(Path(game), backup)
+    if out is None:
+        return dict(refused="wow_open")
+    log.info("merge undone")
+    return dict(previous=out["previous"], backup=backup)
+
+
 def purge_removed(names=None):
     out = _core().purge_removed(names)
     log.info("safety copies ended=%d bytes=%d", len(out["done"]), out["bytes"])
@@ -542,7 +573,7 @@ TASKS = dict(overview=overview, orders=orders, full_export=full_export, database
              clear_cache=clear_cache, export_contents=export_contents, trim_export=trim_export,
              split_export=split_export, removal_preview=removal_preview, remove_data=remove_data,
              undo_removal=undo_removal, purge_removed=purge_removed, update_companion=update_companion,
-             update_addon=update_addon)
+             update_addon=update_addon, merge_find=merge_find, merge_journals=merge_journals, undo_merge=undo_merge)
 
 
 def child_main(conn, name, kwargs, logs=None):

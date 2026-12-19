@@ -1092,6 +1092,92 @@ def removals(state=None):
         return []
 
 
+# PLAN block 28 (R4-147, R4-169): several journals of one account become one -----------------------------------------
+MERGE_FOLDER = "Zusammenführung"
+
+
+def merge_default_folders(game):
+    """Folders where data set aside by an earlier fresh start lies (tools/frischer_start.py), if any."""
+    game = Path(game)
+    out = [Path.home() / "Backups" / "OmniView-beiseite", game.parent.parent / "OmniView-beiseite"]
+    return [str(p) for p in out if p.is_dir()]
+
+
+def _game_journal(game):
+    """(account folder, stream, rows) of the one account journal in the game, or None."""
+    import journal_merge
+    found = []
+    for entry in save_files(game):
+        if "character" not in entry:
+            j = journal_merge.journal_stream(entry["path"])
+            if j:
+                found.append((entry["path"].parent.parent, *j))
+    if len(found) > 1:
+        raise ValueError("More than one account journal")
+    return found[0] if found else None
+
+
+def merge_candidates(game, folders):
+    """The game's journal and every other journal found in `folders`: {current, others=[{account, stream, rows,
+    archive}]}. Only counts and folders; nothing is changed."""
+    import journal_merge
+    archive = backup_paths.journal_archive(data_folder("backups", available=True))
+    current = _game_journal(game)
+    others = [dict(account=str(f["account"]), stream=f["stream"], rows=f["rows"],
+                   archive=str(f["archive"]) if f["archive"] else "")
+              for f in journal_merge.find_journals(folders, [archive])
+              if not current or f["stream"] != current[1]]
+    return dict(current=current and dict(account=str(current[0]), stream=current[1], rows=current[2]), others=others)
+
+
+def merge_journals(game, others, old_pages=False):
+    """Merges the game's journal with the chosen others (dicts as merge_candidates gives them); refuses while WoW runs.
+    The result is built in the backups folder, every OmniView save file of the account is saved there first, then the
+    game's files are replaced and the Companion moves the older part out as usual. None while WoW runs."""
+    import journal_merge
+    if wow_running() is not False:
+        return None
+    archive = backup_paths.journal_archive(data_folder("backups", available=True))
+    current = _game_journal(game)
+    if not current or not others:
+        raise ValueError("Nothing to merge")
+    account, stream, _ = current
+    stage = data_folder("backups", available=True) / MERGE_FOLDER / time.strftime("%Y%m%d-%H%M%S")
+    stage.mkdir(parents=True)
+    mine = str(archive) if (archive / stream / "000001").is_dir() else ""
+    report = journal_merge.run([o["account"] for o in others] + [str(account)], [o["archive"] for o in others] + [mine],
+                               stage / "ergebnis", keep_old_pages=old_pages)
+    note = journal_merge.install(stage / "ergebnis", account, archive, stage / "vorher",
+                                 closed=lambda: wow_running() is False)
+    relieve(game)
+    return dict(report, backup=str(stage / "vorher"), previous=note["previous"])
+
+
+def merge_backups(state=None):
+    """Backups made before a merge, newest first: [{backup, at, stream, previous}] (for the undo button)."""
+    out = []
+    try:
+        folder = data_folder("backups", state) / MERGE_FOLDER
+        for note in sorted(folder.glob("*/vorher/zusammenfuehrung.json"), reverse=True):
+            data = json.loads(note.read_text(encoding="utf-8"))
+            if data.get("undone"):
+                continue
+            out.append(dict(backup=str(note.parent), at=data["at"], stream=data["stream"], previous=data["previous"]))
+    except (OSError, ValueError, KeyError):
+        pass
+    return out
+
+
+def undo_merge(game, backup):
+    import journal_merge
+    if wow_running() is not False:
+        return None
+    current = _game_journal(game)
+    note = journal_merge.undo(backup, current[0], closed=lambda: wow_running() is False)
+    relieve(game)
+    return note
+
+
 # QA-015: the parts of the storage overview, biggest question first: what grows while playing
 STORAGE_PARTS = dict(saves=("saves",), history=("historyBytes",), combat=("combat",), combatArchive=("combatArchive",),
                      archive=("archiveBytes", "vault", "backupBytes"), exports=("sqlite", "zipBytes", "textBytes"),

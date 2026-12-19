@@ -69,6 +69,19 @@ TEXT = {
         rem_ended="Endgültig gelöscht: %s frei.", rem_wow="Schließe zuerst WoW. Dann geht es weiter.",
         busy_removal_preview="Prüfe, was wegfallen würde …", busy_remove_data="Lösche alte Daten und prüfe das Archiv …",
         busy_undo_removal="Hole die gelöschten Daten zurück …", busy_purge_removed="Entferne die Sicherheitskopie …",
+        mrg_title="Journale zusammenführen",
+        mrg_text="Hast du eine Zeit lang ohne den Companion gespielt, neu angefangen oder Daten beiseitegelegt, gibt es mehrere Journale. Hier werden sie zu einem einzigen zusammengeführt, nach Zeit geordnet. Nichts geht verloren.",
+        mrg_find="Nach Journalen suchen", mrg_folder="Ordner wählen …",
+        mrg_none="Keine weiteren Journale gefunden. Wähle einen Ordner mit einer Sicherung oder einem alten Spielordner.",
+        mrg_found="Gefunden: %s Journal(e) mit zusammen %s Einträgen. Dein jetziges Journal hat %s Einträge.",
+        mrg_one="• %s Einträge, aus %s", mrg_pages="Seiten, Bausteine und Einstellungen:",
+        mrg_new_only="Nur den neuen Stand behalten", mrg_old_too="Alte Seiten und Bausteine zusätzlich übernehmen (mit „(alt)“ im Namen)",
+        mrg_start="Zusammenführen",
+        mrg_ask="Die Journale werden zu einem zusammengeführt (%s Einträge).\n\nVorher werden alle OmniView-Spieldateien gesichert; du kannst es hier rückgängig machen. WoW muss geschlossen bleiben, bis es fertig ist. Das dauert bei großen Journalen einige Minuten.",
+        mrg_done="Zusammengeführt: %s Einträge aus %s Journalen, %s Figuren.", mrg_undo="Zusammenführung rückgängig",
+        mrg_undone="Der Stand vor der Zusammenführung ist wieder da.",
+        busy_merge_find="Suche Journale …", busy_merge_journals="Führe die Journale zusammen und prüfe jede Zeile …",
+        busy_undo_merge="Stelle den Stand vor der Zusammenführung wieder her …",
         split_button="Für KI teilen …", split_choose="Wähle in der Liste einen Export aus.", busy_split_export="Teile den Export und prüfe die Teile …",
         split_title="Export für einen KI-Chat teilen",
         split_text="Große Dateien nehmen KI-Chats oft nicht an. Hier entstehen Teile in einem eigenen Ordner, mit einem kurzen Hinweistext für die KI. Der Export selbst bleibt unverändert.",
@@ -206,6 +219,12 @@ TEXT = {
               "3. Wähle unter „Alte Daten löschen“ ein Alter und klicke auf „Zeigen, was wegfällt …“.\n"
               "4. Hake an, was weg soll, und bestätige.\n\n"
               "30 Tage lang holst du mit „Rückgängig“ alles zurück. Erst danach wird der Platz frei."),
+             ("Ich habe eine Zeit lang ohne den Companion gespielt. Wie kommen meine Daten zusammen?",
+              "1. Schließe WoW.\n2. Klicke links auf „Speicher“ und unter „Journale zusammenführen“ auf „Nach Journalen suchen“. "
+              "Liegen deine älteren Daten woanders (Sicherung, alter Spielordner), nimm „Ordner wählen …“.\n"
+              "3. Wähle, ob nur dein jetziger Stand an Seiten und Bausteinen bleibt oder die alten dazukommen.\n"
+              "4. Klicke auf „Zusammenführen“ und bestätige.\n\n"
+              "Vorher werden alle OmniView-Spieldateien gesichert. Mit „Zusammenführung rückgängig“ kommt der alte Stand zurück."),
              ("Was kann ich die KI alles fragen?",
               "Auch Ungewöhnliches. Ein paar Anregungen:\n"
               "· „Vergleiche meinen letzten Monat mit dem davor: Gold, Erfahrung, Tode, Schaden.“\n"
@@ -451,6 +470,19 @@ TEXT = {
         rem_ended="Deleted for good: %s free.", rem_wow="Close WoW first. Then you can continue.",
         busy_removal_preview="Checking what would go …", busy_remove_data="Deleting old data and checking the archive …",
         busy_undo_removal="Bringing the deleted data back …", busy_purge_removed="Removing the safety copy …",
+        mrg_title="Merge journals",
+        mrg_text="If you played without the Companion for a while, started fresh or set data aside, there are several journals. Here they become one, ordered by time. Nothing is lost.",
+        mrg_find="Look for journals", mrg_folder="Choose folder …",
+        mrg_none="No other journals found. Choose a folder holding a backup or an old game folder.",
+        mrg_found="Found: %s journal(s) with %s entries in total. Your current journal has %s entries.",
+        mrg_one="• %s entries, from %s", mrg_pages="Pages, blocks and settings:",
+        mrg_new_only="Keep only the current state", mrg_old_too="Also take over the old pages and blocks (marked “(alt)” in the name)",
+        mrg_start="Merge",
+        mrg_ask="The journals become one (%s entries).\n\nAll OmniView save files are backed up first; you can undo it here. Keep WoW closed until it is done. Large journals take a few minutes.",
+        mrg_done="Merged: %s entries from %s journals, %s characters.", mrg_undo="Undo the merge",
+        mrg_undone="The state before the merge is back.",
+        busy_merge_find="Looking for journals …", busy_merge_journals="Merging the journals and checking every row …",
+        busy_undo_merge="Restoring the state before the merge …",
         split_button="Split for AI …", split_choose="Select an export in the list.", busy_split_export="Splitting the export and checking the parts …",
         split_title="Split an export for an AI chat",
         split_text="AI chats often refuse large files. This creates parts in a folder of their own, with a short note for the AI. The export itself stays unchanged.",
@@ -585,6 +617,12 @@ TEXT = {
               "3. Under \"Delete old data\" choose an age and click \"Show what would go …\".\n"
               "4. Tick what should go and confirm.\n\n"
               "For 30 days \"Undo\" brings everything back. Only then the space becomes free."),
+             ("I played without the Companion for a while. How do my data come together?",
+              "1. Close WoW.\n2. Click \"Storage\" on the left and, under \"Merge journals\", \"Look for journals\". "
+              "If your older data lie elsewhere (a backup, an old game folder), use \"Choose folder …\".\n"
+              "3. Choose whether only your current pages and blocks stay or the old ones come along.\n"
+              "4. Click \"Merge\" and confirm.\n\n"
+              "All OmniView save files are backed up first. \"Undo the merge\" brings the earlier state back."),
              ("What can I ask the AI?",
               "Unusual things too. Some ideas:\n"
               "· \"Compare my last month with the one before: gold, experience, deaths, damage.\"\n"
@@ -2117,6 +2155,7 @@ class App:
         self.slot(use, "storage_overview")
         self.render_usage()
         self.removal_card(p)
+        self.merge_card(p)
         _, exports = self.card(p, self.t("paths_exports_title"))
         _, names = self.card(p, self.t("export_names"), self.t("export_names_hint"))
         for kind in self.core.EXPORT_PREFIXES[self.lang()]:
@@ -2407,6 +2446,100 @@ class App:
 
     def done_purge_removed(self, r):
         self.removal_result("purge_removed", r, self.t("rem_ended") % size_text(r["bytes"], self.lang()))
+
+    # PLAN block 28 (R4-169, owner 19.12.2026): merge several journals, asked whether old pages come along
+    def merge_card(self, p):
+        tk = self.tk
+        _, box = self.card(p, self.t("mrg_title"), self.t("mrg_text"))
+        row = self.actions(box)
+        self.task_button(row, "mrg_find", lambda: self.find_journals(None), "default")
+        self.Button(row, self.t("mrg_folder"), self.choose_merge_folder, "ghost", self.f_small).pack(
+            side="left", padx=(self.px(8), 0))
+        self.merge_box = tk.Frame(box, bg=C["card"])
+        self.merge_box.pack(fill="x")
+        self.merge_pages = tk.BooleanVar(master=self.root, value=False)
+        self.merge_folders, self.merge_found = [], None
+        backups = self.core.merge_backups(self.state)
+        self.merge_backup = backups[0]["backup"] if backups else None
+        for name in ("merge_find", "merge_journals", "undo_merge"):
+            self.slot(box, name)
+        self.render_merge()
+
+    def choose_merge_folder(self):
+        from tkinter import filedialog
+        path = filedialog.askdirectory(parent=self.root, mustexist=True)
+        if path:
+            self.merge_folders = list(dict.fromkeys(self.merge_folders + [path]))
+            self.find_journals(self.merge_folders)
+
+    def find_journals(self, folders):
+        if self.runner.current:
+            self.note("warn", self.t("wait_busy"))
+            return
+        self.start("merge_find", game=str(self.game), folders=folders)
+
+    def done_merge_find(self, r):
+        self.merge_found = r
+        self.render_merge()
+
+    def render_merge(self):
+        if self.mode == "compact" or not hasattr(self, "merge_box"):
+            return
+        tk, lang = self.tk, self.lang()
+        for child in self.merge_box.winfo_children():
+            child.destroy()
+        self.merge_box.configure(height=1)
+        if self.merge_backup:
+            row = self.actions(self.merge_box)
+            self.Button(row, self.t("mrg_undo"), lambda: self.start("undo_merge", game=str(self.game),
+                                                                   backup=self.merge_backup), "default", self.f_small).pack(side="left")
+        r = self.merge_found
+        if not r:
+            return
+        others = r.get("others") or []
+        if not others or not r.get("current"):
+            self.Para(self.merge_box, self.t("mrg_none"), font=self.f_small).pack(fill="x", pady=(self.px(10), 0))
+            return
+        total = sum(o["rows"] for o in others)
+        self.Para(self.merge_box, self.t("mrg_found") % (number(len(others), lang), number(total, lang),
+                                                          number(r["current"]["rows"], lang)),
+                  fg=C["text"], font=self.f_bold).pack(fill="x", pady=(self.px(10), 0))
+        for o in others:
+            self.Para(self.merge_box, self.t("mrg_one") % (number(o["rows"], lang), o["account"]), font=self.f_small).pack(
+                fill="x", pady=(self.px(2), 0))
+        tk.Label(self.merge_box, text=self.t("mrg_pages"), bg=C["card"], fg=C["text"], font=self.f_bold, anchor="w").pack(
+            fill="x", pady=(self.px(10), 0))
+        for value, key in ((False, "mrg_new_only"), (True, "mrg_old_too")):
+            self.radio(self.merge_box, self.t(key), self.merge_pages, value, None).pack(anchor="w")
+        row = self.actions(self.merge_box)
+        self.Button(row, self.t("mrg_start"), lambda: self.confirm_merge(others, total + r["current"]["rows"]),
+                    "primary", self.f_bold).pack(side="left")
+
+    def confirm_merge(self, others, total):
+        if self.running is not False:
+            self.note("warn", self.t("rem_wow"))
+        elif self.runner.current:
+            self.note("warn", self.t("wait_busy"))
+        elif self.ask(self.t("mrg_title"), self.t("mrg_ask") % number(total, self.lang())):
+            self.start("merge_journals", game=str(self.game), others=others, old_pages=bool(self.merge_pages.get()))
+
+    def done_merge_journals(self, r):
+        if r.get("refused"):
+            self.result("merge_journals", "warn", self.t("rem_wow"))
+            return
+        lang = self.lang()
+        self.usage, self.merge_found, self.merge_backup = None, None, r.get("backup")
+        self.result("merge_journals", "ok", self.t("mrg_done") % (number(r["rows"], lang), number(r["journals"], lang),
+                                                                   number(r["characters"], lang)))
+        self.render_merge()
+
+    def done_undo_merge(self, r):
+        if r.get("refused"):
+            self.result("undo_merge", "warn", self.t("rem_wow"))
+            return
+        self.usage, self.merge_backup = None, None
+        self.result("undo_merge", "ok", self.t("mrg_undone"))
+        self.render_merge()
 
     # Owner 16.12.2026: parts an AI chat accepts, with a hint for every provider
     def split_recent(self):
