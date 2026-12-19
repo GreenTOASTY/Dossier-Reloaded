@@ -131,6 +131,9 @@ local function journal(reason)
     -- R4-55: chat channels switched off appear as "chat.message:<channel>", so an export tells them apart
     for key in pairs(type(s.chatOff)=="table" and s.chatOff or {}) do off[#off+1]="chat.message:"..key end
     table.sort(off)
+    -- R4-185: a coarser setting explains gaps just like a switch, so every row names it
+    local precision=R.precision and R.precision()
+    if precision then reason=reason.." "..precision end
     J:Emit("journal.recording@1",{all=s.all~=false,off=off,reason=reason},time())
 end
 -- Written at once, so an export shows the switch before the first row it affects (ingame test
@@ -221,6 +224,7 @@ function R.setMovementInterval(ms)
     s.moveInterval=ms~=R.MOVE_DEFAULT and ms or nil
     local M=ns.MovementJournal
     if M and M.retime then M.retime() end
+    journal("changed")
     return true
 end
 -- R4-181 (owner 19.12.2026): no profiles and no levels any more. Everything is on; the user switches off single
@@ -320,41 +324,59 @@ local function label(off)
     for _,p in ipairs(R.PARTS) do if off[p] then list[#list+1]=p end end
     return table.concat(list,",")
 end
--- R4-184 (owner 19.12.2026): what costs the most computing time everywhere, in measured order (12 sessions of
--- 0.2.71/0.2.72: queries 413 s, movement 16 s, events 5 s, nameplates 1 s of 446 s in all). One switch each in the performance window.
-R.PERFORMANCE={"queries","movement","clientevents"}
-local PERFORMANCE={queries={"^query%.","^state%.raw$"},movement={"^movement%.block$"},clientevents={"^event%."}}
-function R.performanceKinds(id)
-    local out={}
-    for kind,t in pairs(K.types) do
-        for _,pattern in ipairs(not t.essential and PERFORMANCE[id] or {}) do
-            if kind:find(pattern) then out[#out+1]=kind; break end
-        end
+-- R4-185 (owner 19.12.2026): settings per topic on the storage page that save space and lose some detail.
+-- Measured on a copy of real data: sightings joined over 60 s save 19 % of their rows, over 300 s 34 %; asking
+-- at most every 300 s saves 22 % of the single answers, every 1800 s 28 %.
+R.SIGHTING_GAPS={10,60,300}
+R.QUERY_RATES={0,300,1800}
+local function oneOf(list,v) for _,x in ipairs(list) do if x==v then return v end end end
+function R.topOf(kind)
+    local entry=K.types[kind]
+    return entry and K.path(entry.category)[2] or "system"
+end
+function R.precision()
+    local s,out=settings(),{}
+    if R.movementInterval()~=R.MOVE_DEFAULT then out[#out+1]="movement="..R.movementInterval().."ms" end
+    if R.sightingGap()~=R.SIGHTING_GAPS[1] then out[#out+1]="sightings="..R.sightingGap().."s" end
+    local list={}
+    for top in pairs(type(s.queryEvery)=="table" and s.queryEvery or {}) do
+        if R.queryRate(top)>0 then list[#list+1]="query."..top.."="..R.queryRate(top).."s" end
     end
-    table.sort(out)
-    return out
+    table.sort(list)
+    for _,x in ipairs(list) do out[#out+1]=x end
+    return #out>0 and "precision:"..table.concat(out,",") or nil
 end
-function R.performanceOn(id)
-    for _,kind in ipairs(R.performanceKinds(id)) do if R.state(kind) then return true end end
-    return false
+-- How long a player may be out of sight before the next sighting counts as a new encounter.
+function R.sightingGap() return oneOf(R.SIGHTING_GAPS,settings().sightingGap) or R.SIGHTING_GAPS[1] end
+function R.setSightingGap(seconds)
+    if not oneOf(R.SIGHTING_GAPS,seconds) then return false end
+    settings().sightingGap=seconds~=R.SIGHTING_GAPS[1] and seconds or nil
+    journal("changed")
+    return true
 end
-function R.setPerformance(id,on) return R.set(R.performanceKinds(id),on) end
--- Is everything in the performance window as it was at first?
-function R.performanceFull()
-    for _,id in ipairs(R.PERFORMANCE) do
-        for _,kind in ipairs(R.performanceKinds(id)) do if not R.state(kind) then return false end end
+-- How often at most the queries of a topic are asked, in seconds (0 = as often as OmniView likes).
+function R.queryRate(top)
+    local list=settings().queryEvery
+    return oneOf(R.QUERY_RATES,type(list)=="table" and list[top]) or 0
+end
+function R.setQueryRate(top,seconds)
+    if type(top)~="string" or not oneOf(R.QUERY_RATES,seconds) then return false end
+    local s=settings()
+    s.queryEvery=type(s.queryEvery)=="table" and s.queryEvery or {}
+    s.queryEvery[top]=seconds>0 and seconds or nil
+    if next(s.queryEvery)==nil then s.queryEvery=nil end
+    journal("changed")
+    return true
+end
+local topics={}
+function R.queryInterval(rowType)
+    local top=topics[rowType]
+    if top==nil then
+        local kind=type(rowType)=="string" and rowType:match("^(query%.%w+)@")
+        top=kind and K.types[kind] and R.topOf(kind) or false
+        topics[rowType]=top
     end
-    for _,id in ipairs(R.PARTS) do if not (R.partSetting(id,true) and R.partSetting(id,false)) then return false end end
-    local ms=R.movementInterval()
-    return ms==0 or ms==R.MOVE_DEFAULT
-end
-function R.performanceReset()
-    local all={}
-    for _,id in ipairs(R.PERFORMANCE) do for _,kind in ipairs(R.performanceKinds(id)) do all[#all+1]=kind end end
-    R.set(all,true)
-    if R.movementInterval()~=0 then R.setMovementInterval(R.MOVE_DEFAULT) end
-    settings().fieldOff=nil
-    R.setCityMode(R.CITY_DEFAULT)
+    return top and R.queryRate(top) or 0
 end
 -- Checked at most every two seconds (resting in a capital city map). Every change of what is asked is
 -- journaled: city-light-on/off, or queries-off:<parts> / queries-on.

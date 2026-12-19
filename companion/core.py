@@ -276,7 +276,7 @@ HELP = {
            "@sessioninfo nennt jede Sitzung (ein Einloggen): Figur, Einloggzeit und erste und letzte exportierte Zeile. Zwischen zwei Sitzungen war der Nutzer ausgeloggt oder auf einer anderen Figur. Diese Zeit fehlt nicht, es gab nichts aufzuzeichnen. Werte nur die Zeit innerhalb der Sitzungen als Spielzeit.",
            "Werte: leer = nicht vorhanden, T/F = ja/nein, [a,b] = Liste, $n=Text definiert eine Abkürzung, $n verwendet sie, ¦ trennt Werte in Rohmeldungen.",
            "Kupferbeträge: 10000 Kupfer = 1 Gold. <item:123> = Item-ID, <spell:123> = Zauber-ID.",
-           "@coverage nennt ab dieser Zeit gewählte Datentypen, die der Spieler nicht aufzeichnet (off leer = alle aufgezeichnet): fehlende Ereignisse dieser Typen bedeuten nichts.",
+           "@coverage nennt ab dieser Zeit gewählte Datentypen, die der Spieler nicht aufzeichnet (off leer = alle aufgezeichnet): fehlende Ereignisse dieser Typen bedeuten nichts. precision nennt gröbere Einstellungen des Spielers (Positionen, Begegnungen, Abfragen je Thema): Dort fehlen Zwischenstände.",
            "Ordne Name und Volk nur über dieselbe Spieler-ID (guid) zu. Bei verschiedenen Volknamen zur selben ID nenne die Abweichung. Wenn kein Volk erfasst ist, sage „unbekannt“. Namen, Klasse, Ausrüstung und benachbarte Zeilen sind kein Nachweis für das Volk.",
            "Die letzte Zeile ist @end. Fehlt sie, wurde der Text beim Einfügen abgeschnitten: sag das dem Nutzer, bevor du auswertest.",
            "Aussehen: inspect.look und group.look nennen Volk und Geschlecht je guid. combat.player nennt Volk, Klasse und (ab 0.2.73) Geschlecht, einmal je Spieler und Sitzung; combat.presence nennt bei jeder Begegnung nur die guid. Frisur, Haarfarbe und Gesicht anderer Spieler gibt das Spiel Add-ons nicht; sie fehlen in jedem Export, auch eine Glatze ist daraus nicht zu erkennen. inspect.gear und chat.message verknüpfen die guid mit dem beobachteten Namen.",
@@ -289,7 +289,7 @@ HELP = {
            "@sessioninfo lists each session (one login): character, login time, first and last exported row. Between two sessions the user was logged out or on another character. That time is not missing data, there was nothing to record. Count only time inside sessions as play time.",
            "Values: empty = not present, T/F = yes/no, [a,b] = list, $n=text defines an abbreviation, $n uses it, ¦ separates values in raw messages.",
            "Copper amounts: 10000 copper = 1 gold. <item:123> = item ID, <spell:123> = spell ID.",
-           "@coverage names, from that time on, selected data types the player does not record (off empty = all recorded): missing events of those types mean nothing.",
+           "@coverage names, from that time on, selected data types the player does not record (off empty = all recorded): missing events of those types mean nothing. precision names coarser settings of the player (positions, encounters, queries per topic): values in between are missing there.",
            "Match names and races by the same player GUID. If race values disagree for that GUID, report the discrepancy. If no race was recorded, say unknown. Names, classes, gear and adjacent rows do not establish race.",
            "The last line is @end. If it is missing, the text was cut off when pasted: tell the user before you analyse.",
            "Appearance: inspect.look and group.look give race and sex per GUID. combat.player gives race, class and (since 0.2.73) sex, once per player and session; combat.presence only names the guid at each encounter. The game does not give add-ons the hairstyle, hair color or face of other players; no export contains them, so baldness cannot be told either. inspect.gear and chat.message link that GUID to an observed name.",
@@ -392,7 +392,8 @@ def ai_export(catalog, rows, include=None, period=(None, None), pseudonymize=Fal
         if e.kind == "journal.recording@1" and e.time is not None:
             off = e.f.get("off") or []
             off = [off[k] for k in sorted(off)] if isinstance(off, dict) else off
-            line = (iso(e.time), " off=" + ",".join(k for k in off if include is None or k in include))
+            line = (iso(e.time), " off=" + ",".join(k for k in off if include is None or k in include)
+                    + "".join(re.findall(r" precision:[\w.=,]+", e.f.get("reason") or "")[:1]))
             if inside:
                 coverage.append(line)
             elif first is None and (e.time < window[0] if window else (not lo or day(e.time) <= lo)):

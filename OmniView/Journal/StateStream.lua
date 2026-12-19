@@ -753,9 +753,13 @@ function S.ask(entry,reason)
         onceDone[name]=true
     end
     if entry.on and reason~="event" then return end
-    if entry.every then
+    -- R4-185: the player may have a topic asked less often (storage page)
+    local R=ns.Recording
+    local rate=reason~="event" and not entry.once and R and R.queryInterval and R.queryInterval(rowType(name)) or 0
+    local every=math.max(entry.every or 0,rate)
+    if every>0 then
         local t=S.clock()
-        if everyAt[name] and t-everyAt[name]<entry.every then return end
+        if everyAt[name] and t-everyAt[name]<every then return end
         everyAt[name]=t
     end
     local slow=reason~="event" and slowAt[name]

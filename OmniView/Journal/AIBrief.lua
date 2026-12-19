@@ -812,7 +812,7 @@ local function coverageLine(row,selected)
         local kind=type(id)=="string" and id:match("^chat%.message:.+$") and "chat.message" or id
         if selected[kind] then off[#off+1]=id end
     end
-    return (row.fields.all==false and " optional=off" or "").." off="..table.concat(off,",")
+    return (row.fields.all==false and " optional=off" or "").." off="..table.concat(off,",")..(type(row.fields.reason)=="string" and row.fields.reason:match(" precision:[%w%.=,]+") or "")
 end
 X.LOOK_TYPES={["combat.player"]=true,["combat.presence"]=true,["group.member"]=true,["group.look"]=true,["inspect.gear"]=true,["inspect.look"]=true}
 
@@ -1231,8 +1231,14 @@ function X.run(options)
         end
         table.sort(coverage,inTimeOrder)
         if priorCoverage then table.insert(coverage,1,priorCoverage) end
-        local said
+        local coarse,said
         for _,c in ipairs(coverage) do
+            -- R4-185: explained only where somebody chose it; it would cost every other export the room
+            if c.line:find(" precision:",1,true) and not coarse then
+                coarse=true
+                head[#head+1]=lang=="de" and "# precision in @coverage nennt gröbere Einstellungen des Spielers (Positionen, Begegnungen, Abfragen je Thema): Dort fehlen Zwischenstände."
+                    or "# precision in @coverage names coarser settings of the player (positions, encounters, queries per topic): values in between are missing there."
+            end
             if c.line~=said then head[#head+1]="@coverage "..iso(c.at)..c.line; said=c.line end
         end
         for _,line in ipairs(actorLines(store,sessionOrder,p,lang)) do

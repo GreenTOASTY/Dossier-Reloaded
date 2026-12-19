@@ -307,7 +307,7 @@ function K.closePresence(now,force)
     if force then drain(true) end
     now=now or int(read(time)) or 0
     for guid,o in pairs(open) do
-        if o.gone and (force or now-o.gone>=K.PRESENCE_GAP) then
+        if o.gone and (force or now-o.gone>=(ns.Recording and ns.Recording.sightingGap and ns.Recording.sightingGap() or K.PRESENCE_GAP)) then
             open[guid]=nil
             presence("removed",guid,o.id,o.gone,o.map,o.x,o.y)
         end

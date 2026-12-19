@@ -59,6 +59,17 @@ local TEXT={
         TIP_ST_OLD="Wird die Spieldatei voll, löscht OmniView die ältesten Einträge, damit Neues Platz hat.",
         TIP_ST_THRESHOLD="Ab dieser Füllung der Spieldatei wird mit dem Löschen der ältesten Daten begonnen.",
         TIP_ST_TO_RECORDING="Öffnet die Aufzeichnung. Dort schaltest du ab, was viel Platz braucht.",
+        TIP_ST_TOPIC="Klappt das Thema auf oder zu. Darin stehen seine Datenarten und Einstellungen, die Platz sparen.",
+        ST_P_MOVE="Wie oft deine Position gespeichert wird",ST_P_MOVE_T="Seltener spart am meisten. Dafür werden Wege auf der Karte eckiger und Strecken ungenauer.",
+        ST_P_GAP="Wann eine neue Begegnung zählt",ST_P_GAP_T="Kommt ein Spieler innerhalb dieser Zeit wieder in Sicht, bleibt es dieselbe Begegnung. Gemessen spart eine Minute etwa ein Fünftel, fünf Minuten ein Drittel der Begegnungen. Dafür fehlen kurze Pausen dazwischen.",
+        ST_P_GAP_10="nach 10 Sekunden",ST_P_GAP_60="nach 1 Minute",ST_P_GAP_300="nach 5 Minuten",
+        ST_P_CROWD="Was um dich herum erfasst wird",
+        ST_P_QUERY="Wie oft OmniView nachfragt",ST_P_QUERY_T="Werte, die das Spiel nur auf Nachfrage nennt. Seltener spart etwa ein Fünftel davon. Dafür fehlen Zwischenstände.",
+        ST_P_QUERY_0="laufend",ST_P_QUERY_300="alle 5 Minuten",ST_P_QUERY_1800="alle 30 Minuten",
+        ST_P_STD="%s (Standard)",ST_P_KINDS="Datenarten in diesem Thema",ST_P_KINDS_T="Ohne Haken wird diese Datenart nicht mehr aufgezeichnet. Gespeichertes bleibt erhalten.",
+        ST_P_REST="%d weitere, zusammen %s. Alle stehen auf der Seite „Aufzeichnung“.",ST_P_FIXED="%s (immer an)",
+        TIP_ST_KIND="Haken gesetzt: wird aufgezeichnet. Ohne Haken kommt davon nichts Neues dazu. Daten, die darauf aufbauen, fehlen dann auch.",
+        TIP_ST_CHOICE="Gilt sofort für neue Daten. Was schon gespeichert ist, bleibt, wie es ist.",
         TIP_ST_MORE="Wechselt zwischen den Themen und der Liste jeder einzelnen Datenart.",
         TIP_ST_FC_HOURS="Wie viele Stunden du am Tag spielst. Daraus schätzt OmniView, wann die Spieldatei voll ist.",
         TIP_ST_C_HOW="Wie viele Stunden der ältesten Aufzeichnung gelöscht werden sollen.",
@@ -115,8 +126,8 @@ local TEXT={
         ST_PATH_5="5 · Verlauf im Spiel",ST_PATH_5T="Älteres, nur zum Ansehen. Ohne Platzgrenze für die Spieldatei.",
         ST_PATH_WHY="Warum ein eigenes Programm? WoW erlaubt Add-ons weder, Dateien zu schreiben, noch das Kampflog zu lesen. Der Companion erledigt das außerhalb, rein lokal und ohne ins Spiel einzugreifen. Mit der Einstellung „Mit Windows starten“ läuft er im Hintergrund; im Spiel musst du dafür nichts anklicken.",
         ST_USE_EYEBROW="LETZTE 30 TAGE",ST_USE_TITLE="Was belegt den Platz?",
-        ST_USE_TEXT_A="So viel Platz hat jedes Thema gebraucht, das größte zuerst. Älteres packt OmniView zusammen; es belegt dann viel weniger. Du musst nichts abschalten.",
-        ST_USE_TEXT_B="So viel Platz hat jedes Thema gebraucht, das größte zuerst. Wird es ohne Companion eng, hilft es am meisten, die platzhungrigen abzuschalten, die du nicht brauchst.",
+        ST_USE_TEXT_A="So viel Platz hat jedes Thema gebraucht, das größte zuerst. Älteres packt OmniView zusammen; es belegt dann viel weniger. Du musst nichts ändern. Klick auf ein Thema, um es aufzuklappen.",
+        ST_USE_TEXT_B="So viel Platz hat jedes Thema gebraucht, das größte zuerst. Wird es ohne Companion eng, klick auf ein großes Thema: Dort stellst du ein, wie genau es aufgezeichnet wird.",
         ST_USE_ALL="jede Datenart",ST_USE_LESS="nach Thema",ST_USE_EMPTY="Noch keine Daten aus den letzten 30 Tagen.",
         ST_CHIP_HUNGRY="platzhungrig",ST_CHIP_MID="mittel",ST_CHIP_LOW="sparsam",
         ST_FC_EYEBROW="BLICK NACH VORN",ST_FC_TITLE="Wie entwickelt sich der belegte Platz?",
@@ -230,6 +241,17 @@ local TEXT={
         TIP_ST_OLD="When the game file fills up, OmniView removes the oldest entries to make room.",
         TIP_ST_THRESHOLD="From this fill level of the game file the oldest data is removed.",
         TIP_ST_TO_RECORDING="Opens the recording page, where you switch off what takes much room.",
+        TIP_ST_TOPIC="Unfolds or folds the topic. It holds its kinds of data and settings that save space.",
+        ST_P_MOVE="How often your position is saved",ST_P_MOVE_T="Less often saves the most. In return, trails on the map get angular and distances less exact.",
+        ST_P_GAP="When a new encounter counts",ST_P_GAP_T="If a player comes back into view within this time, it stays the same encounter. Measured, one minute saves about a fifth and five minutes a third of the encounters. In return, short breaks in between are missing.",
+        ST_P_GAP_10="after 10 seconds",ST_P_GAP_60="after 1 minute",ST_P_GAP_300="after 5 minutes",
+        ST_P_CROWD="What is recorded around you",
+        ST_P_QUERY="How often OmniView asks",ST_P_QUERY_T="Values the game only gives when asked. Less often saves about a fifth of them. In return, values in between are missing.",
+        ST_P_QUERY_0="all the time",ST_P_QUERY_300="every 5 minutes",ST_P_QUERY_1800="every 30 minutes",
+        ST_P_STD="%s (default)",ST_P_KINDS="Kinds of data in this topic",ST_P_KINDS_T="Without the check, this kind of data is no longer recorded. Stored data is kept.",
+        ST_P_REST="%d more, %s together. All are on the \"Recording\" page.",ST_P_FIXED="%s (always on)",
+        TIP_ST_KIND="Checked: recorded. Without the check nothing new is added. Data that builds on it is then missing too.",
+        TIP_ST_CHOICE="Applies at once to new data. What is stored stays as it is.",
         TIP_ST_MORE="Switches between the topics and the list of every single kind of data.",
         TIP_ST_FC_HOURS="How many hours a day you play. OmniView estimates from it when the game file will be full.",
         TIP_ST_C_HOW="How many hours of the oldest recording to remove.",
@@ -286,8 +308,8 @@ local TEXT={
         ST_PATH_5="5 · History in the game",ST_PATH_5T="Older data, for viewing. No room limit for the game file.",
         ST_PATH_WHY="Why a separate program? WoW allows add-ons neither to write files nor to read the combat log. The Companion does that outside, purely local and without touching the game. With \"Start with Windows\" it runs in the background; you do not have to click anything in the game.",
         ST_USE_EYEBROW="LAST 30 DAYS",ST_USE_TITLE="What takes the space?",
-        ST_USE_TEXT_A="How much room each topic took, the largest first. OmniView packs older data, which then takes far less. You need not switch anything off.",
-        ST_USE_TEXT_B="How much room each topic took, the largest first. If it gets tight without the Companion, it helps most to switch off the space-hungry ones you do not need.",
+        ST_USE_TEXT_A="How much room each topic took, the largest first. OmniView packs older data, which then takes far less. You need not change anything. Click a topic to unfold it.",
+        ST_USE_TEXT_B="How much room each topic took, the largest first. If it gets tight without the Companion, click a large topic: there you set how exactly it is recorded.",
         ST_USE_ALL="every data type",ST_USE_LESS="by topic",ST_USE_EMPTY="No data from the last 30 days yet.",
         ST_CHIP_HUNGRY="space-hungry",ST_CHIP_MID="medium",ST_CHIP_LOW="frugal",
         ST_FC_EYEBROW="LOOKING AHEAD",ST_FC_TITLE="How does the occupied space develop?",
@@ -472,7 +494,7 @@ local function usage()
             groups[top]=g
         end
         g.bytes=g.bytes+e.bytes
-        g.types[#g.types+1]={label=entry and L.label(entry) or e.kind,bytes=e.bytes}
+        g.types[#g.types+1]={kind=e.kind,label=entry and L.label(entry) or e.kind,bytes=e.bytes}
         total=total+e.bytes
     end
     local list={}
@@ -1116,12 +1138,164 @@ local function build(view)
         local r=use.rows[i]
         if r then return r end
         r={dot=tex(use,"ARTWORK"),name=text(use,"GameFontHighlight","text",false),desc=text(use,"GameFontHighlightSmall","muted",false),
-            share=text(use,"GameFontHighlight","text",false),chip=chip(use),sep=tex(use,"BORDER","edge")}
+            share=text(use,"GameFontHighlight","text",false),chip=chip(use),sep=tex(use,"BORDER","edge"),
+            arrow=text(use,"GameFontNormal","accent",false)}
         r.share:SetJustifyH("RIGHT")
+        r.hit=CreateFrame("Button",nil,use)
+        r.hit.glow=tex(r.hit,"HIGHLIGHT","accent"); r.hit.glow:SetAllPoints(r.hit); r.hit.glow:SetAlpha(0.08)
+        r.hit:SetScript("OnClick",function() if r.topic then use.toggle(r.topic) end end)
+        ns.Theme.SetTip(r.hit,T("TIP_ST_TOPIC"))
         use.rows[i]=r
         return r
     end
     use.row=useRow
+    -- R4-185: a topic unfolds and shows its settings (detail against space) and its largest kinds of data
+    use.panels,use.open={},false
+    use.MAX_KINDS=10
+    local function panelFor(id)
+        local p=use.panels[id]
+        if p then return p end
+        local R,K=ns.Recording,ns.Catalog
+        p=CreateFrame("Frame",nil,use)
+        p.back=tex(p,"BACKGROUND","dark"); p.back:SetAllPoints(p)
+        p.id,p.blocks,p.kinds=id,{},{}
+        local has={}
+        for kind in pairs(K.types) do if R.topOf(kind)==id then has[kind]=true; if kind:find("^query%.") then has.query=true end end end
+        local function block(title,about)
+            local b={title=text(p,"GameFontHighlight","text"),about=about and text(p,"GameFontHighlightSmall","muted") or nil,chips={}}
+            b.title:SetText(T(title)); if about then b.about:SetText(T(about)) end
+            p.blocks[#p.blocks+1]=b
+            return b
+        end
+        local function choice(title,about,key,values,get,set)
+            local b=block(title,about)
+            for i,v in ipairs(values) do
+                local name=T(key..v)
+                local c=S.Chip(p,i==1 and T("ST_P_STD",name) or name,function() set(v); p:Refresh() end,178)
+                ns.Theme.SetTip(c,T("TIP_ST_CHOICE"))
+                c.value=v; b.chips[i]=c
+            end
+            b.get=get
+            return b
+        end
+        if has["movement.block"] then
+            local b=block("ST_P_MOVE","ST_P_MOVE_T")
+            b.slider=S.MovementSlider(p,320,function() end)
+        end
+        if has["combat.presence"] then
+            choice("ST_P_GAP","ST_P_GAP_T","ST_P_GAP_",R.SIGHTING_GAPS,R.sightingGap,R.setSightingGap)
+            local b=block("ST_P_CROWD")
+            b.heads={text(p,"GameFontHighlightSmall","accent"),text(p,"GameFontHighlightSmall","accent")}
+            b.heads[1]:SetText(T("Q_CITY")); b.heads[2]:SetText(T("Q_FIELD"))
+            b.parts={}
+            for i,part in ipairs(R.PARTS) do
+                local r={name=text(p,"GameFontHighlightSmall","text"),about=text(p,"GameFontHighlightSmall","muted"),checks={}}
+                r.name:SetText(T("Q_"..part)); r.about:SetText(T("Q_"..part.."_T"))
+                for col,city in ipairs({true,false}) do
+                    local c=ns.Theme.CreateCheckbox(p,"",function(self) R.setPart(part,city,self:GetChecked() and true or false); p:Refresh() end)
+                    c:SetHitRectInsets(-30,-30,-6,-6)
+                    ns.Theme.SetTip(c,T("Q_"..part.."_T"))
+                    c.part,c.city=part,city; r.checks[col]=c
+                end
+                b.parts[i]=r
+            end
+        end
+        if has.query then
+            choice("ST_P_QUERY","ST_P_QUERY_T","ST_P_QUERY_",R.QUERY_RATES,function() return R.queryRate(id) end,function(v) R.setQueryRate(id,v) end)
+        end
+        p.kindsBlock=block("ST_P_KINDS","ST_P_KINDS_T")
+        p.rest=text(p,"GameFontHighlightSmall","muted")
+        function p:Refresh()
+            for _,b in ipairs(self.blocks) do
+                if b.get then for _,c in ipairs(b.chips) do c:SetActive(c.value==b.get()) end end
+                if b.slider then b.slider:Refresh() end
+                for _,r in ipairs(b.parts or {}) do for _,c in ipairs(r.checks) do c:SetChecked(R.partSetting(c.part,c.city)) end end
+            end
+            for _,r in ipairs(self.kinds) do if r.kind then r.check:SetChecked((R.settings().all~=false and not R.settings().off[r.kind])) end end
+        end
+        -- the largest kinds, then whatever is switched off; the rest as one line
+        function p:Fill(group)
+            local n,rest,bytes=0,0,0
+            local known={}
+            local function add(kind,label,size)
+                n=n+1
+                local r=self.kinds[n]
+                if not r then
+                    r={size=text(self,"GameFontHighlightSmall","muted",false)}
+                    r.check=ns.Theme.CreateCheckbox(self,"",function(box)
+                        if r.kind then R.set({r.kind},box:GetChecked() and true or false) end
+                        self:Refresh()
+                    end)
+                    ns.Theme.SetTip(r.check,T("TIP_ST_KIND"))
+                    r.size:SetJustifyH("RIGHT")
+                    self.kinds[n]=r
+                end
+                local fixed=K.types[kind].essential
+                r.kind=not fixed and kind or nil
+                r.check.label:SetText(fixed and T("ST_P_FIXED",label) or label)
+                r.check:SetEnabled(not fixed); if fixed then r.check:SetChecked(true) end
+                r.size:SetText(size and L.bytes(size) or "–"); r.shown=true
+            end
+            for _,t in ipairs(group.types) do
+                if K.types[t.kind] then
+                    known[t.kind]=true
+                    if n<use.MAX_KINDS or R.settings().off[t.kind] then add(t.kind,t.label,t.bytes) else rest=rest+1; bytes=bytes+t.bytes end
+                end
+            end
+            local off={}
+            for kind in pairs(R.settings().off) do if not known[kind] and has[kind] then off[#off+1]=kind end end
+            table.sort(off)
+            for _,kind in ipairs(off) do add(kind,L.label(K.types[kind])) end
+            for i=n+1,#self.kinds do self.kinds[i].shown=false end
+            self.rest:SetText(rest>0 and T("ST_P_REST",rest,L.bytes(bytes)) or "")
+            self.rest:SetShown(rest>0)
+            self:Refresh()
+        end
+        function p:Layout(w)
+            local x,inner,yy=32,w-32-PAD,10
+            for _,b in ipairs(self.blocks) do
+                yy=put(b.title,x,yy,inner)+2
+                if b.about then yy=put(b.about,x,yy,inner)+6 end
+                local cx=x
+                for _,c in ipairs(b.chips) do
+                    if cx>x and cx+178>x+inner then cx=x; yy=yy+26 end
+                    c:ClearAllPoints(); c:SetPoint("TOPLEFT",cx,-yy); cx=cx+184
+                end
+                if #b.chips>0 then yy=yy+26 end
+                if b.slider then b.slider:ClearAllPoints(); b.slider:SetPoint("TOPLEFT",x,-yy); yy=yy+44 end
+                if b.parts then
+                    local col=x+inner-200
+                    local a=put(b.heads[1],col,yy,96); local c=put(b.heads[2],col+104,yy,96)
+                    yy=math.max(a,c)+4
+                    for _,r in ipairs(b.parts) do
+                        for i,check in ipairs(r.checks) do check:ClearAllPoints(); check:SetPoint("TOPLEFT",col+36+(i-1)*104,-(yy+4)) end
+                        yy=put(r.about,x,put(r.name,x,yy,inner-216)+1,inner-216)+8
+                    end
+                end
+                if b==self.kindsBlock then
+                    for _,r in ipairs(self.kinds) do
+                        r.check:SetShown(r.shown); r.size:SetShown(r.shown)
+                        if r.shown then
+                            r.check:ClearAllPoints(); r.check:SetPoint("TOPLEFT",x,-(yy+2))
+                            r.size:ClearAllPoints(); r.size:SetPoint("TOPRIGHT",-PAD,-yy); r.size:SetWidth(90)
+                            yy=yy+20
+                        end
+                    end
+                    if self.rest:IsShown() then yy=put(self.rest,x,yy+2,inner) end
+                end
+                yy=yy+10
+            end
+            self:SetSize(w,yy)
+            return yy
+        end
+        use.panels[id]=p
+        return p
+    end
+    use.panelFor=panelFor
+    function use.toggle(id)
+        use.open=use.open~=id and id or false
+        view.refresh()
+    end
     function use.layout(w)
         local right=use.buttonShown and 190 or 0
         if use.buttonShown then use.button:Show(); use.button:ClearAllPoints(); use.button:SetPoint("TOPRIGHT",-PAD,-PAD) else use.button:Hide() end
@@ -1137,10 +1311,18 @@ local function build(view)
         end
         y=y+26
         local wide=w>=640
+        for id,p in pairs(use.panels) do if id~=use.open then p:Hide() end end
         for i,r in ipairs(use.rows) do
+            local in1=r.topic and 14 or 0
+            r.arrow:SetShown(r.shown and r.topic~=nil); r.hit:SetShown(r.shown and r.topic~=nil)
             if r.shown then
-                r.dot:ClearAllPoints(); r.dot:SetPoint("TOPLEFT",PAD,-(y+3)); r.dot:SetSize(9,9); r.dot:Show()
-                r.name:ClearAllPoints(); r.name:SetPoint("TOPLEFT",PAD+18,-y); r.name:SetWidth(wide and math.floor(tw*0.3) or tw-240); r.name:Show()
+                if r.topic then
+                    r.arrow:SetText(use.open==r.topic and "–" or "+")
+                    r.arrow:ClearAllPoints(); r.arrow:SetPoint("TOPLEFT",PAD,-y)
+                    r.hit:ClearAllPoints(); r.hit:SetPoint("TOPLEFT",PAD-4,-(y-4)); r.hit:SetSize(tw+8,22)
+                end
+                r.dot:ClearAllPoints(); r.dot:SetPoint("TOPLEFT",PAD+in1,-(y+3)); r.dot:SetSize(9,9); r.dot:Show()
+                r.name:ClearAllPoints(); r.name:SetPoint("TOPLEFT",PAD+18+in1,-y); r.name:SetWidth((wide and math.floor(tw*0.3) or tw-240)-in1); r.name:Show()
                 if wide then
                     r.desc:ClearAllPoints(); r.desc:SetPoint("TOPLEFT",PAD+18+math.floor(tw*0.3)+8,-(y+1)); r.desc:SetWidth(math.floor(tw*0.3)); r.desc:Show()
                 else r.desc:Hide() end
@@ -1148,6 +1330,11 @@ local function build(view)
                 r.share:ClearAllPoints(); r.share:SetPoint("TOPRIGHT",-(PAD+100),-y); r.share:SetWidth(120); r.share:Show()
                 y=y+24
                 r.sep:ClearAllPoints(); r.sep:SetPoint("TOPLEFT",PAD,-(y-6)); r.sep:SetSize(tw,1); r.sep:Show()
+                if r.topic and use.open==r.topic then
+                    local p=panelFor(r.topic)
+                    p:ClearAllPoints(); p:SetPoint("TOPLEFT",PAD,-(y-4)); p:Show()
+                    y=y+p:Layout(tw)+10
+                end
             else
                 r.dot:Hide(); r.name:Hide(); r.desc:Hide(); r.share:Hide(); r.chip:Hide(); r.sep:Hide()
             end
@@ -1640,7 +1827,7 @@ local function build(view)
             table.sort(rows,function(a,b) return a.bytes>b.bytes end)
         else
             -- R4-171 step 32.5: every topic has its own line; the small ones only share the grey in the bar
-            for gi,g in ipairs(list) do rows[#rows+1]={label=g.label,desc=g.desc,bytes=g.bytes,color=PALETTE[math.min(gi,#PALETTE)]} end
+            for gi,g in ipairs(list) do rows[#rows+1]={topic=g.id,label=g.label,desc=g.desc,bytes=g.bytes,color=PALETTE[math.min(gi,#PALETTE)]} end
         end
         for i=1,7 do
             local st=use.stack[i]
@@ -1654,7 +1841,8 @@ local function build(view)
         end
         for i,row in ipairs(rows) do
             local r=use.row(i)
-            r.shown=true
+            r.shown=true; r.topic=row.topic
+            if row.topic and use.open==row.topic then panelFor(row.topic):Fill(list[i]) end
             r.dot:SetColorTexture(unpack(row.color))
             r.name:SetText(row.label); r.desc:SetText(row.desc or "")
             local share=total>0 and row.bytes/total or 0
@@ -1663,7 +1851,7 @@ local function build(view)
             r.chip:Set(T(key),key=="ST_CHIP_HUNGRY" and "warning" or key=="ST_CHIP_MID" and "muted" or "good")
         end
         if #rows==0 then
-            local r=use.row(1); r.shown=true
+            local r=use.row(1); r.shown=true; r.topic=nil
             r.dot:SetColorTexture(0,0,0,0); r.name:SetText(T("ST_USE_EMPTY")); r.desc:SetText(""); r.share:SetText(""); r.chip:Set("")
             rows[1]=true
         end

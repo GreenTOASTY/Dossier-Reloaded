@@ -15,13 +15,12 @@ local TEXT={
         SETUP_AGAIN="Ersteinrichtung starten",TIP_OPT_SETUP="Zeigt noch einmal die kurze Einführung: Erklärungen einstellen und eine fertige Seite öffnen.",
         SETUP_HOUR="etwa %s je Spielstunde",SETUP_HOUR_NONE="kaum Speicher",SETUP_HOUR_UNKNOWN="Speicherbedarf noch nicht gemessen",
         SETUP_welcome_H="Willkommen bei OmniView",
-        SETUP_welcome="OmniView schreibt ab jetzt alles mit, was du im Spiel erlebst, und macht daraus Zahlen, Diagramme und Karten. Du musst nichts einstellen: Alles ist an und wird platzsparend auf deinem Rechner gespeichert.\n\nLäuft dein Spiel damit einmal nicht flüssig: Auf der Seite „Aufzeichnung“ stehen unter „Leistung“ alle Punkte, die am meisten Rechenzeit kosten, zum Beispiel deine Bewegung und andere Spieler um dich herum. Dort schaltest du ab, was du nicht brauchst.\n\nFast jeder Knopf hat eine kurze Erklärung. Wie soll sie aufgehen?",
+        SETUP_welcome="OmniView schreibt ab jetzt alles mit, was du im Spiel erlebst, und macht daraus Zahlen, Diagramme und Karten. Du musst nichts einstellen: Alles ist an und wird platzsparend auf deinem Rechner gespeichert.\n\nWird dir die Spieldatei zu groß: Auf der Seite „Speicher“ siehst du, welches Thema wie viel Platz braucht. Klick ein Thema an, dann klappt es auf und du stellst ein, wie genau es aufgezeichnet wird.\n\nFast jeder Knopf hat eine kurze Erklärung. Wie soll sie aufgehen?",
         SETUP_TRIGGER_hover="Maus kurz ruhig halten",SETUP_TRIGGER_middle="Mittlere Maustaste drücken",
         SETUP_SAMPLE="Hier ausprobieren",
         SETUP_SAMPLE_hover="Halte die Maus kurz auf „Hier ausprobieren“.",
         SETUP_SAMPLE_middle="Drücke auf „Hier ausprobieren“ die mittlere Maustaste.",
         SETUP_SAMPLE_TIP="So sieht eine Erklärung in OmniView aus. Sie hilft dir bei Knöpfen und Einträgen.",
-        SETUP_PERF="Leistung ansehen",
         SETUP_OFF="Bei dir sind %d Datenarten oder Chatkanäle ausgeschaltet. Davon wird nichts aufgezeichnet.",
         SETUP_end_H="Was möchtest du zuerst sehen?",
         SETUP_end="Ein Klick öffnet eine fertige Seite und stellt passende Lektionen nach oben. Aufgezeichnet wird immer alles, egal was du wählst. Mit „Fertig“ startest du ohne Vorlage.",
@@ -43,13 +42,12 @@ local TEXT={
         SETUP_AGAIN="Run first setup",TIP_OPT_SETUP="Shows the short introduction again: set up explanations and open a ready-made page.",
         SETUP_HOUR="about %s per hour of play",SETUP_HOUR_NONE="hardly any storage",SETUP_HOUR_UNKNOWN="storage need not measured yet",
         SETUP_welcome_H="Welcome to OmniView",
-        SETUP_welcome="From now on OmniView records everything you experience in the game and turns it into numbers, charts and maps. There is nothing to set up: everything is on and stored on your computer in little space.\n\nIf your game ever does not run smoothly with it: on the \"Recording\" page, \"Performance\" lists everything that costs the most computing time, such as your movement and other players around you. Switch off there what you do not need.\n\nAlmost every button has a short explanation. How should it open?",
+        SETUP_welcome="From now on OmniView records everything you experience in the game and turns it into numbers, charts and maps. There is nothing to set up: everything is on and stored on your computer in little space.\n\nIf the save file gets too large for you: the \"Storage\" page shows how much room each topic takes. Click a topic to unfold it and set how exactly it is recorded.\n\nAlmost every button has a short explanation. How should it open?",
         SETUP_TRIGGER_hover="Keep the mouse still briefly",SETUP_TRIGGER_middle="Press the middle mouse button",
         SETUP_SAMPLE="Try it here",
         SETUP_SAMPLE_hover="Keep the pointer still over “Try it here”.",
         SETUP_SAMPLE_middle="Press the middle mouse button over “Try it here”.",
         SETUP_SAMPLE_TIP="This is what a tooltip looks like in OmniView. It explains buttons and entries.",
-        SETUP_PERF="Show performance",
         SETUP_OFF="%d kinds of data or chat channels are switched off for you. Nothing is recorded for them.",
         SETUP_end_H="What would you like to see first?",
         SETUP_end="One click opens a ready-made page and moves matching lessons to the top. Everything is always recorded, whatever you pick. \"Done\" starts without a template.",
@@ -154,15 +152,11 @@ local function build()
         p.instruction=Th.CreateText(p,"GameFontHighlightSmall","muted")
         p.instruction:SetPoint("LEFT",p.sample,"RIGHT",10,0)
         p.instruction:SetPoint("RIGHT",-20,0)
-        -- R4-184: everything is recorded; whoever sees stutters finds the costly parts in one list
-        p.performance=Th.CreateButton(p,T("SETUP_PERF"),220,26,"default",function() S.OpenPerformance() end)
-        p.performance:SetPoint("TOPLEFT",20,-92)
-        Th.SetTip(p.performance,T("TIP_REC_PERF"))
         -- who switched something off in an earlier version sees it here and gets it back with one click
         p.offText=Th.CreateText(p,"GameFontHighlightSmall","warning")
-        p.offText:SetPoint("TOPLEFT",20,-130); p.offText:SetPoint("RIGHT",-20,0); p.offText:SetJustifyH("LEFT")
+        p.offText:SetPoint("TOPLEFT",20,-104); p.offText:SetPoint("RIGHT",-20,0); p.offText:SetJustifyH("LEFT")
         p.allOn=Th.CreateButton(p,T("REC_ALL_ON"),220,26,"default",function() R.everythingOn(); p:Refresh() end)
-        p.allOn:SetPoint("TOPLEFT",250,-92)
+        p.allOn:SetPoint("TOPLEFT",20,-136)
         Th.SetTip(p.allOn,T("TIP_REC_ALL_ON"))
         function p:Refresh()
             local mode=Th.TipTrigger()
